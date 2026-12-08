@@ -84,7 +84,7 @@ a { color: var(--azul-forte); }
 .barra-formula input[readonly] { color: #444; }
 
 /* ---------- grade estilo Excel ---------- */
-.grade-wrap { overflow: auto; max-height: calc(100vh - 200px); min-height: 280px; border-bottom: 1px solid var(--cinza-borda); position: relative; background: #fff; }
+.grade-wrap { overflow: auto; max-height: calc(100vh - 180px); min-height: 280px; position: relative; background: #fff; }
 table.grade { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; font-family: var(--fonte-grade); }
 .grade th, .grade td { border-right: 1px dashed #555; border-bottom: 1px dashed #555; padding: 2px 6px; white-space: nowrap; height: 24px; }
 .grade thead th { position: sticky; z-index: 3; }
@@ -125,6 +125,63 @@ table.grade { border-collapse: separate; border-spacing: 0; font-size: 13px; min
 .origem.ONLINE { background: #fff2cc; color: #7f6000; }
 .origem.AMBOS { background: var(--verde-cab); color: var(--verde-escuro); }
 .vazio-grade { padding: 40px; text-align: center; color: var(--cinza-texto); }
+
+
+/* ---------- lista moderna da rotina ---------- */
+table.lista-rotina { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+.lista-rotina thead th { position: sticky; top: 0; z-index: 2; background: #c6efce; color: #14532d; font-size: 12px; font-weight: 800; letter-spacing: .3px; text-align: left; padding: 10px 12px; border-bottom: 2px solid #8fd19e; white-space: nowrap; cursor: pointer; user-select: none; }
+.lista-rotina thead th span { vertical-align: middle; }
+.lista-rotina thead th .funil { border: 0; background: transparent; padding: 2px 4px; margin-left: 6px; color: #3f7d4f; border-radius: 4px; vertical-align: middle; }
+.lista-rotina thead th .funil .icone { width: 14px; height: 14px; }
+.lista-rotina thead th .funil:hover { background: #ffffff99; }
+.lista-rotina thead th.filtrado .funil { background: #1f9d48; color: #fff; }
+.lista-rotina tbody td { padding: 10px 12px; border-bottom: 1px solid #e7ecf3; vertical-align: top; background: #fff; }
+.lista-rotina tbody tr { cursor: pointer; }
+.lista-rotina tbody tr:hover td { background: #f6f9ff; }
+.lista-rotina tbody tr.com-erro td:first-child { box-shadow: inset 4px 0 0 var(--vermelho); }
+.lista-rotina .c-equipe { min-width: 300px; }
+.lista-rotina .p { display: flex; align-items: center; gap: 8px; line-height: 1.35; }
+.lista-rotina .p .nome { flex: 0 1 auto; }
+.lista-rotina .p.mot .nome { font-weight: 700; color: var(--azul-noite); font-size: 14px; }
+.lista-rotina .p.mot2 small { color: var(--cinza-texto); font-size: 11px; }
+.lista-rotina .p.aj { color: #374151; font-size: 13px; margin-top: 3px; padding-left: 2px; }
+.lista-rotina .p.aj .seta { color: #9aa5b5; }
+.lista-rotina .p.vazio { color: #9aa5b5; font-style: italic; }
+.lista-rotina .cod { display: inline-block; background: #eef2f8; color: #334155; border-radius: 6px; padding: 0 7px; font-size: 12px; font-weight: 700; min-width: 30px; text-align: center; }
+.lista-rotina .p.mot .cod { background: #e3f6e8; color: #14743a; }
+.lista-rotina .alt { color: var(--vermelho); font-size: 12px; font-weight: 600; margin: 1px 0 2px 20px; }
+.lista-rotina .c-data { white-space: nowrap; }
+.lista-rotina .c-data b { color: var(--azul-noite); }
+.lista-rotina .c-data .sub { color: #4b5563; font-size: 12.5px; margin-top: 2px; }
+.lista-rotina .placa { display: inline-block; border: 1px solid #cfd6e2; border-radius: 5px; padding: 0 6px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; letter-spacing: .5px; background: #fafbfd; }
+.pill-promax { border: 0; border-radius: 999px; padding: 4px 14px; font-weight: 800; font-size: 12px; min-width: 76px; }
+.pill-promax.ok { background: linear-gradient(180deg, #2fc35f, #1f9d48); color: #fff; box-shadow: 0 1px 3px #1f9d4855; }
+.pill-promax.pend { background: #fff4e0; color: #a15c00; border: 1px dashed #e0a24a; }
+.pill-promax:disabled { cursor: default; opacity: 1; }
+.pill-promax:not(:disabled):hover { filter: brightness(.95); }
+.sit { display: inline-block; border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.sit.erro { background: var(--vermelho); color: #fff; }
+.sit.recarga { background: #ffe699; color: #5c4400; }
+.sit.neutra { background: #eef1f6; color: #333; }
+.sit.ok { background: #e9f8ee; color: #1f7a3c; font-weight: 700; }
+.lista-rotina .c-acoes { white-space: nowrap; text-align: right; width: 1%; }
+.lista-rotina .ac { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: #64748b; font-size: 22px; vertical-align: middle; }
+.lista-rotina button.ac:hover { border-color: var(--linha-card); background: #fff; color: var(--azul-forte); }
+.lista-rotina .ac .icone { width: 16px; height: 16px; }
+
+@media (max-width: 760px) {
+  table.lista-rotina, .lista-rotina tbody { display: block; }
+  .lista-rotina thead { display: none; }
+  .lista-rotina tbody tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 12px; border-bottom: 1px solid #e7ecf3; background: #fff; }
+  .lista-rotina tbody tr.com-erro { box-shadow: inset 4px 0 0 var(--vermelho); }
+  .lista-rotina tbody td { display: block; padding: 0; border: 0; background: transparent !important; box-shadow: none !important; }
+  .lista-rotina .c-equipe { min-width: 0; grid-column: 1; grid-row: 1 / span 2; }
+  .lista-rotina .c-data { grid-column: 2; grid-row: 1; text-align: right; }
+  .lista-rotina .c-promax { grid-column: 2; grid-row: 2; text-align: right; }
+  .lista-rotina .c-obs { grid-column: 1; grid-row: 3; }
+  .lista-rotina .c-origem { display: none !important; }
+  .lista-rotina .c-acoes { grid-column: 2; grid-row: 3; }
+}
 
 /* menu do filtro da coluna */
 .menu-filtro { position: fixed; z-index: 50; background: #fff; border: 1px solid var(--cinza-borda); border-radius: 8px; box-shadow: 0 6px 24px #0002; padding: 8px; width: 240px; font-size: 13px; }

@@ -261,8 +261,34 @@
     consultaPublica: function (termo, de, ate) {
       return consultaLocal(db(), termo, de, ate);
     },
+    rotinaPublica: function (de, ate) { return rotinaPublicaLocal(db().registros, de, ate); },
     resetarDemo: function () { apagar(CHAVE_DB); cacheDb = null; return true; }
   };
+
+
+  // mesma lógica do servidor (Codigo.gs)
+  function rotinaPublicaLocal(registros, de, ate) {
+    
+    function pes(c, n) { return (c != null || n) ? { cod: c == null ? null : c, nome: n || '' } : null; }
+    function ajs(r) { return R.ajudantes(r).map(function (x) { return { cod: x.cod == null ? null : x.cod, nome: x.nome || '' }; }); }
+    var linhas = [];
+    registros.forEach(function (r) {
+      if (r.excluido || !r.data || r.data < de || r.data > ate) return;
+      var div = R.divergeDoFormulario(r);
+      linhas.push({
+        data: r.data, mapa: r.mapa, placa: r.placa, origem: r.origem, promax: r.promax === 'OK',
+        mot: pes(r.mot_cod, r.mot_nome), mot2: pes(r.mot2_cod, r.mot2_nome), aj: ajs(r),
+        verificar: div || /VERIFICAR/.test(r.obs || ''),
+        form: div ? { mot: pes(r.online.mot_cod, r.online.mot_nome), mot2: pes(r.online.mot2_cod, r.online.mot2_nome), aj: ajs(r.online), placa: r.online.placa || '' } : null
+      });
+    });
+    linhas.sort(function (a, b) {
+      if (a.data !== b.data) return a.data < b.data ? 1 : -1;
+      var x = a.mot ? a.mot.nome : '', y = b.mot ? b.mot.nome : '';
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+    return { linhas: linhas };
+  }
 
   function consultaLocal(base, termo, de, ate) {
     var t = R.norm(termo), cod = /^\d+$/.test(t) ? Number(t) : null;
@@ -348,6 +374,7 @@
     fecharCompetencia: function (comp, fechar) { return chamar('fecharCompetencia', { competencia: comp, fechar: fechar }); },
     salvarUsuario: function (u) { return chamar('salvarUsuario', { usuario: u }); },
     consultaPublica: function (termo, de, ate) { return chamar('consultaPublica', { termo: termo, de: de, ate: ate }); },
+    rotinaPublica: function (de, ate) { return chamar('rotinaPublica', { de: de, ate: ate }); },
     resetarDemo: function () { return Promise.resolve(false); }
   };
 

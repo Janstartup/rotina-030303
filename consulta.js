@@ -1,101 +1,154 @@
 /* =====================================================================
-   Consulta do colaborador — só leitura, sem login.
+   Consulta dos colaboradores — rotina completa, só leitura, sem login.
    ===================================================================== */
 (function () {
   'use strict';
   var R = window.Regras, C = window.CONFIG;
+  var POR_VEZ = 60;
   function $(s) { return document.querySelector(s); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  var ultimo = null, escolhida = null;
+  var S = { comp: '', linhas: [], data: '', busca: '', soVer: false, limite: POR_VEZ };
+  var cache = {};
 
   document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.js-titulo').forEach(function (e) { e.textContent = C.NOME_SISTEMA; });
     document.querySelectorAll('.js-subtitulo').forEach(function (e) { e.textContent = C.SUBTITULO; });
-    var comp = R.competencia(R.hojeISO(), C.DIA_INICIO || 26);
-    var p = R.periodoDaCompetencia(comp, C.DIA_INICIO || 26);
-    var prazo = R.prazoDaCompetencia(comp, C.DIA_PRAZO || 28);
-    $('#de').value = p.de; $('#ate').value = p.ate;
-    $('#prazo').textContent = 'Mês de pagamento de ' + R.nomeCompetencia(comp) + ': mapas de ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) +
-      '. Prazo para apontar divergência: até ' + R.dataBR(prazo) + '.';
+    var ini = C.DIA_INICIO || 26;
+    var atual = R.competencia(R.hojeISO(), ini);
+    var comps = [atual], d = R.periodoDaCompetencia(atual, ini).de;
+    for (var i = 0; i < 2; i++) {   // atual + 2 anteriores
+      var dia = new Date(d + 'T12:00:00'); dia.setDate(dia.getDate() - 1);
+      var iso = dia.toISOString().slice(0, 10);
+      var c = R.competencia(iso, ini); comps.push(c); d = R.periodoDaCompetencia(c, ini).de;
+    }
+    $('#selComp').innerHTML = comps.map(function (c) { return '<option value="' + c + '">' + R.nomeCompetencia(c) + '</option>'; }).join('');
     var params = new URLSearchParams(location.search);
-    if (params.get('q')) { $('#termo').value = params.get('q'); consultar(); }
-    $('#formConsulta').addEventListener('submit', function (ev) { ev.preventDefault(); consultar(); });
+    if (params.get('q')) { S.busca = params.get('q'); $('#busca').value = S.busca; }
+    $('#selComp').addEventListener('change', function () { carregar(this.value); });
+    $('#selData').addEventListener('change', function () { S.data = this.value; S.limite = POR_VEZ; desenhar(); });
+    var t;
+    $('#busca').addEventListener('input', function () {
+      var v = this.value; clearTimeout(t);
+      t = setTimeout(function () { S.busca = v; S.limite = POR_VEZ; desenhar(); }, 200);
+    });
+    $('#chipVer').addEventListener('click', function () { S.soVer = !S.soVer; this.classList.toggle('ativo', S.soVer); S.limite = POR_VEZ; desenhar(); });
+    carregar(atual);
   });
 
-  function consultar() {
-    var termo = $('#termo').value.trim();
-    if (!termo) return;
-    if (!/^\d+$/.test(termo) && termo.length < 3) { mostrar('<p>Digite pelo menos 3 letras do nome, ou o código.</p>'); return; }
-    mostrar('<p>Consultando…</p>');
-    Api.consultaPublica(termo, $('#de').value || '0000-00-00', $('#ate').value || '9999-12-31').then(function (res) {
-      ultimo = res; escolhida = res.pessoas.length === 1 ? res.pessoas[0].chave : null;
-      desenhar();
-    }).catch(function (e) { mostrar('<p style="color:#e02424">' + esc(e.message) + '</p>'); });
+  function carregar(comp) {
+    S.comp = comp; S.data = ''; S.limite = POR_VEZ;
+    var ini = C.DIA_INICIO || 26, p = R.periodoDaCompetencia(comp, ini);
+    var prazo = R.prazoDaCompetencia(comp, C.DIA_PRAZO || 28);
+    $('#prazo').textContent = 'Mapas de ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ' · prazo para apontar divergência: até ' + R.dataBR(prazo) + '.';
+    if (cache[comp]) { S.linhas = cache[comp]; montarDatas(); desenhar(); return; }
+    $('#lista').innerHTML = '<p style="text-align:center;color:#5f6368">Carregando os mapas de ' + R.nomeCompetencia(comp) + '…</p>';
+    $('#resumo').innerHTML = '';
+    Api.rotinaPublica(p.de, p.ate).then(function (res) {
+      cache[comp] = res.linhas || [];
+      if (S.comp !== comp) return;
+      S.linhas = cache[comp]; montarDatas(); desenhar();
+    }).catch(function (e) { $('#lista').innerHTML = '<p style="color:#e02424;text-align:center">' + esc(e.message) + '</p>'; });
   }
 
-  function mostrar(html) { var r = $('#resultado'); r.innerHTML = html; r.hidden = false; }
+  function montarDatas() {
+    var ds = {};
+    S.linhas.forEach(function (l) { ds[l.data] = (ds[l.data] || 0) + 1; });
+    var lista = Object.keys(ds).sort().reverse();
+    $('#selData').innerHTML = '<option value="">Todas as datas</option>' + lista.map(function (d) {
+      return '<option value="' + d + '">' + R.dataBR(d) + ' (' + ds[d] + ')</option>';
+    }).join('');
+  }
+
+  // termo da busca: código (só números de até 4 dígitos), mapa (6 dígitos), placa ou nome
+  function filtro() {
+    var t = R.norm(S.busca);
+    if (!t) return null;
+    if (/^\d{1,4}$/.test(t)) return { tipo: 'cod', v: Number(t) };
+    return { tipo: 'texto', v: t };
+  }
+  function pessoasDa(l) {
+    var v = [];
+    function add(p, funcao, fonte) { if (p) v.push({ cod: p.cod, nome: p.nome, funcao: funcao, fonte: fonte }); }
+    add(l.mot, 'Motorista', 'rotina'); add(l.mot2, 'Motorista', 'rotina');
+    l.aj.forEach(function (p) { add(p, 'Ajudante', 'rotina'); });
+    if (l.form) { add(l.form.mot, 'Motorista', 'form'); add(l.form.mot2, 'Motorista', 'form'); l.form.aj.forEach(function (p) { add(p, 'Ajudante', 'form'); }); }
+    return v;
+  }
+  function batePessoa(p, f) {
+    if (!f) return false;
+    if (f.tipo === 'cod') return p.cod != null && Number(p.cod) === f.v;
+    var nn = R.norm(p.nome);
+    return f.v.length >= 3 && f.v.split(' ').every(function (x) { return nn.split(' ').some(function (y) { return y.indexOf(x) === 0; }); });
+  }
+  function bate(l, f) {
+    if (!f) return true;
+    if (pessoasDa(l).some(function (p) { return batePessoa(p, f); })) return true;
+    if (f.tipo === 'texto') {
+      var t = f.v.replace(/\s/g, '');
+      return String(l.mapa || '').indexOf(t) >= 0 || R.normPlaca(l.placa || '').indexOf(R.normPlaca(t)) >= 0 ||
+        (l.form && R.normPlaca(l.form.placa || '').indexOf(R.normPlaca(t)) >= 0);
+    }
+    return false;
+  }
 
   function desenhar() {
-    var res = ultimo;
-    if (!res.pessoas.length) {
-      mostrar('<h3>Resultado</h3><p>Nenhum mapa encontrado para "' + esc($('#termo').value) + '" no período. Confira o código, ou aponte no chat se você trabalhou e não aparece.</p>' + botaoChat(null, null));
-      return;
-    }
-    if (!escolhida) {
-      mostrar('<h3>Encontramos mais de uma pessoa</h3><p class="sub">Escolha o seu nome:</p><div class="escolher">' +
-        res.pessoas.map(function (p) {
-          return '<button class="btn" data-p="' + esc(p.chave) + '">' + (p.cod != null ? p.cod + ' · ' : '') + esc(p.nome) + ' <small>(' + p.funcao.toLowerCase() + ')</small></button>';
-        }).join('') + '</div>');
-      document.querySelectorAll('[data-p]').forEach(function (b) {
-        b.addEventListener('click', function () { escolhida = b.dataset.p; desenhar(); });
-      });
-      return;
-    }
-    var p = res.pessoas.filter(function (x) { return x.chave === escolhida; })[0];
-    var mapas = res.mapas.filter(function (m) { return m.pessoa === escolhida; });
-    var nVer = mapas.filter(function (m) { return m.emVerificacao; }).length;
-    var h = '<h3>Resultado encontrado</h3><div class="pessoa"><div class="pessoa-topo"><b>' + esc(p.nome) + '</b>' +
-      '<span class="selo' + (nVer ? ' alerta' : '') + '">' + mapas.length + ' mapa(s)' + (nVer ? ' · ' + nVer + ' em verificação' : '') + '</span></div>' +
-      '<small>' + esc(p.funcao) + (p.cod != null ? ' · Código ' + esc(p.cod) : '') + '</small>';
-    mapas.forEach(function (m) {
-      h += '<div class="mapa' + (m.emVerificacao ? ' verificar' : '') + '">';
-      if (m.emVerificacao) {
-        h += '<div class="aviso-ver"><b>Em verificação</b> — o Excel e o formulário não batem nesse mapa.' +
-          (m.apenasNoFormulario ? '<div>Seu nome está só no <b>formulário</b>.</div>' : '') +
-          (m.ajudantesFormulario ? '<div>Excel: ' + esc(m.ajudantes.join(', ') || '—') + '<br>Formulário: ' + esc(m.ajudantesFormulario.join(', ') || '—') + '</div>' : '') +
-          '</div>';
-      }
-      h += '<table>' +
-        '<tr><th>Data</th><td>' + R.dataBR(m.data) + '</td></tr>' +
-        '<tr><th>Mapa</th><td>' + esc(m.mapa) + '</td></tr>' +
-        '<tr><th>Placa</th><td>' + esc(m.placa) + '</td></tr>' +
-        '<tr><th>Motorista</th><td>' + esc(m.motorista) + (m.motorista2 ? ' / ' + esc(m.motorista2) : '') +
-        (m.motoristaFormulario && R.norm(m.motoristaFormulario) !== R.norm(m.motorista) ? '<br><small style="color:#e02424">formulário: ' + esc(m.motoristaFormulario) + '</small>' : '') + '</td></tr>' +
-        '<tr><th>Ajudante(s)</th><td>' + esc(m.ajudantes.join(', ') || '—') + '</td></tr>' +
-        '<tr><th>Situação</th><td>' + (m.promax === 'OK' ? '✔ Conferido no PROMAX' : 'Aguardando conferência') + '</td></tr>' +
-        '</table>' + botaoChat(m, p) + '</div>';
+    var f = filtro();
+    var lista = S.linhas.filter(function (l) {
+      return (!S.data || l.data === S.data) && (!S.soVer || l.verificar) && bate(l, f);
     });
-    h += '</div><div class="rodape-card">' +
-      '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="#217346" stroke-width="2"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>' +
-      'Consulta sem permissão para alterar a escala.</div>' +
-      (C.CHAT_URL ? '' : '<p class="sub" style="margin-top:8px">Algum mapa errado ou faltando? Aponte no chat de solicitações.</p>');
-    if (res.pessoas.length > 1) h += '<p><a href="#" id="trocar">Não é você? Escolher outro nome</a></p>';
-    mostrar(h);
-    var t = document.getElementById('trocar');
-    if (t) t.addEventListener('click', function (ev) { ev.preventDefault(); escolhida = null; desenhar(); });
+    var nVer = lista.filter(function (l) { return l.verificar; }).length;
+    $('#resumo').innerHTML = '<span><b>' + lista.length + '</b> mapa(s)' + (S.data ? ' em ' + R.dataBR(S.data) : ' em ' + R.nomeCompetencia(S.comp)) +
+      (nVer ? ' · <b style="color:#e02424">' + nVer + ' em verificação</b>' : '') + '</span>' +
+      '<span style="color:#5f6368">Somente consulta — alterações só pelos gestores.</span>';
+    if (!lista.length) {
+      $('#lista').innerHTML = '<div class="card"><p>Nenhum mapa encontrado' + (S.busca ? ' para "' + esc(S.busca) + '"' : '') + '. Se você trabalhou e o seu nome não aparece, aponte no chat.</p>' + botaoChat(null, f) + '</div>';
+      return;
+    }
+    var h = lista.slice(0, S.limite).map(function (l) { return cartao(l, f); }).join('');
+    if (lista.length > S.limite) h += '<button class="btn mais" id="mais">Mostrar mais (' + (lista.length - S.limite) + ')</button>';
+    $('#lista').innerHTML = h;
+    var m = $('#mais'); if (m) m.addEventListener('click', function () { S.limite += POR_VEZ; desenhar(); });
   }
 
-  function botaoChat(m, p) {
+  function cartao(l, f) {
+    function nome(p) { var n = esc(p.nome || '—'); return batePessoa(p, f) ? '<mark>' + n + '</mark>' : n; }
+    function cod(p) { return p && p.cod != null ? '<span class="cod">' + esc(p.cod) + '</span>' : ''; }
+    var h = '<div class="mapa-c' + (l.verificar ? ' verificar' : '') + '"><div>';
+    h += l.mot ? '<div class="p mot"><span class="nome">' + nome(l.mot) + '</span>' + cod(l.mot) + '</div>' : '<div class="p mot vazio">sem motorista</div>';
+    if (l.mot2) h += '<div class="p mot2"><small>2º motorista</small><span class="nome">' + nome(l.mot2) + '</span>' + cod(l.mot2) + '</div>';
+    if (l.aj.length) l.aj.forEach(function (p) { h += '<div class="p aj"><span class="seta">↳</span><span>' + nome(p) + '</span>' + cod(p) + '</div>'; });
+    else h += '<div class="p aj vazio"><span class="seta">↳</span>sem ajudante</div>';
+    h += '</div><div class="lado"><b>' + R.dataBR(l.data) + '</b><div class="sub2">Mapa <b style="font-size:13px">' + esc(l.mapa || '—') + '</b></div>' +
+      '<div class="sub2"><span class="placa">' + esc(l.placa || '—') + '</span></div></div>';
+    if (l.verificar) {
+      h += '<div class="ver"><b>Em verificação</b> — o Excel e o formulário não batem nesse mapa.';
+      if (l.form) {
+        var fm = l.form;
+        h += '<br>Formulário: ' + [fm.mot, fm.mot2].filter(Boolean).map(function (p) { return '<b>' + nome(p) + '</b>' + (p.cod != null ? ' (' + esc(p.cod) + ')' : ''); }).join(', ') +
+          (fm.aj.length ? ' · ajudantes: ' + fm.aj.map(function (p) { return nome(p) + (p.cod != null ? ' (' + esc(p.cod) + ')' : ''); }).join(', ') : '') +
+          (fm.placa && fm.placa !== l.placa ? ' · placa ' + esc(fm.placa) : '');
+      }
+      h += '</div>';
+    }
+    h += '<div class="rodape"><span class="tag ' + (l.promax ? 'ok' : 'pend') + '">' + (l.promax ? '✔ PROMAX OK' : 'PROMAX pendente') + '</span>' + botaoChat(l, f) + '</div>';
+    return h + '</div>';
+  }
+
+  // abre o chat com o mapa (e a pessoa, se a busca for de um código que está no mapa)
+  function botaoChat(l, f) {
     if (!C.CHAT_URL) return '';
     var q = new URLSearchParams();
-    if (m) { q.set('mapa', m.mapa); q.set('data', R.dataBR(m.data)); }
-    if (p) { q.set('funcao', p.funcao); if (p.cod != null) q.set('codigo', p.cod); q.set('nome', p.nome); }
+    if (l) {
+      q.set('mapa', l.mapa); q.set('data', R.dataBR(l.data));
+      var p = f && f.tipo === 'cod' ? pessoasDa(l).filter(function (x) { return batePessoa(x, f); })[0] : null;
+      if (p) { q.set('funcao', p.funcao); q.set('codigo', p.cod); q.set('nome', p.nome); }
+    } else if (f && f.tipo === 'cod') q.set('codigo', f.v);
     q.set('assunto', 'divergencia');
     var url = C.CHAT_URL + (C.CHAT_URL.indexOf('?') >= 0 ? '&' : '?') + q.toString();
-    return '<a class="btn btn-chat" href="' + esc(url) + '" target="_blank" rel="noopener">' + (m ? 'Apontar divergência neste mapa' : 'Falar no chat') + '</a>';
+    return '<a class="btn btn-chat" href="' + esc(url) + '" target="_blank" rel="noopener">' + (l ? 'Apontar divergência' : 'Falar no chat') + '</a>';
   }
 })();

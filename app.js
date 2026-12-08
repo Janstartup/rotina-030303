@@ -41,6 +41,15 @@
     { k: 'obs', t: 'OBS', tipo: 'obs' },
     { k: 'origem', t: 'ORIGEM', tipo: 'origem' }
   ];
+  // colunas da lista (visão moderna): motorista com ajudantes embaixo; data com mapa/placa embaixo
+  var VCOLS = [
+    { k: 'equipe', t: 'MOTORISTA / AJUDANTES', tipo: 'equipe' },
+    { k: 'data', t: 'DATA / MAPA · PLACA', tipo: 'datamapa' },
+    { k: 'promax', t: 'PROMAX', tipo: 'promax' },
+    { k: 'obs', t: 'SITUAÇÃO', tipo: 'obs' },
+    { k: 'origem', t: 'ORIGEM', tipo: 'origem' }
+  ];
+  function colPorK(k) { return VCOLS.filter(function (c) { return c.k === k; })[0] || COLS.filter(function (c) { return c.k === k; })[0]; }
   var NOME_SLOT = { mot: 'Motorista', mot2: 'Motorista 2', aj1: 'Ajudante 1', aj2: 'Ajudante 2', aj3: 'Ajudante 3' };
 
   // ---------- estado ----------
@@ -386,6 +395,8 @@
   function valorTexto(r, col) {
     var v = r[col.k];
     if (col.tipo === 'data') return R.dataBR(v);
+    if (col.tipo === 'datamapa') return R.dataBR(r.data) + ' ' + (r.mapa || '') + ' ' + (r.placa || '');
+    if (col.tipo === 'equipe') return R.equipe(r).map(function (p) { return p.nome + ' ' + (p.cod == null ? '' : p.cod); }).join(' ');
     if (col.tipo === 'origem') return ORIGEM_NOME[v] || '';
     if (col.tipo === 'obs') return temErroR(r) ? 'VERIFICAR' : (v || (alertas(r).some(function (a) { return a.tipo === 'RECARGA'; }) ? 'RECARGA' : ''));
     return v == null ? '' : String(v);
@@ -402,15 +413,15 @@
       lista = lista.filter(function (r) { return textoLinha(r).indexOf(t) >= 0; });
     }
     Object.keys(S.filtrosCol).forEach(function (k) {
-      var col = COLS.filter(function (c) { return c.k === k; })[0], t = R.norm(S.filtrosCol[k]);
+      var col = colPorK(k), t = R.norm(S.filtrosCol[k]);
       lista = lista.filter(function (r) { return R.norm(valorTexto(r, col)).indexOf(t) >= 0; });
     });
     if (S.ordem) {
-      var col = COLS.filter(function (c) { return c.k === S.ordem.k; })[0], dir = S.ordem.dir;
+      var col = colPorK(S.ordem.k), dir = S.ordem.dir;
       lista.sort(function (a, b) {
         var x = valorTexto(a, col), y = valorTexto(b, col);
         if (col.tipo === 'cod' || col.tipo === 'mapa') { x = Number(x) || 0; y = Number(y) || 0; }
-        if (col.tipo === 'data') { x = a.data; y = b.data; }
+        if (col.tipo === 'data' || col.tipo === 'datamapa') { x = a.data + (a.mapa || ''); y = b.data + (b.mapa || ''); }
         return (x < y ? -1 : x > y ? 1 : 0) * dir;
       });
     } else {
@@ -465,7 +476,6 @@
       '<section class="cartao-grade rotina">' +
       '<div class="chips" id="chipsOrigem"></div>' +
       '<div class="faixa-rotina">' + esc(C.NOME_SISTEMA) + '</div>' +
-      '<div class="barra-formula"><span class="ref" id="fRef"></span><span class="fx">fx</span><input id="fValor" readonly></div>' +
       '<div class="grade-wrap" id="gradeWrap"></div>' +
       '<div class="abas-planilha" id="abasDatas"></div>' +
       '<div class="barra-status" id="barraStatus"></div>' +
@@ -494,11 +504,6 @@
         else if (a === 'exportar') exportarRotina();
         else irPara(a);
       });
-    });
-    var fv = $('#fValor');
-    fv.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter') { ev.preventDefault(); gravarCelula(fv.value); fv.blur(); }
-      if (ev.key === 'Escape') { fv.blur(); mostrarFormula(); }
     });
     if (S.aba === null) {
       var ds = datasDoPeriodo(), hoje = R.hojeISO();
@@ -609,21 +614,14 @@
     if (S.pagina > paginas) S.pagina = paginas;
     var ini = (S.pagina - 1) * POR_PAGINA, pag = lista.slice(ini, ini + POR_PAGINA);
     S.visiveis = pag;
-    var h = '<table class="grade"><thead><tr class="letras"><th class="num"></th>' +
-      COLS.map(function (c, i) { return '<th' + (c.fixa ? ' class="fixa"' : '') + '>' + LETRAS[i] + '</th>'; }).join('') + '</tr>' +
-      '<tr class="cabecalho"><th class="num">1</th>' +
-      COLS.map(function (c, i) {
+    var ed0 = podeEditar();
+    var h = '<table class="lista-rotina"><thead><tr>' +
+      VCOLS.map(function (c, i) {
         var marca = S.ordem && S.ordem.k === c.k ? (S.ordem.dir > 0 ? ' ▲' : ' ▼') : '';
-        return '<th data-col="' + i + '" class="' + (c.fixa ? 'fixa ' : '') + (S.filtrosCol[c.k] ? 'filtrado' : '') + '">' + c.t + marca +
-          '<span class="seta" data-filtro="' + i + '" title="Ordenar e filtrar">▾</span></th>';
-      }).join('') + '</tr></thead><tbody>';
-    pag.forEach(function (r, li) {
-      var al = alertas(r), alt = alternativas(r);
-      var sel = S.sel && S.sel.id === r.id;
-      h += '<tr data-id="' + r.id + '"' + (sel ? ' class="linha-sel"' : '') + '><td class="num" data-detalhe="1" title="Ver detalhes">' + (ini + li + 2) + '</td>';
-      COLS.forEach(function (c, ci) { h += celula(r, c, ci, al, alt, sel && S.sel.ci === ci); });
-      h += '</tr>';
-    });
+        return '<th data-col="' + i + '" class="c-' + c.k + (S.filtrosCol[c.k] ? ' filtrado' : '') + '"><span>' + c.t + marca + '</span>' +
+          '<button class="funil" data-filtro="' + i + '" title="Ordenar e filtrar">' + icone('funil') + '</button></th>';
+      }).join('') + '<th class="c-acoes"></th></tr></thead><tbody>';
+    pag.forEach(function (r) { h += linhaRotina(r, ed0); });
     h += '</tbody></table>';
     if (!pag.length) h += '<div class="vazio-grade">Nenhuma linha ' + (S.busca || S.soErro || S.origem !== 'TODAS' ? 'com esses filtros' : 'nesta data') + '.</div>';
     var wrap = $('#gradeWrap');
@@ -631,14 +629,25 @@
     wrap.innerHTML = h;
     wrap.scrollLeft = rolagem[0]; wrap.scrollTop = rolagem[1];
 
-    $$('tbody td', wrap).forEach(function (td) {
-      td.addEventListener('click', cliqueCelula);
-      td.addEventListener('dblclick', function () { iniciarEdicao(); });
+    $$('tbody tr', wrap).forEach(function (tr) {
+      tr.addEventListener('click', function (ev) {
+        var id = tr.dataset.id, r = registroPorId(id);
+        var bp = ev.target.closest('[data-promax]'), be = ev.target.closest('[data-editar]');
+        if (bp) {
+          if (!podeEditar(r.data)) { aviso(perfil() === 'VISUALIZADOR' ? 'Seu perfil é só de consulta.' : 'Competência fechada: só o Administrador altera.', 'erro'); return; }
+          var novo = copia(r); novo.promax = r.promax === 'OK' ? '' : 'OK';
+          salvarRegistro(novo, novo.promax === 'OK' ? 'PROMAX OK' : 'PROMAX desmarcado');
+          return;
+        }
+        if (be) { abrirFormRegistro(r); return; }
+        abrirDetalhes(id);
+      });
     });
-    $$('.cabecalho th[data-col]', wrap).forEach(function (th) {
+    $$('thead th[data-col]', wrap).forEach(function (th) {
       th.addEventListener('click', function (ev) {
-        var c = COLS[+th.dataset.col];
-        if (ev.target.dataset.filtro) { abrirMenuFiltro(ev.target, c); return; }
+        var c = VCOLS[+th.dataset.col];
+        var f = ev.target.closest('[data-filtro]');
+        if (f) { abrirMenuFiltro(f, c); return; }
         S.ordem = S.ordem && S.ordem.k === c.k ? (S.ordem.dir > 0 ? { k: c.k, dir: -1 } : null) : { k: c.k, dir: 1 };
         desenharGrade();
       });
@@ -713,6 +722,45 @@
     }
     if (selecionada) cls.push('sel');
     return '<td data-ci="' + ci + '" class="' + cls.join(' ') + '"' + (titulo ? ' title="' + esc(titulo) + '"' : '') + '>' + html + '</td>';
+  }
+
+  // uma linha da lista moderna
+  function linhaRotina(r, ed) {
+    var al = alertas(r), alt = alternativas(r);
+    function cod(c) { return c == null || c === '' ? '' : '<span class="cod">' + esc(c) + '</span>'; }
+    function altTxt(k) {
+      var a = alt[k]; if (!a) return '';
+      return '<div class="alt">formulário: ' + (a.nada ? esc(a.nome) : esc(a.nome || 'não cadastrado') + (a.cod != null ? ' · ' + esc(a.cod) : '')) + '</div>';
+    }
+    var h = '<tr data-id="' + r.id + '" class="' + (temErroR(r) ? 'com-erro' : '') + (S.gavetaId === r.id ? ' aberta' : '') + '">';
+    // equipe
+    h += '<td class="c-equipe"><div class="p mot"><span class="nome">' + esc(r.mot_nome || '(sem motorista)') + '</span>' + cod(r.mot_cod) + '</div>' + altTxt('mot');
+    if (r.mot2_nome || r.mot2_cod != null || alt.mot2) h += '<div class="p mot2"><small>2º motorista</small><span class="nome">' + esc(r.mot2_nome || '—') + '</span>' + cod(r.mot2_cod) + '</div>' + altTxt('mot2');
+    var temAj = false;
+    ['aj1', 'aj2', 'aj3'].forEach(function (k) {
+      var tem = r[k + '_nome'] || r[k + '_cod'] != null;
+      if (!tem && !alt[k]) return;
+      temAj = true;
+      h += '<div class="p aj"><span class="seta">↳</span><span class="nome">' + esc(r[k + '_nome'] || (tem ? '' : '—')) + '</span>' + cod(r[k + '_cod']) + '</div>' + altTxt(k);
+    });
+    if (!temAj) h += '<div class="p aj vazio"><span class="seta">↳</span>sem ajudante</div>';
+    h += '</td>';
+    // data / mapa / placa
+    h += '<td class="c-data"><b>' + R.dataBR(r.data) + '</b><div class="sub">Mapa <b>' + esc(r.mapa || '—') + '</b></div><div class="sub"><span class="placa">' + esc(r.placa || '—') + '</span></div></td>';
+    // promax
+    h += '<td class="c-promax"><button class="pill-promax ' + (r.promax === 'OK' ? 'ok' : 'pend') + '" data-promax' + (ed ? '' : ' disabled') + ' title="' + (ed ? 'Clique para marcar/desmarcar' : 'PROMAX') + '">' + (r.promax === 'OK' ? 'OK' : 'Pendente') + '</button></td>';
+    // situação
+    var erros = al.filter(function (a) { return a.nivel === 'erro'; });
+    var titulo = esc(al.map(function (a) { return '• ' + a.msg; }).join('\n') + (r.obs ? '\nOBS: ' + r.obs : ''));
+    var sit;
+    if (erros.length || r.obs === 'VERIFICAR') sit = '<span class="sit erro" title="' + titulo + '">VERIFICAR' + (erros.length > 1 ? ' · ' + erros.length : '') + (temPedidoPendente(r) ? ' 💬' : '') + '</span>';
+    else if (r.obs === 'RECARGA' || al.some(function (a) { return a.tipo === 'RECARGA'; })) sit = '<span class="sit recarga" title="' + titulo + '">RECARGA</span>';
+    else if (r.obs) sit = '<span class="sit neutra" title="' + titulo + '">' + esc(r.obs) + '</span>';
+    else sit = '<span class="sit ok"' + (al.length ? ' title="' + titulo + '"' : '') + '>✓ Certo' + (al.length ? ' ⓘ' : '') + '</span>';
+    h += '<td class="c-obs">' + sit + '</td>';
+    h += '<td class="c-origem"><span class="origem ' + r.origem + '">' + (ORIGEM_NOME[r.origem] || '') + '</span></td>';
+    h += '<td class="c-acoes">' + (ed ? '<button class="ac" data-editar title="Editar linha">' + icone('lapis') + '</button>' : '') + '<span class="ac" title="Ver detalhes">›</span></td>';
+    return h + '</tr>';
   }
 
   function registroPorId(id) { return S.dados.registros.filter(function (r) { return r.id === id; })[0]; }
@@ -1240,7 +1288,7 @@
     var cab = ['MOTORISTA', 'CÓD', 'MOTORISTA 2', 'CÓD 2', 'DATA', 'MAPA', 'PLACA', 'AJUDANTE 1', 'CÓD. 1', 'AJUDANTE 2', 'CÓD. 2', 'AJUDANTE 3', 'CÓD. 3', 'PROMAX', 'OBS', 'ORIGEM', 'DIVERGÊNCIAS'];
     var linhas = lista.map(function (r) {
       return [r.mot_nome, r.mot_cod, r.mot2_nome, r.mot2_cod, R.dataBR(r.data), r.mapa ? Number(r.mapa) : '', r.placa,
-        r.aj1_nome, r.aj1_cod, r.aj2_nome, r.aj2_cod, r.aj3_nome, r.aj3_cod, r.promax, valorTexto(r, COLS[14]), ORIGEM_NOME[r.origem],
+        r.aj1_nome, r.aj1_cod, r.aj2_nome, r.aj2_cod, r.aj3_nome, r.aj3_cod, r.promax, valorTexto(r, colPorK('obs')), ORIGEM_NOME[r.origem],
         alertas(r).map(function (a) { return a.msg; }).join(' | ')];
     });
     var div = [];
@@ -1646,7 +1694,9 @@
       caminhao: '<path d="M2 6h11v10H2zM13 9h4.5l3.5 3.5V16h-8z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/>',
       check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>',
       relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-      alerta: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>'
+      alerta: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>',
+      funil: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
+      lapis: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'
     }[nome];
     return '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
   }
