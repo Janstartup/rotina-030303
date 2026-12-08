@@ -1,0 +1,1653 @@
+/* =====================================================================
+   ROTINA 03.03.03 — telas do sistema
+   ===================================================================== */
+(function () {
+  'use strict';
+  var R = window.Regras, C = window.CONFIG;
+
+  // ---------- atalhos ----------
+  function $(s, el) { return (el || document).querySelector(s); }
+  function $$(s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function copia(o) { return JSON.parse(JSON.stringify(o)); }
+  function agoraTxt() { var d = new Date(); return R.hojeISO() + ' ' + d.toTimeString().slice(0, 8); }
+  function num(n) { return Number(n || 0).toLocaleString('pt-BR'); }
+
+  var PERFIL_NOME = { ADMIN: 'Administrador', GESTOR: 'Gestor', VISUALIZADOR: 'Visualizador' };
+  var ORIGEM_NOME = { MANUAL: 'Manual', ONLINE: 'Online', AMBOS: 'Manual + Online' };
+  var LETRAS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  var POR_PAGINA = 100;
+
+  // colunas da grade, na mesma ordem da planilha ROTINA 03.03.03 (+ ORIGEM)
+  var COLS = [
+    { k: 'mot_nome', t: 'MOTORISTA', tipo: 'nome', slot: 'mot', fixa: true },
+    { k: 'mot_cod', t: 'CÓD', tipo: 'cod', slot: 'mot' },
+    { k: 'mot2_nome', t: 'MOTORISTA 2', tipo: 'nome', slot: 'mot2' },
+    { k: 'mot2_cod', t: 'CÓD', tipo: 'cod', slot: 'mot2' },
+    { k: 'data', t: 'DATA', tipo: 'data' },
+    { k: 'mapa', t: 'MAPA', tipo: 'mapa' },
+    { k: 'placa', t: 'PLACA', tipo: 'placa' },
+    { k: 'aj1_nome', t: 'AJUDANTE 1', tipo: 'nome', slot: 'aj1' },
+    { k: 'aj1_cod', t: 'CÓD', tipo: 'cod', slot: 'aj1' },
+    { k: 'aj2_nome', t: 'AJUDANTE 2', tipo: 'nome', slot: 'aj2' },
+    { k: 'aj2_cod', t: 'CÓD', tipo: 'cod', slot: 'aj2' },
+    { k: 'aj3_nome', t: 'AJUDANTE 3', tipo: 'nome', slot: 'aj3' },
+    { k: 'aj3_cod', t: 'CÓD', tipo: 'cod', slot: 'aj3' },
+    { k: 'promax', t: 'PROMAX', tipo: 'promax' },
+    { k: 'obs', t: 'OBS', tipo: 'obs' },
+    { k: 'origem', t: 'ORIGEM', tipo: 'origem' }
+  ];
+  var NOME_SLOT = { mot: 'Motorista', mot2: 'Motorista 2', aj1: 'Ajudante 1', aj2: 'Ajudante 2', aj3: 'Ajudante 3' };
+
+  // ---------- estado ----------
+  var S = {
+    sessao: null, dados: null, cad: null, dv: null,
+    tela: 'rotina', comp: '', aba: null, origem: 'TODAS', soErro: false, tipoAlerta: '',
+    busca: '', filtrosCol: {}, ordem: null, pagina: 1, sel: null, editando: null,
+    xadrezMes: '', colabFuncao: '', colabBusca: '', colabPagina: 1, colabOrdem: 'nome',
+    histBusca: '', histAcao: '', histPagina: 1, recarregar: false
+  };
+
+  // ---------- avisos ----------
+  var tAviso;
+  function aviso(msg, tipo) {
+    var el = $('#aviso');
+    el.textContent = msg; el.className = 'aviso ' + (tipo || ''); el.hidden = false;
+    clearTimeout(tAviso); tAviso = setTimeout(function () { el.hidden = true; }, tipo === 'erro' ? 6000 : 3500);
+  }
+  function falhou(e) { aviso(e && e.message ? e.message : String(e), 'erro'); }
+
+  // ---------- permissões ----------
+  function perfil() { return S.sessao ? S.sessao.usuario.perfil : ''; }
+  function compFechada(comp) { return R.competenciaTravada(comp, cfg()); }
+  function podeEditar(dataIso) {
+    if (perfil() === 'ADMIN') return true;
+    if (perfil() !== 'GESTOR') return false;
+    return !compFechada(dataIso ? R.competencia(dataIso, diaIni()) : S.comp);
+  }
+  function cfg() {
+    var c = (S.dados && S.dados.config) || {};
+    return { diaInicio: c.diaInicio || C.DIA_INICIO || 26, diaPrazo: c.diaPrazo || C.DIA_PRAZO || 28, fechadas: c.fechadas || [], reabertas: c.reabertas || [] };
+  }
+  function diaIni() { return cfg().diaInicio; }
+
+  // =====================================================================
+  // INÍCIO / LOGIN
+  // =====================================================================
+  document.addEventListener('DOMContentLoaded', iniciar);
+  function iniciar() {
+    $$('.js-titulo').forEach(function (e) { e.textContent = C.NOME_SISTEMA; });
+    $$('.js-subtitulo').forEach(function (e) { e.textContent = C.SUBTITULO; });
+    document.title = C.NOME_SISTEMA;
+    $$('.js-marca').forEach(function (e) {
+      if (C.LOGO_URL) e.innerHTML = '<img src="' + esc(C.LOGO_URL) + '" alt="' + esc(C.NOME_EMPRESA || 'Logo') + '">';
+      else if (C.NOME_EMPRESA) e.textContent = C.NOME_EMPRESA;
+      else e.hidden = true;
+    });
+    $$('.js-frase').forEach(function (e) { e.textContent = C.FRASE_TOPO || ''; });
+    $$('.js-slogan').forEach(function (e) { e.textContent = C.SLOGAN || ''; });
+    $$('.js-rodape').forEach(function (e) { e.textContent = [C.NOME_EMPRESA, C.NOME_SISTEMA, 'Sistema de Controle de Operações'].filter(Boolean).join(' • '); });
+    function menuMovel(abrir) { document.body.classList.toggle('menu-aberto', abrir); }
+    $('#btnMenu').addEventListener('click', function () { menuMovel(!document.body.classList.contains('menu-aberto')); });
+    $('#fundoLateral').addEventListener('click', function () { menuMovel(false); });
+    $$('#menu button, #menu a').forEach(function (b) { b.addEventListener('click', function () { menuMovel(false); }); });
+    if (Api.modo === 'demo') { $('#dicaDemo').hidden = false; $('#seloDemo').hidden = false; }
+
+    $('#formLogin').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var b = $('#btnEntrar'); b.disabled = true; b.textContent = 'Entrando…';
+      Api.login($('#loginEmail').value, $('#loginSenha').value)
+        .then(function (sess) { if (sess.usuario.trocarSenha) trocarSenha(true).then(entrar); else entrar(); })
+        .catch(falhou)
+        .then(function () { b.disabled = false; b.textContent = 'Entrar'; });
+    });
+    $$('[data-demo]').forEach(function (b) {
+      b.addEventListener('click', function () { $('#loginEmail').value = b.dataset.demo; $('#loginSenha').value = '1234'; });
+    });
+    $('#linkEsqueci').addEventListener('click', function (ev) {
+      ev.preventDefault();
+      var email = $('#loginEmail').value.trim();
+      if (!email) { aviso('Digite seu e-mail no campo acima e clique de novo.', 'erro'); return; }
+      Api.recuperarSenha(email).then(function (m) { aviso(m || 'Se o e-mail estiver cadastrado, você vai receber uma senha temporária.', 'ok'); }).catch(falhou);
+    });
+    $('#btnSair').addEventListener('click', function () { Api.sair(); location.reload(); });
+    $('#btnSenha').addEventListener('click', function () { trocarSenha(false); });
+    $$('#menu button').forEach(function (b) { b.addEventListener('click', function () { irPara(b.dataset.tela); }); });
+    $('#selComp').addEventListener('change', function () { trocarCompetencia(this.value); });
+    $('#btnFecharComp').addEventListener('click', alternarFechamento);
+    $$('[data-fechar-modal]').forEach(function (b) { b.addEventListener('click', fecharModal); });
+    $$('[data-fechar-gaveta]').forEach(function (b) { b.addEventListener('click', fecharGaveta); });
+    $('#modal').addEventListener('mousedown', function (ev) { if (ev.target.id === 'modal' && !S.modalTravado) fecharModal(); });
+    document.addEventListener('keydown', teclado);
+    document.addEventListener('mousedown', function (ev) {
+      var m = $('.menu-filtro'); if (m && !m.contains(ev.target)) m.remove();
+    });
+
+    var sess = Api.sessao();
+    if (sess && sess.usuario.trocarSenha) { $('#telaLogin').hidden = false; trocarSenha(true).then(entrar); }
+    else if (sess) entrar();
+    else { $('#telaLogin').hidden = false; $('#loginEmail').focus(); }
+  }
+
+  // troca de senha (obrigatória no 1º acesso ou depois de senha temporária)
+  function trocarSenha(obrigatoria) {
+    return new Promise(function (ok) {
+      S.modalTravado = obrigatoria;
+      abrirModal(obrigatoria ? 'Crie a sua senha' : 'Trocar senha',
+        '<div id="errosForm"></div>' +
+        (obrigatoria ? '<p>Você entrou com uma senha temporária. Crie a sua senha para continuar.</p>' : '') +
+        '<div class="form-grade">' +
+        '<div class="campo c6"><label>Senha atual' + (obrigatoria ? ' (a temporária)' : '') + '</label><input type="password" id="tsAtual" autocomplete="current-password"></div>' +
+        '<div class="campo c3"><label>Nova senha</label><input type="password" id="tsNova" autocomplete="new-password"><small>Pelo menos 6 caracteres</small></div>' +
+        '<div class="campo c3"><label>Repita a nova senha</label><input type="password" id="tsRepete" autocomplete="new-password"></div></div>',
+        (obrigatoria ? '' : '<button class="btn" data-fechar-modal>Cancelar</button>') + '<button class="btn principal" id="tsSalvar">Salvar senha</button>');
+      $('#modal [data-fechar-modal].fechar').hidden = obrigatoria;
+      if (obrigatoria && $('#loginSenha').value) $('#tsAtual').value = $('#loginSenha').value;
+      $(obrigatoria && $('#tsAtual').value ? '#tsNova' : '#tsAtual').focus();
+      $('#tsSalvar').addEventListener('click', function () {
+        var atual = $('#tsAtual').value, nova = $('#tsNova').value, rep = $('#tsRepete').value, erros = [];
+        if (!atual) erros.push('Digite a senha atual.');
+        if (nova.length < (Api.modo === 'demo' ? 4 : 6)) erros.push('A nova senha precisa ter pelo menos 6 caracteres.');
+        if (nova !== rep) erros.push('As duas senhas novas não são iguais.');
+        if (erros.length) { $('#errosForm').innerHTML = '<div class="erros-form">' + erros.map(esc).join('<br>') + '</div>'; return; }
+        var b = this; b.disabled = true;
+        Api.trocarSenha(atual, nova).then(function () {
+          S.modalTravado = false; $('#modal [data-fechar-modal].fechar').hidden = false;
+          fecharModal(); aviso('Senha salva.', 'ok'); ok();
+        }).catch(function (e) { b.disabled = false; $('#errosForm').innerHTML = '<div class="erros-form">' + esc(e.message) + '</div>'; });
+      });
+    });
+  }
+
+  function entrar() {
+    S.sessao = Api.sessao();
+    $('#telaLogin').hidden = true; $('#telaApp').hidden = false;
+    $('#usuarioNome').textContent = S.sessao.usuario.nome;
+    $('#usuarioPerfil').textContent = PERFIL_NOME[perfil()] || perfil();
+    $('#avatar').textContent = (S.sessao.usuario.nome || '?').replace(/[^A-Za-zÀ-ú\s]/g, '').trim().split(/\s+/).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase();
+    $$('[data-so-admin]').forEach(function (e) { e.hidden = perfil() !== 'ADMIN'; });
+    S.comp = R.competencia(R.hojeISO(), C.DIA_INICIO || 26);
+    carregar().then(function () { irPara('rotina'); });
+  }
+
+  function periodo() { return R.periodoDaCompetencia(S.comp, diaIni()); }
+
+  function carregar() {
+    $('#conteudo').innerHTML = '<div class="carregando">Carregando…</div>';
+    var p = R.periodoDaCompetencia(S.comp, (S.dados && S.dados.config.diaInicio) || C.DIA_INICIO || 26);
+    return Api.carregar(p.de, p.ate).then(function (d) {
+      S.dados = d;
+      S.dados.config = S.dados.config || {};
+      S.dados.config.fechadas = S.dados.config.fechadas || [];
+      S.dados.config.reabertas = S.dados.config.reabertas || [];
+      recalcular();
+      montarBarraCompetencia();
+      var d0 = new Date();
+      $('#ultimaAtualizacao').textContent = '| Última atualização: ' + R.dataBR(R.hojeISO()) + ' às ' + d0.toTimeString().slice(0, 5);
+      return carregarChat();
+    }).catch(function (e) {
+      falhou(e);
+      if (/login|sess[aã]o expirou/i.test(e.message)) { Api.sair(); setTimeout(function () { location.reload(); }, 1500); }
+    });
+  }
+
+  // ---------- pedidos do chat da Central de Mapas ----------
+  var CHAT_STATUS = { 'PENDENTE': 'Pendente', 'LANÇADO NA ROTINA': 'Lançado na ROTINA', 'RESOLVIDO': 'Resolvido', 'RECUSADO': 'Recusado' };
+  R.NOMES_ALERTA.PEDIDO_CHAT = 'Pedido no chat';
+  function carregarChat() {
+    return Api.pedidosChat().then(function (c) { S.chat = c; S.chatErro = ''; })
+      .catch(function (e) { S.chat = null; S.chatErro = e.message; });
+  }
+  function pedidosDoMapa(mapa) {
+    if (!S.chat || !mapa) return [];
+    return S.chat.itens.filter(function (p) { return String(p.mapa || '').replace(/\D/g, '') === String(mapa); });
+  }
+  // equipe informada no pedido: {mot, aj1, aj2[, aj3]} — campo ausente = "não sabe" (mantém o que está)
+  function equipeDoPedido(p) {
+    var out = {}, cab = S.chat && S.chat.cabRotina;
+    if (p.rotina && p.rotina.linha && cab && cab.length) {
+      var reg = R.abaParaRegistros('chat', [cab, p.rotina.linha], Number(S.comp.slice(0, 4))).registros[0];
+      if (reg) {
+        ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) {
+          if (R.norm(reg[k + '_nome']) === 'NAO SABE') return;
+          out[k] = { cod: reg[k + '_cod'], nome: reg[k + '_nome'] };
+        });
+        if (!out.aj3 || (!out.aj3.nome && out.aj3.cod == null)) delete out.aj3;
+        out._data = reg.data; out._placa = reg.placa;
+        return out;
+      }
+    }
+    var e = p.equipe || {};
+    [['mot', e.mot], ['aj1', e.aj1], ['aj2', e.aj2]].forEach(function (x) {
+      var t = R.norm(x[1]);
+      if (t === 'NAO SABE') return;
+      if (!t) { out[x[0]] = { cod: null, nome: '' }; return; }
+      var y = aplicarValor({}, { tipo: 'nome', slot: x[0] }, x[1]);
+      out[x[0]] = { cod: y[x[0] + '_cod'] == null ? null : y[x[0] + '_cod'], nome: y[x[0] + '_nome'] };
+    });
+    return out;
+  }
+  function mudarStatusPedido(p, status, obs) {
+    return Api.statusChat(p.protocolo, status, obs || '').then(function (r) {
+      p.status = r.status; p.tratadoPor = r.tratadoPor; p.tratadoEm = r.tratadoEm;
+      S.recarregar = true;
+      if (S.tela === 'rotina') desenharGrade();
+      if (S.tela === 'painel') telaPainel();
+      if (!$('#gaveta').hidden && S.gavetaId) abrirDetalhes(S.gavetaId);
+      aviso('Pedido ' + p.protocolo + ': ' + (CHAT_STATUS[r.status] || r.status) + '.', 'ok');
+    }).catch(falhou);
+  }
+  function cartaoPedido(p, ed) {
+    var eq = p.equipe || {};
+    var botoes = ed ? ['LANÇADO NA ROTINA', 'RESOLVIDO', 'RECUSADO', 'PENDENTE'].filter(function (st) { return st !== p.status; })
+      .map(function (st) {
+        return '<button class="btn pequeno' + (st === 'RECUSADO' ? ' perigo' : '') + '" data-ped-status="' + esc(p.protocolo) + '|' + st + '">' +
+          { 'LANÇADO NA ROTINA': 'Lançado', 'RESOLVIDO': 'Resolvido', 'RECUSADO': 'Recusar', 'PENDENTE': 'Voltar a pendente' }[st] + '</button>';
+      }).join(' ') : '';
+    return '<div class="pedido' + (p.status === 'PENDENTE' ? ' pendente' : '') + '">' +
+      '<div class="pedido-topo"><b>' + esc(p.tipo) + '</b><span class="st">' + esc(CHAT_STATUS[p.status] || p.status) + '</span></div>' +
+      '<small>' + esc(p.protocolo) + ' · ' + esc(p.data) + ' ' + esc(p.hora || '') + ' · mapa ' + esc(p.mapa || '—') + '</small>' +
+      '<div>Pedido de <b>' + esc(p.nome) + '</b> (' + esc(p.funcao) + ' ' + esc(p.codigo) + ')' + (p.identificado === 'SIM' ? '' : ' · <i>não identificado</i>') + '</div>' +
+      ((eq.mot || eq.aj1 || eq.aj2) ? '<div>Equipe informada: Mot. <b>' + esc(eq.mot || '—') + '</b> · Aj.1 <b>' + esc(eq.aj1 || '—') + '</b> · Aj.2 <b>' + esc(eq.aj2 || '—') + '</b></div>' : '') +
+      (p.descricao ? '<div>💬 "' + esc(p.descricao) + '"</div>' : '') +
+      (p.tratadoPor ? '<small>Último tratamento: ' + esc(p.tratadoPor) + ' · ' + esc(p.tratadoEm || '') + '</small>' : '') +
+      (ed ? '<div class="pedido-acoes">' + ((eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (S.gavetaId ? 'Usar equipe do pedido' : 'Criar linha') + '</button> ' : '') + botoes + '</div>' : '') +
+      '</div>';
+  }
+  function ligarPedidos(raiz, r) {
+    $$('[data-ped-status]', raiz).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var x = b.dataset.pedStatus.split('|'), p = S.chat.itens.filter(function (i) { return i.protocolo === x[0]; })[0];
+        if (p) mudarStatusPedido(p, x[1], x[1] === 'LANÇADO NA ROTINA' ? 'Pelo site da ROTINA' : '');
+      });
+    });
+    $$('[data-ped-usar]', raiz).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = S.chat.itens.filter(function (i) { return i.protocolo === b.dataset.pedUsar; })[0];
+        if (!p) return;
+        var eq = equipeDoPedido(p);
+        if (r) { // linha já existe: troca a equipe
+          var novo = copia(r);
+          ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { novo[k + '_cod'] = eq[k].cod; novo[k + '_nome'] = eq[k].nome; } });
+          salvarRegistro(novo, 'Equipe do pedido aplicada.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
+        } else { // mapa não está na rotina: abre o formulário já preenchido
+          var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: eq._data || R.brParaISO(p.data), placa: eq._placa || '' };
+          ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
+          abrirFormRegistro(null, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Linha criada pelo site da ROTINA'); });
+        }
+      });
+    });
+  }
+
+  function recalcular() {
+    S.cad = R.montarCadastro(S.dados.colaboradores);
+    S.dv = R.divergencias(S.dados.registros, S.cad, S.dados.xadrez);
+    var mot = [], aj = [];
+    S.cad.lista.forEach(function (c) {
+      var o = '<option value="' + esc(c.nome) + '" label="' + c.cod + ' · ' + esc(c.funcao.toLowerCase()) + '">';
+      if (c.funcao === 'MOTORISTA') mot.push(o); else aj.push(o);
+    });
+    $('#dlMotoristas').innerHTML = mot.join('');
+    $('#dlAjudantes').innerHTML = aj.join('') + mot.join('');
+  }
+
+  // ---------- competência ----------
+  function montarBarraCompetencia() {
+    var comps = {};
+    comps[S.comp] = 1;
+    comps[R.competencia(R.hojeISO(), diaIni())] = 1;
+    (S.dados.competencias || []).forEach(function (c) { comps[c] = 1; });
+    S.dados.registros.forEach(function (r) { if (r.data) comps[R.competencia(r.data, diaIni())] = 1; });
+    var lista = Object.keys(comps).sort().reverse();
+    $('#selComp').innerHTML = lista.map(function (c) {
+      return '<option value="' + c + '"' + (c === S.comp ? ' selected' : '') + '>' + R.nomeCompetencia(c) + '</option>';
+    }).join('');
+    var p = periodo();
+    var prazo = R.prazoDaCompetencia(S.comp, cfg().diaPrazo);
+    $('#periodoComp').textContent = R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ' · prazo ' + R.dataBR(prazo).slice(0, 5);
+    $('#periodoComp').title = 'Mapas de ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ' · prazo para finalizar: ' + R.dataBR(prazo);
+    var sitTxt = R.situacaoCompetencia(S.comp, cfg());
+    var fechada = compFechada(S.comp);
+    var sit = $('#situacaoComp');
+    sit.textContent = { ABERTA: 'Aberta', REABERTA: 'Reaberta', FECHADA: 'Fechada', PRAZO_ENCERRADO: 'Prazo encerrado' }[sitTxt];
+    sit.className = 'situacao ' + (fechada ? 'fechada' : 'aberta');
+    var b = $('#btnFecharComp');
+    b.hidden = perfil() !== 'ADMIN';
+    b.textContent = fechada ? 'Reabrir competência' : 'Fechar competência';
+  }
+  function trocarCompetencia(c) {
+    S.comp = c; S.aba = null; S.pagina = 1; S.sel = null;
+    if (Api.modo === 'planilha') carregar().then(function () { irPara(S.tela); });
+    else { montarBarraCompetencia(); irPara(S.tela); }
+  }
+  function alternarFechamento() {
+    var fechar = !compFechada(S.comp);
+    var msg = fechar
+      ? 'Fechar a competência ' + R.nomeCompetencia(S.comp) + ' agora? Depois disso só o Administrador consegue alterar as linhas dela. (Ela também trava sozinha depois do dia ' + cfg().diaPrazo + '.)'
+      : 'Reabrir a competência ' + R.nomeCompetencia(S.comp) + '? Os gestores voltam a poder alterar, mesmo depois do dia ' + cfg().diaPrazo + ', até você fechar de novo.';
+    confirmar(msg, fechar ? 'Fechar' : 'Reabrir').then(function (ok) {
+      if (!ok) return;
+      Api.fecharCompetencia(S.comp, fechar).then(function () {
+        var c = S.dados.config, comp = S.comp;
+        c.fechadas = c.fechadas.filter(function (x) { return x !== comp; });
+        c.reabertas = c.reabertas.filter(function (x) { return x !== comp; });
+        (fechar ? c.fechadas : c.reabertas).push(comp);
+        S.recarregar = true;
+        montarBarraCompetencia(); irPara(S.tela);
+        aviso(fechar ? 'Competência fechada.' : 'Competência reaberta.', 'ok');
+      }).catch(falhou);
+    });
+  }
+
+  // ---------- navegação ----------
+  function irPara(tela) {
+    S.tela = tela;
+    $$('#menu button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tela === tela); });
+    fecharGaveta();
+    var f = { rotina: telaRotina, painel: telaPainel, xadrez: telaXadrez, colaboradores: telaColaboradores, historico: telaHistorico, usuarios: telaUsuarios }[tela];
+    if ((tela === 'historico' || tela === 'usuarios') && S.recarregar) {
+      S.recarregar = false;
+      carregar().then(f);
+    } else f();
+  }
+
+  // =====================================================================
+  // ROTINA (grade estilo Excel)
+  // =====================================================================
+  function registrosDoPeriodo() {
+    var p = periodo();
+    return S.dados.registros.filter(function (r) { return !r.excluido && r.data >= p.de && r.data <= p.ate; });
+  }
+  function alertas(r) {
+    var a = (S.dv.porId[r.id] || []).slice();
+    pedidosDoMapa(r.mapa).forEach(function (p) {
+      if (p.status === 'PENDENTE') a.push({ tipo: 'PEDIDO_CHAT', nivel: 'erro', msg: 'Pedido no chat (' + p.protocolo + '): ' + p.tipo + ' — ' + p.nome + (p.descricao ? ' · "' + p.descricao + '"' : '') });
+      else if (p.status === 'LANÇADO NA ROTINA') a.push({ tipo: 'PEDIDO_CHAT', nivel: 'info', msg: 'Pedido do chat ' + p.protocolo + ' já lançado na ROTINA' });
+    });
+    return a;
+  }
+  function temPedidoPendente(r) { return pedidosDoMapa(r.mapa).some(function (p) { return p.status === 'PENDENTE'; }); }
+  function temErroR(r) { return R.temErro(alertas(r)) || r.obs === 'VERIFICAR'; }
+
+  function datasDoPeriodo() {
+    var d = {};
+    registrosDoPeriodo().forEach(function (r) { d[r.data] = 1; });
+    return Object.keys(d).sort();
+  }
+  function textoLinha(r) {
+    return R.norm([r.mapa, r.placa, r.mot_nome, r.mot_cod, r.mot2_nome, r.aj1_nome, r.aj1_cod, r.aj2_nome, r.aj2_cod,
+      r.aj3_nome, r.aj3_cod, r.obs, R.dataBR(r.data), ORIGEM_NOME[r.origem],
+      r.online ? R.equipe(r.online).map(function (p) { return p.cod + ' ' + p.nome; }).join(' ') : ''].join(' '));
+  }
+  function valorTexto(r, col) {
+    var v = r[col.k];
+    if (col.tipo === 'data') return R.dataBR(v);
+    if (col.tipo === 'origem') return ORIGEM_NOME[v] || '';
+    if (col.tipo === 'obs') return temErroR(r) ? 'VERIFICAR' : (v || (alertas(r).some(function (a) { return a.tipo === 'RECARGA'; }) ? 'RECARGA' : ''));
+    return v == null ? '' : String(v);
+  }
+  function linhasVisiveis() {
+    var lista = registrosDoPeriodo();
+    if (S.aba) lista = lista.filter(function (r) { return r.data === S.aba; });
+    if (S.origem !== 'TODAS') lista = lista.filter(function (r) { return r.origem === S.origem; });
+    if (S.soErro) lista = lista.filter(temErroR);
+    if (S.tipoAlerta === 'PEDIDO_CHAT') lista = lista.filter(temPedidoPendente);
+    else if (S.tipoAlerta) lista = lista.filter(function (r) { return alertas(r).some(function (a) { return a.tipo === S.tipoAlerta; }); });
+    if (S.busca) {
+      var t = R.norm(S.busca);
+      lista = lista.filter(function (r) { return textoLinha(r).indexOf(t) >= 0; });
+    }
+    Object.keys(S.filtrosCol).forEach(function (k) {
+      var col = COLS.filter(function (c) { return c.k === k; })[0], t = R.norm(S.filtrosCol[k]);
+      lista = lista.filter(function (r) { return R.norm(valorTexto(r, col)).indexOf(t) >= 0; });
+    });
+    if (S.ordem) {
+      var col = COLS.filter(function (c) { return c.k === S.ordem.k; })[0], dir = S.ordem.dir;
+      lista.sort(function (a, b) {
+        var x = valorTexto(a, col), y = valorTexto(b, col);
+        if (col.tipo === 'cod' || col.tipo === 'mapa') { x = Number(x) || 0; y = Number(y) || 0; }
+        if (col.tipo === 'data') { x = a.data; y = b.data; }
+        return (x < y ? -1 : x > y ? 1 : 0) * dir;
+      });
+    } else {
+      lista.sort(function (a, b) {
+        return a.data < b.data ? -1 : a.data > b.data ? 1 : R.norm(a.mot_nome) < R.norm(b.mot_nome) ? -1 : R.norm(a.mot_nome) > R.norm(b.mot_nome) ? 1 : 0;
+      });
+    }
+    return lista;
+  }
+
+  // equipe do formulário, encaixada nas posições da linha (para mostrar os dois nomes)
+  function alternativas(r) {
+    if (!R.divergeDoFormulario(r)) return {};
+    var alt = {}, o = r.online;
+    function id(p) { return p.cod != null ? 'C' + p.cod : R.primeirosNomes(p.nome); }
+    function tem(p) { return !!(p.nome || p.cod != null); }
+    ['mot', 'mot2'].forEach(function (k) {
+      var a = { cod: r[k + '_cod'], nome: r[k + '_nome'] }, b = { cod: o[k + '_cod'], nome: o[k + '_nome'] };
+      if ((tem(a) || tem(b)) && id(a) !== id(b)) alt[k] = tem(b) ? b : { cod: null, nome: '(vazio)', nada: true };
+    });
+    var man = ['aj1', 'aj2', 'aj3'].map(function (k) { return { k: k, cod: r[k + '_cod'], nome: r[k + '_nome'] }; });
+    var onl = ['aj1', 'aj2', 'aj3'].map(function (k) { return { cod: o[k + '_cod'], nome: o[k + '_nome'] }; }).filter(tem);
+    var idsMan = man.filter(tem).map(id), idsOnl = onl.map(id);
+    var extras = onl.filter(function (p) { return idsMan.indexOf(id(p)) < 0; });
+    man.forEach(function (p) {
+      if (tem(p) && idsOnl.indexOf(id(p)) >= 0) return;
+      var e = extras.shift();
+      if (e) alt[p.k] = e;
+      else if (tem(p)) alt[p.k] = { cod: null, nome: 'não consta', nada: true };
+    });
+    return alt;
+  }
+
+  function telaRotina() {
+    var ed = podeEditar();
+    $('#conteudo').innerHTML =
+      '<section class="hero">' +
+      '  <div class="hero-txt"><h1>' + esc(C.NOME_SISTEMA === 'ROTINA 03.03.03' ? 'Rotina 03.03.03' : C.NOME_SISTEMA) + '</h1>' +
+      '  <p>Acompanhe, consulte e confirme as operações de logística.</p><small id="heroPeriodo"></small></div>' +
+      '  <div class="kpis" id="kpis"></div>' +
+      '</section>' +
+      '<div class="filtros">' +
+      '  <label class="f-caixa">' + icone('calendario') + '<span>Data:</span><select id="fData"></select></label>' +
+      '  <label class="f-caixa"><span>Origem:</span><select id="fOrigem">' +
+      '    <option value="TODAS">Todas</option><option value="MANUAL">Manual</option><option value="ONLINE">Online</option><option value="AMBOS">Manual + Online</option></select></label>' +
+      '  <label class="f-caixa busca">' + icone('lupa') + '<input id="busca" placeholder="Buscar por nome, código, mapa ou placa…" value="' + esc(S.busca) + '"></label>' +
+      (ed ? '<button class="btn azul" id="btnImportar">' + icone('nuvem') + 'Importar Excel</button>' : '') +
+      '  <button class="btn verde" id="btnExportar">' + icone('baixar') + 'Exportar</button>' +
+      (ed ? '<button class="btn" id="btnNova" title="Nova linha">+ Nova linha</button>' : '') +
+      '  <button class="btn quadrado" id="btnAtualizar" title="Atualizar dados">' + icone('atualizar') + '</button>' +
+      '</div>' +
+      '<section class="cartao-grade rotina">' +
+      '<div class="chips" id="chipsOrigem"></div>' +
+      '<div class="faixa-rotina">' + esc(C.NOME_SISTEMA) + '</div>' +
+      '<div class="barra-formula"><span class="ref" id="fRef"></span><span class="fx">fx</span><input id="fValor" readonly></div>' +
+      '<div class="grade-wrap" id="gradeWrap"></div>' +
+      '<div class="abas-planilha" id="abasDatas"></div>' +
+      '<div class="barra-status" id="barraStatus"></div>' +
+      '</section>' +
+      '<div class="inferior">' +
+      '  <section class="bloco-b" id="resumo"></section>' +
+      '  <section class="bloco-b acoes-rapidas"><h3>' + icone('raio') + 'Ações Rápidas</h3>' +
+      (ed ? '<button class="btn azul" data-acao="importar">' + icone('nuvem') + 'Importar Planilha</button>' : '') +
+      '    <button class="btn contorno" data-acao="exportar">' + icone('baixar') + 'Exportar Excel</button>' +
+      (perfil() === 'ADMIN' ? '<button class="btn contorno" data-acao="usuarios">' + icone('pessoas') + 'Gerenciar Usuários</button>' : '') +
+      '    <button class="btn contorno" data-acao="xadrez">' + icone('grade') + 'Ver Xadrez do mês</button>' +
+      '    <button class="btn contorno" data-acao="painel">' + icone('doc') + 'Ver Relatórios</button>' +
+      '  </section>' +
+      '</div>';
+    $('#busca').addEventListener('input', function () { S.busca = this.value; S.pagina = 1; desenharGrade(); });
+    if ($('#btnNova')) $('#btnNova').addEventListener('click', function () { abrirFormRegistro(null); });
+    if ($('#btnImportar')) $('#btnImportar').addEventListener('click', abrirImportar);
+    $('#btnExportar').addEventListener('click', exportarRotina);
+    $('#btnAtualizar').addEventListener('click', function () { carregar().then(function () { irPara('rotina'); aviso('Dados atualizados.', 'ok'); }); });
+    $('#fData').addEventListener('change', function () { S.aba = this.value; S.pagina = 1; S.sel = null; desenharGrade(); });
+    $('#fOrigem').addEventListener('change', function () { S.origem = this.value; S.pagina = 1; desenharGrade(); });
+    $$('[data-acao]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var a = b.dataset.acao;
+        if (a === 'importar') abrirImportar();
+        else if (a === 'exportar') exportarRotina();
+        else irPara(a);
+      });
+    });
+    var fv = $('#fValor');
+    fv.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); gravarCelula(fv.value); fv.blur(); }
+      if (ev.key === 'Escape') { fv.blur(); mostrarFormula(); }
+    });
+    if (S.aba === null) {
+      var ds = datasDoPeriodo(), hoje = R.hojeISO();
+      S.aba = ds.indexOf(hoje) >= 0 ? hoje : (ds[ds.length - 1] || '');
+    }
+    desenharGrade();
+  }
+
+  // cartões do topo + resumo do período (sempre o período inteiro da competência)
+  function desenharResumo() {
+    var regs = registrosDoPeriodo(), n = regs.length;
+    var mots = {}, ajs = {};
+    regs.forEach(function (r) {
+      R.equipe(r).forEach(function (p) {
+        var k = p.cod != null ? 'C' + p.cod : R.primeirosNomes(p.nome);
+        (p.slot.indexOf('mot') === 0 ? mots : ajs)[k] = 1;
+      });
+    });
+    var erro = regs.filter(temErroR).length;
+    var conf = regs.filter(function (r) { return r.promax === 'OK' && !temErroR(r); }).length;
+    var pend = n - erro - conf;
+    var okTot = regs.filter(function (r) { return r.promax === 'OK'; }).length;
+    function pct(x) { return n ? Math.round(x * 100 / n) : 0; }
+    var p = periodo();
+    if ($('#heroPeriodo')) $('#heroPeriodo').textContent = 'Competência ' + R.nomeCompetencia(S.comp) + ' · ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate);
+    if ($('#kpis')) $('#kpis').innerHTML =
+      '<div class="kpi azul-escuro">' + icone('volante') + '<b>' + num(Object.keys(mots).length) + '</b><span>Motoristas</span></div>' +
+      '<div class="kpi azul">' + icone('pessoas') + '<b>' + num(Object.keys(ajs).length) + '</b><span>Ajudantes</span></div>' +
+      '<div class="kpi verde">' + icone('caminhao') + '<b>' + num(n) + '</b><span>Operações</span></div>' +
+      '<div class="kpi branco" title="Linhas com PROMAX OK">' + icone('check') + '<b>' + pct(okTot) + '%</b><span>Confirmadas</span></div>';
+    if (!$('#resumo')) return;
+    var porDia = {};
+    regs.forEach(function (r) { porDia[r.data] = (porDia[r.data] || 0) + 1; });
+    var datas = Object.keys(porDia).sort();
+    $('#resumo').innerHTML = '<h3>' + icone('barras') + 'Resumo do Período</h3>' +
+      '<div class="resumo-nums">' +
+      '<div>' + icone('calendario') + '<span>Operações</span><b>' + num(n) + '</b></div>' +
+      '<div class="ok">' + icone('check') + '<span>Confirmadas</span><b>' + num(conf) + ' <small>(' + pct(conf) + '%)</small></b></div>' +
+      '<div class="pend">' + icone('relogio') + '<span>Pendentes</span><b>' + num(pend) + ' <small>(' + pct(pend) + '%)</small></b></div>' +
+      '<div class="erro" data-so-erro title="Ver só as linhas com divergência">' + icone('alerta') + '<span>Divergências</span><b>' + num(erro) + ' <small>(' + pct(erro) + '%)</small></b></div>' +
+      '</div>' + graficoLinha(datas, datas.map(function (d) { return porDia[d]; }));
+    var be = $('#resumo [data-so-erro]');
+    be.addEventListener('click', function () { S.soErro = true; S.aba = ''; S.pagina = 1; desenharGrade(); $('#gradeWrap').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    $$('#resumo [data-dia]').forEach(function (c) {
+      c.addEventListener('click', function () { S.aba = c.getAttribute('data-dia'); S.pagina = 1; desenharGrade(); });
+    });
+  }
+
+  // gráfico de linha simples (operações por dia)
+  function graficoLinha(datas, vals) {
+    if (!datas.length) return '<p class="sem-dados">Sem operações no período.</p>';
+    var W = 640, H = 190, e = 40, d = 24, t = 12, b = 28;
+    var max = Math.max.apply(null, vals), topo = Math.max(10, Math.ceil(max / 10) * 10);
+    function x(i) { return datas.length === 1 ? (e + W - d) / 2 : e + i * (W - e - d) / (datas.length - 1); }
+    function y(v) { return t + (H - t - b) * (1 - v / topo); }
+    var pts = vals.map(function (v, i) { return x(i).toFixed(1) + ',' + y(v).toFixed(1); });
+    var passo = Math.ceil(datas.length / 8);
+    var g = '<svg class="grafico" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Operações por dia">' +
+      '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e5eff" stop-opacity=".28"/><stop offset="1" stop-color="#1e5eff" stop-opacity="0"/></linearGradient></defs>';
+    [0, topo / 2, topo].forEach(function (v) {
+      g += '<line x1="' + e + '" x2="' + (W - d) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="g-grade"/><text x="' + (e - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + num(v) + '</text>';
+    });
+    g += '<polygon points="' + x(0) + ',' + y(0) + ' ' + pts.join(' ') + ' ' + x(vals.length - 1) + ',' + y(0) + '" fill="url(#gArea)"/>' +
+      '<polyline points="' + pts.join(' ') + '" class="g-linha"/>';
+    vals.forEach(function (v, i) {
+      g += '<g class="g-ponto" data-dia="' + datas[i] + '"><circle cx="' + x(i) + '" cy="' + y(v) + '" r="4.5"/><title>' + R.dataBR(datas[i]) + ': ' + v + ' operações</title></g>';
+      if (i % passo === 0 || i === vals.length - 1) g += '<text x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + datas[i].slice(8, 10) + '/' + datas[i].slice(5, 7) + '</text>';
+    });
+    return g + '</svg>';
+  }
+
+  function desenharGrade() {
+    var todos = registrosDoPeriodo();
+    var doDia = S.aba ? todos.filter(function (r) { return r.data === S.aba; }) : todos;
+    // chips
+    function conta(f) { return doDia.filter(f).length; }
+    var chips = [
+      ['TODAS', 'Todas as operações', doDia.length],
+      ['MANUAL', 'Manual', conta(function (r) { return r.origem === 'MANUAL'; })],
+      ['ONLINE', 'Online', conta(function (r) { return r.origem === 'ONLINE'; })],
+      ['AMBOS', 'Manual + Online', conta(function (r) { return r.origem === 'AMBOS'; })]
+    ];
+    var nErro = conta(temErroR);
+    $('#chipsOrigem').innerHTML = '<span class="chips-rot">' + (S.aba ? R.dataBR(S.aba) : 'Todas as datas') + ' · ' +
+      chips.filter(function (c) { return c[0] === S.origem; }).map(function (c) { return c[1] + ': <b>' + c[2] + '</b>'; })[0] +
+      ' · PROMAX pendente: <b>' + conta(function (r) { return r.promax !== 'OK'; }) + '</b></span>' +
+      '<button class="chip alerta' + (S.soErro ? ' ativo' : '') + '" id="chipErro">Com divergência<span class="n">' + nErro + '</span></button>' +
+      (S.chat && S.tipoAlerta !== 'PEDIDO_CHAT' ? '<button class="chip alerta" id="chipChat">💬 Pedidos do chat<span class="n">' + conta(temPedidoPendente) + '</span></button>' : '') +
+      (S.tipoAlerta ? '<button class="chip alerta ativo" id="chipTipo">' + esc(R.NOMES_ALERTA[S.tipoAlerta]) + ' ×</button>' : '') +
+      (Object.keys(S.filtrosCol).length ? '<button class="chip ativo" id="chipLimpar">Limpar filtros ×</button>' : '');
+    $$('#chipsOrigem [data-origem]').forEach(function (b) {
+      b.addEventListener('click', function () { S.origem = b.dataset.origem; S.pagina = 1; desenharGrade(); });
+    });
+    $('#chipErro').addEventListener('click', function () { S.soErro = !S.soErro; S.pagina = 1; desenharGrade(); });
+    if ($('#chipTipo')) $('#chipTipo').addEventListener('click', function () { S.tipoAlerta = ''; desenharGrade(); });
+    if ($('#chipChat')) $('#chipChat').addEventListener('click', function () { S.tipoAlerta = 'PEDIDO_CHAT'; S.pagina = 1; desenharGrade(); });
+    if ($('#chipLimpar')) $('#chipLimpar').addEventListener('click', function () { S.filtrosCol = {}; S.ordem = null; desenharGrade(); });
+
+    // filtros do topo (data / origem)
+    var dsel = datasDoPeriodo();
+    $('#fData').innerHTML = '<option value="">Todas (' + esc(R.nomeCompetencia(S.comp)) + ')</option>' +
+      dsel.map(function (d) { return '<option value="' + d + '"' + (S.aba === d ? ' selected' : '') + '>' + R.dataBR(d) + '</option>'; }).join('');
+    $('#fOrigem').value = S.origem;
+
+    // grade
+    var lista = linhasVisiveis();
+    var paginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
+    if (S.pagina > paginas) S.pagina = paginas;
+    var ini = (S.pagina - 1) * POR_PAGINA, pag = lista.slice(ini, ini + POR_PAGINA);
+    S.visiveis = pag;
+    var h = '<table class="grade"><thead><tr class="letras"><th class="num"></th>' +
+      COLS.map(function (c, i) { return '<th' + (c.fixa ? ' class="fixa"' : '') + '>' + LETRAS[i] + '</th>'; }).join('') + '</tr>' +
+      '<tr class="cabecalho"><th class="num">1</th>' +
+      COLS.map(function (c, i) {
+        var marca = S.ordem && S.ordem.k === c.k ? (S.ordem.dir > 0 ? ' ▲' : ' ▼') : '';
+        return '<th data-col="' + i + '" class="' + (c.fixa ? 'fixa ' : '') + (S.filtrosCol[c.k] ? 'filtrado' : '') + '">' + c.t + marca +
+          '<span class="seta" data-filtro="' + i + '" title="Ordenar e filtrar">▾</span></th>';
+      }).join('') + '</tr></thead><tbody>';
+    pag.forEach(function (r, li) {
+      var al = alertas(r), alt = alternativas(r);
+      var sel = S.sel && S.sel.id === r.id;
+      h += '<tr data-id="' + r.id + '"' + (sel ? ' class="linha-sel"' : '') + '><td class="num" data-detalhe="1" title="Ver detalhes">' + (ini + li + 2) + '</td>';
+      COLS.forEach(function (c, ci) { h += celula(r, c, ci, al, alt, sel && S.sel.ci === ci); });
+      h += '</tr>';
+    });
+    h += '</tbody></table>';
+    if (!pag.length) h += '<div class="vazio-grade">Nenhuma linha ' + (S.busca || S.soErro || S.origem !== 'TODAS' ? 'com esses filtros' : 'nesta data') + '.</div>';
+    var wrap = $('#gradeWrap');
+    var rolagem = [wrap.scrollLeft, wrap.scrollTop];
+    wrap.innerHTML = h;
+    wrap.scrollLeft = rolagem[0]; wrap.scrollTop = rolagem[1];
+
+    $$('tbody td', wrap).forEach(function (td) {
+      td.addEventListener('click', cliqueCelula);
+      td.addEventListener('dblclick', function () { iniciarEdicao(); });
+    });
+    $$('.cabecalho th[data-col]', wrap).forEach(function (th) {
+      th.addEventListener('click', function (ev) {
+        var c = COLS[+th.dataset.col];
+        if (ev.target.dataset.filtro) { abrirMenuFiltro(ev.target, c); return; }
+        S.ordem = S.ordem && S.ordem.k === c.k ? (S.ordem.dir > 0 ? { k: c.k, dir: -1 } : null) : { k: c.k, dir: 1 };
+        desenharGrade();
+      });
+    });
+
+    // abas das datas
+    var datas = datasDoPeriodo();
+    var comErro = {};
+    todos.forEach(function (r) { if (temErroR(r)) comErro[r.data] = 1; });
+    $('#abasDatas').innerHTML = '<button data-aba=""' + (!S.aba ? ' class="ativo"' : '') + '>Todas</button>' +
+      datas.map(function (d) {
+        return '<button data-aba="' + d + '"' + (S.aba === d ? ' class="ativo"' : '') + '>' + d.slice(8, 10) + '-' + d.slice(5, 7) +
+          (comErro[d] ? '<span class="bolinha" title="Tem divergência"></span>' : '') + '</button>';
+      }).join('');
+    $$('#abasDatas button').forEach(function (b) {
+      b.addEventListener('click', function () { S.aba = b.dataset.aba; S.pagina = 1; S.sel = null; desenharGrade(); });
+    });
+    var ativa = $('#abasDatas .ativo'); if (ativa && ativa.scrollIntoView) ativa.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+    // barra de status
+    var botoesPag = '';
+    if (paginas > 1) {
+      var nums = [], k;
+      for (k = 1; k <= paginas; k++) if (k === 1 || k === paginas || Math.abs(k - S.pagina) <= 2) nums.push(k);
+      botoesPag = '<button data-pag="1"' + (S.pagina <= 1 ? ' disabled' : '') + ' title="Primeira">«</button>' +
+        '<button data-pag="' + (S.pagina - 1) + '"' + (S.pagina <= 1 ? ' disabled' : '') + ' title="Anterior">‹</button>';
+      nums.forEach(function (x, i) {
+        if (i && x - nums[i - 1] > 1) botoesPag += '<span>…</span>';
+        botoesPag += '<button data-pag="' + x + '"' + (x === S.pagina ? ' class="atual"' : '') + '>' + x + '</button>';
+      });
+      botoesPag += '<button data-pag="' + (S.pagina + 1) + '"' + (S.pagina >= paginas ? ' disabled' : '') + ' title="Próxima">›</button>' +
+        '<button data-pag="' + paginas + '"' + (S.pagina >= paginas ? ' disabled' : '') + ' title="Última">»</button>';
+    }
+    $('#barraStatus').innerHTML =
+      '<span>Mostrando ' + (lista.length ? num(ini + 1) + ' a ' + num(ini + pag.length) : '0') + ' de ' + num(lista.length) + ' registros' +
+      ' · Divergências ' + nErro + (podeEditar() ? ' · Duplo clique na célula para editar' : ' · Somente leitura') + '</span>' +
+      '<span class="paginas">' + botoesPag + '</span>';
+    $$('#barraStatus [data-pag]').forEach(function (b) {
+      b.addEventListener('click', function () { S.pagina = +b.dataset.pag; desenharGrade(); });
+    });
+    mostrarFormula();
+    desenharResumo();
+  }
+
+  function celula(r, c, ci, al, alt, selecionada) {
+    var cls = [], html = '', titulo = '', v = r[c.k];
+    if (c.fixa) cls.push('fixa');
+    switch (c.tipo) {
+      case 'nome':
+        html = esc(v || '');
+        if (alt[c.slot]) html += '<span class="alt">' + esc(alt[c.slot].nome || ('cód. ' + alt[c.slot].cod)) + '</span>';
+        break;
+      case 'cod':
+        cls.push('cod'); html = v == null ? '' : esc(v);
+        if (alt[c.slot] && !alt[c.slot].nada) html += '<span class="alt">' + esc(alt[c.slot].cod == null ? '?' : alt[c.slot].cod) + '</span>';
+        break;
+      case 'data': cls.push('centro'); html = R.dataBR(v); break;
+      case 'promax':
+        if (v === 'OK') { cls.push('promax-ok'); html = 'OK'; } else { cls.push('promax-pend'); titulo = 'Pendente no PROMAX'; }
+        break;
+      case 'obs':
+        var erros = al.filter(function (a) { return a.nivel === 'erro'; });
+        var recarga = al.some(function (a) { return a.tipo === 'RECARGA'; });
+        titulo = al.map(function (a) { return '• ' + a.msg; }).join('\n') + (v ? '\nOBS: ' + v : '');
+        if (erros.length || v === 'VERIFICAR') { cls.push('obs-verificar'); html = 'VERIFICAR' + (erros.length > 1 ? ' (' + erros.length + ')' : '') + (temPedidoPendente(r) ? ' 💬' : ''); }
+        else if (v === 'RECARGA' || recarga) { cls.push('obs-recarga'); html = esc(v || 'RECARGA'); }
+        else if (v) { cls.push('centro'); html = esc(v); }
+        else if (al.length) { cls.push('obs-info'); html = 'ⓘ'; }
+        break;
+      case 'origem': cls.push('centro'); html = '<span class="origem ' + v + '">' + (ORIGEM_NOME[v] || '') + '</span>'; break;
+      default: cls.push('centro'); html = esc(v || '');
+    }
+    if (selecionada) cls.push('sel');
+    return '<td data-ci="' + ci + '" class="' + cls.join(' ') + '"' + (titulo ? ' title="' + esc(titulo) + '"' : '') + '>' + html + '</td>';
+  }
+
+  function registroPorId(id) { return S.dados.registros.filter(function (r) { return r.id === id; })[0]; }
+
+  function cliqueCelula(ev) {
+    var td = ev.currentTarget, tr = td.parentNode, id = tr.dataset.id;
+    if (td.dataset.detalhe) { abrirDetalhes(id); return; }
+    var ci = +td.dataset.ci;
+    selecionar(id, ci);
+    var c = COLS[ci];
+    if (c.tipo === 'obs' && (td.classList.contains('obs-verificar') || td.classList.contains('obs-info'))) abrirDetalhes(id);
+    else if (c.tipo === 'promax' && podeEditar(registroPorId(id).data)) {
+      var r = registroPorId(id);
+      salvarRegistro(aplicarValor(r, c, r.promax === 'OK' ? '' : 'OK'), r.promax === 'OK' ? 'PROMAX desmarcado' : 'PROMAX OK');
+    }
+  }
+  function selecionar(id, ci) {
+    if (S.editando) return;
+    var antes = S.sel;
+    S.sel = { id: id, ci: ci };
+    var wrap = $('#gradeWrap'); if (!wrap) return;
+    if (antes) {
+      var trA = $('tr[data-id="' + antes.id + '"]', wrap);
+      if (trA) { trA.classList.remove('linha-sel'); var tdA = $('td[data-ci="' + antes.ci + '"]', trA); if (tdA) tdA.classList.remove('sel'); }
+    }
+    var tr = $('tr[data-id="' + id + '"]', wrap);
+    if (tr) {
+      tr.classList.add('linha-sel');
+      var td = $('td[data-ci="' + ci + '"]', tr);
+      if (td) { td.classList.add('sel'); td.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    }
+    mostrarFormula();
+  }
+  function mostrarFormula() {
+    var ref = $('#fRef'), fv = $('#fValor');
+    if (!ref) return;
+    if (!S.sel) { ref.textContent = ''; fv.value = ''; fv.readOnly = true; return; }
+    var r = registroPorId(S.sel.id), c = COLS[S.sel.ci];
+    var idx = S.visiveis.indexOf(r);
+    ref.textContent = LETRAS[S.sel.ci] + (idx >= 0 ? idx + 2 + (S.pagina - 1) * POR_PAGINA : '');
+    fv.value = c.tipo === 'origem' ? (ORIGEM_NOME[r.origem] || '') : (c.tipo === 'data' ? R.dataBR(r.data) : (r[c.k] == null ? '' : r[c.k]));
+    fv.readOnly = !(podeEditar(r.data) && c.tipo !== 'origem');
+  }
+  function gravarCelula(valor) {
+    if (!S.sel) return;
+    var r = registroPorId(S.sel.id), c = COLS[S.sel.ci];
+    if (!podeEditar(r.data) || c.tipo === 'origem') return;
+    if (c.tipo === 'data') valor = R.brParaISO(valor) || valor;
+    var novo = aplicarValor(r, c, valor);
+    if (JSON.stringify(novo) === JSON.stringify(r)) return;
+    salvarRegistro(novo);
+  }
+
+  // edição dentro da célula (como no Excel)
+  function iniciarEdicao(textoInicial) {
+    if (!S.sel || S.editando) return;
+    var r = registroPorId(S.sel.id), c = COLS[S.sel.ci];
+    if (!podeEditar(r.data)) { aviso(perfil() === 'VISUALIZADOR' ? 'Seu perfil é só de consulta.' : 'Competência fechada: só o Administrador altera.', 'erro'); return; }
+    if (c.tipo === 'origem') return;
+    if (c.tipo === 'promax') { salvarRegistro(aplicarValor(r, c, r.promax === 'OK' ? '' : 'OK')); return; }
+    var td = $('#gradeWrap tr[data-id="' + r.id + '"] td[data-ci="' + S.sel.ci + '"]');
+    if (!td) return;
+    var inp = document.createElement('input');
+    if (c.tipo === 'data') { inp.type = 'date'; inp.value = r.data || ''; }
+    else {
+      inp.value = textoInicial != null ? textoInicial : (r[c.k] == null ? '' : r[c.k]);
+      if (c.tipo === 'nome') inp.setAttribute('list', c.slot.indexOf('mot') === 0 ? 'dlMotoristas' : 'dlAjudantes');
+      if (c.tipo === 'obs') inp.setAttribute('list', 'dlObs');
+      if (c.tipo === 'cod' || c.tipo === 'mapa') inp.inputMode = 'numeric';
+    }
+    td.classList.add('editando'); td.innerHTML = ''; td.appendChild(inp);
+    S.editando = { id: r.id, ci: S.sel.ci };
+    inp.focus();
+    if (textoInicial == null && inp.select) inp.select();
+    var terminou = false;
+    function fim(gravar, mover) {
+      if (terminou) return; terminou = true;
+      S.editando = null;
+      var val = inp.value;
+      if (gravar) {
+        var novo = aplicarValor(r, c, val);
+        if (JSON.stringify(novo) !== JSON.stringify(r)) { salvarRegistro(novo).then(function () { if (mover) mover(); }); return; }
+      }
+      desenharGrade();
+      if (mover) mover();
+    }
+    inp.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); fim(true, function () { mover(1, 0); }); }
+      else if (ev.key === 'Tab') { ev.preventDefault(); fim(true, function () { mover(0, ev.shiftKey ? -1 : 1); }); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); fim(false); }
+      ev.stopPropagation();
+    });
+    inp.addEventListener('blur', function () { fim(true); });
+  }
+
+  function aplicarValor(r0, c, valor) {
+    var r = copia(r0);
+    var slotTipo = c.slot && c.slot.indexOf('mot') === 0 ? 'MOT' : 'AJ';
+    switch (c.tipo) {
+      case 'cod': {
+        var n = String(valor == null ? '' : valor).replace(/\D/g, '');
+        r[c.slot + '_cod'] = n ? Number(n) : null;
+        if (n) { var achou = R.porCodigo(S.cad, Number(n), slotTipo); if (achou) r[c.slot + '_nome'] = achou.nome; }
+        else r[c.slot + '_nome'] = '';
+        break;
+      }
+      case 'nome': {
+        var v = R.norm(valor);
+        r[c.slot + '_nome'] = v;
+        if (!v) { r[c.slot + '_cod'] = null; break; }
+        var exatos = S.cad.lista.filter(function (x) { return x.nome === v; });
+        var pref = exatos.filter(function (x) { return (slotTipo === 'MOT') === (x.funcao === 'MOTORISTA'); })[0];
+        var c2 = pref || exatos[0] || R.porNome(S.cad, v, slotTipo);
+        if (c2) { r[c.slot + '_cod'] = c2.cod; r[c.slot + '_nome'] = c2.nome; }
+        break;
+      }
+      case 'data': r.data = R.paraISO(valor) || ''; break;
+      case 'mapa': r.mapa = R.normMapa(valor); break;
+      case 'placa': r.placa = R.normPlaca(valor); break;
+      case 'promax': r.promax = R.norm(valor).indexOf('OK') === 0 ? 'OK' : ''; break;
+      case 'obs': r.obs = R.norm(valor); break;
+    }
+    return r;
+  }
+
+  function salvarRegistro(r, msgOk) {
+    return Api.salvarRegistro(r).then(function (salvo) {
+      var lista = S.dados.registros, i = -1;
+      for (var k = 0; k < lista.length; k++) if (lista[k].id === salvo.id) { i = k; break; }
+      if (i < 0) lista.push(salvo); else lista[i] = salvo;
+      S.recarregar = true;
+      recalcular();
+      if (S.tela === 'rotina') desenharGrade();
+      if (!$('#gaveta').hidden && S.gavetaId === salvo.id) abrirDetalhes(salvo.id);
+      aviso(msgOk || 'Salvo.', 'ok');
+      return salvo;
+    }).catch(function (e) { falhou(e); if (S.tela === 'rotina') desenharGrade(); throw e; });
+  }
+
+  function mover(dl, dc) {
+    if (!S.sel || !S.visiveis.length) return;
+    var r = registroPorId(S.sel.id), idx = S.visiveis.indexOf(r);
+    var ni = Math.max(0, Math.min(S.visiveis.length - 1, idx + dl));
+    var nc = Math.max(0, Math.min(COLS.length - 1, S.sel.ci + dc));
+    selecionar(S.visiveis[ni].id, nc);
+  }
+  function teclado(ev) {
+    if (S.tela !== 'rotina' || !$('#modal').hidden || S.editando) return;
+    var alvo = ev.target.tagName;
+    if (alvo === 'INPUT' || alvo === 'SELECT' || alvo === 'TEXTAREA') return;
+    if (!S.sel) return;
+    var mapa = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    if (mapa[ev.key]) { ev.preventDefault(); mover(mapa[ev.key][0], mapa[ev.key][1]); return; }
+    if (ev.key === 'Tab') { ev.preventDefault(); mover(0, ev.shiftKey ? -1 : 1); return; }
+    if (ev.key === 'Enter' || ev.key === 'F2') { ev.preventDefault(); iniciarEdicao(); return; }
+    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey && COLS[S.sel.ci].tipo !== 'data') {
+      ev.preventDefault(); iniciarEdicao(ev.key);
+    }
+  }
+
+  function abrirMenuFiltro(el, c) {
+    var velho = $('.menu-filtro'); if (velho) velho.remove();
+    var m = document.createElement('div');
+    m.className = 'menu-filtro';
+    m.innerHTML = '<button data-o="1">↑ Ordenar do menor para o maior</button><button data-o="-1">↓ Ordenar do maior para o menor</button>' +
+      '<input placeholder="Filtrar ' + esc(c.t) + ' que contém…" value="' + esc(S.filtrosCol[c.k] || '') + '">' +
+      '<button data-limpar="1">Limpar filtro desta coluna</button>';
+    document.body.appendChild(m);
+    var b = el.getBoundingClientRect();
+    m.style.top = (b.bottom + 4) + 'px';
+    m.style.left = Math.max(8, Math.min(window.innerWidth - 250, b.left - 200)) + 'px';
+    var inp = $('input', m); inp.focus();
+    inp.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') {
+        if (inp.value.trim()) S.filtrosCol[c.k] = inp.value.trim(); else delete S.filtrosCol[c.k];
+        S.pagina = 1; m.remove(); desenharGrade();
+      }
+      if (ev.key === 'Escape') m.remove();
+    });
+    $$('[data-o]', m).forEach(function (x) {
+      x.addEventListener('click', function () { S.ordem = { k: c.k, dir: +x.dataset.o }; m.remove(); desenharGrade(); });
+    });
+    $('[data-limpar]', m).addEventListener('click', function () { delete S.filtrosCol[c.k]; m.remove(); desenharGrade(); });
+  }
+
+  // ---------- detalhes da linha (gaveta) ----------
+  function abrirDetalhes(id) {
+    var r = registroPorId(id); if (!r) return;
+    S.gavetaId = id;
+    var ed = podeEditar(r.data), al = alertas(r), alt = alternativas(r);
+    $('#gavetaTitulo').textContent = 'Mapa ' + (r.mapa || '?') + ' · ' + R.dataBR(r.data);
+    var h = '';
+    if (al.length) {
+      h += '<ul class="alertas">' + al.map(function (a) {
+        return '<li class="' + a.nivel + '"><b>' + esc(R.NOMES_ALERTA[a.tipo] || a.tipo) + '</b>' + esc(a.msg) + '</li>';
+      }).join('') + '</ul>';
+    } else h += '<ul class="alertas"><li class="info"><b>Tudo certo</b>Nenhuma divergência nesta linha.</li></ul>';
+
+    function pessoa(c, n) { return (c != null ? '<b>' + esc(c) + '</b> ' : '') + esc(n || ''); }
+    if (r.origem === 'AMBOS' && r.online) {
+      var o = r.online;
+      h += '<h3 style="margin:6px 0">Excel x Formulário' + (o.form_hora ? ' <small style="font-weight:400">(' + esc(o.form_hora) + ')</small>' : '') + '</h3>';
+      h += '<table class="compara"><tr><th></th><th>No site (Excel)</th><th>Formulário</th>' + (ed ? '<th></th>' : '') + '</tr>';
+      var difPlaca = o.placa && o.placa !== r.placa;
+      h += '<tr' + (difPlaca ? ' class="difere"' : '') + '><td>Placa</td><td>' + esc(r.placa) + '</td><td>' + esc(o.placa) + '</td>' +
+        (ed ? '<td class="acao">' + (difPlaca ? '<button class="btn pequeno" data-usar="placa">Usar</button>' : '') + '</td>' : '') + '</tr>';
+      R.CAMPOS_PESSOA.forEach(function (k) {
+        var a = alt[k];
+        var temAqui = r[k + '_nome'] || r[k + '_cod'] != null;
+        if (!temAqui && !a) return;
+        h += '<tr' + (a ? ' class="difere"' : '') + '><td>' + NOME_SLOT[k] + '</td><td>' + pessoa(r[k + '_cod'], r[k + '_nome']) + '</td><td>' +
+          (a ? (a.nada ? '<i>' + esc(a.nome) + '</i>' : pessoa(a.cod, a.nome || '(não cadastrado)')) : '= igual') + '</td>' +
+          (ed ? '<td class="acao">' + (a && (a.nada || a.nome) ? '<button class="btn pequeno" data-usar="' + k + '">Usar</button>' : '') + '</td>' : '') + '</tr>';
+      });
+      h += '</table>';
+      if (r.online_conferido) h += '<p style="font-size:12px;color:#555">Diferença marcada como conferida: a versão do site vale.</p>';
+    }
+    var peds = pedidosDoMapa(r.mapa);
+    if (peds.length) h += '<h3 style="margin:6px 0">Pedidos do chat (' + peds.length + ')</h3>' + peds.map(function (p) { return cartaoPedido(p, ed); }).join('');
+    h += '<table class="compara"><tr><th colspan="2">Dados da linha</th></tr>' +
+      '<tr><td>Origem</td><td><span class="origem ' + r.origem + '">' + ORIGEM_NOME[r.origem] + '</span></td></tr>' +
+      '<tr><td>PROMAX</td><td>' + (r.promax === 'OK' ? 'OK' : 'Pendente') + '</td></tr>' +
+      '<tr><td>OBS</td><td>' + esc(r.obs || '—') + '</td></tr>' +
+      '<tr><td>Criada</td><td>' + esc((r.criado_por || '—') + ' ' + (r.criado_em || '')) + '</td></tr>' +
+      '<tr><td>Última alteração</td><td>' + esc((r.alterado_por || '—') + ' ' + (r.alterado_em || '')) + '</td></tr>' +
+      (r.editado_no_site ? '<tr><td colspan="2" style="font-size:12px;color:#555">Editada no site: uma nova importação do Excel não sobrescreve esta linha.</td></tr>' : '') +
+      '</table>';
+    var hist = (S.dados.auditoria || []).filter(function (a) { return a.alvo && r.mapa && a.alvo.indexOf('Mapa ' + r.mapa) === 0; }).slice(-8).reverse();
+    if (hist.length) h += '<h3 style="margin:6px 0">Histórico</h3><div class="hist">' + hist.map(function (a) {
+      return '<div><b>' + esc(a.quando) + '</b> · ' + esc(a.usuario) + ' · ' + esc(a.acao) + '<br>' + esc(a.detalhe) + '</div>';
+    }).join('') + '</div>';
+    $('#gavetaCorpo').innerHTML = h;
+
+    var rod = '';
+    if (ed) {
+      if (R.divergeDoFormulario(r)) {
+        rod += '<button class="btn principal" id="gUsarTudo">Usar equipe do formulário</button>';
+        rod += '<button class="btn" id="gConferido" title="A versão do site está certa; o alerta some">Manter a do site</button>';
+      }
+      rod += '<button class="btn" id="gEditar">Editar linha</button>';
+      rod += '<button class="btn" id="gPromax">' + (r.promax === 'OK' ? 'Desmarcar PROMAX' : 'Marcar PROMAX OK') + '</button>';
+      rod += '<button class="btn perigo" id="gExcluir">Excluir</button>';
+    } else rod += '<span style="font-size:13px;color:#555">' + (perfil() === 'VISUALIZADOR' ? 'Perfil só de consulta.' : 'Competência fechada.') + '</span>';
+    $('#gavetaRodape').innerHTML = rod;
+    $('#gaveta').hidden = false;
+    ligarPedidos($('#gavetaCorpo'), r);
+
+    $$('[data-usar]', $('#gaveta')).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.dataset.usar, novo = copia(r);
+        if (k === 'placa') novo.placa = r.online.placa;
+        else { var a = alt[k]; novo[k + '_cod'] = a.nada ? null : a.cod; novo[k + '_nome'] = a.nada ? '' : a.nome; }
+        salvarRegistro(novo, NOME_SLOT[k] ? NOME_SLOT[k] + ' trocado pelo do formulário.' : 'Placa trocada.');
+      });
+    });
+    if ($('#gUsarTudo')) $('#gUsarTudo').addEventListener('click', function () {
+      var novo = copia(r);
+      R.CAMPOS_PESSOA.forEach(function (k) { novo[k + '_cod'] = r.online[k + '_cod']; novo[k + '_nome'] = r.online[k + '_nome']; });
+      if (r.online.placa) novo.placa = r.online.placa;
+      salvarRegistro(novo, 'Equipe do formulário aplicada.');
+    });
+    if ($('#gConferido')) $('#gConferido').addEventListener('click', function () {
+      var novo = copia(r); novo.online_conferido = true; salvarRegistro(novo, 'Marcado como conferido.');
+    });
+    if ($('#gEditar')) $('#gEditar').addEventListener('click', function () { abrirFormRegistro(r); });
+    if ($('#gPromax')) $('#gPromax').addEventListener('click', function () {
+      var novo = copia(r); novo.promax = r.promax === 'OK' ? '' : 'OK'; salvarRegistro(novo, 'PROMAX atualizado.');
+    });
+    if ($('#gExcluir')) $('#gExcluir').addEventListener('click', function () {
+      pedirTexto('Excluir a linha do mapa ' + r.mapa + ' (' + R.primeirosNomes(r.mot_nome) + ')? Informe o motivo:', 'Excluir').then(function (motivo) {
+        if (motivo == null) return;
+        Api.excluirRegistro(r.id, motivo || 'sem motivo').then(function () {
+          r.excluido = true; S.recarregar = true; recalcular(); fecharGaveta(); desenharGrade(); aviso('Linha excluída.', 'ok');
+        }).catch(falhou);
+      });
+    });
+  }
+  function fecharGaveta() { $('#gaveta').hidden = true; S.gavetaId = null; }
+
+  // ---------- formulário de inclusão / edição ----------
+  function abrirFormRegistro(r0, preenchido, depoisDeSalvar) {
+    var novo = !r0;
+    var r = r0 ? copia(r0) : Object.assign(R.registroVazio(), { data: S.aba || R.hojeISO(), origem: 'MANUAL' }, preenchido || {});
+    function campoPessoa(k, rot) {
+      var lista = k.indexOf('mot') === 0 ? 'dlMotoristas' : 'dlAjudantes';
+      return '<div class="campo c1 cod-campo"><label>Cód.</label><input data-k="' + k + '_cod" inputmode="numeric" value="' + esc(r[k + '_cod'] == null ? '' : r[k + '_cod']) + '"></div>' +
+        '<div class="campo c5"><label>' + rot + '</label><input data-k="' + k + '_nome" list="' + lista + '" value="' + esc(r[k + '_nome']) + '"></div>';
+    }
+    var corpo = '<div id="errosForm"></div><div class="form-grade">' +
+      '<div class="campo"><label>Data *</label><input type="date" data-k="data" required value="' + esc(r.data) + '"></div>' +
+      '<div class="campo"><label>Mapa *</label><input data-k="mapa" inputmode="numeric" maxlength="6" value="' + esc(r.mapa) + '"><small>6 dígitos</small></div>' +
+      '<div class="campo"><label>Placa *</label><input data-k="placa" maxlength="8" value="' + esc(r.placa) + '"><small>Ex.: QAK7341</small></div>' +
+      campoPessoa('mot', 'Motorista *') + campoPessoa('mot2', 'Motorista 2') +
+      campoPessoa('aj1', 'Ajudante 1') + campoPessoa('aj2', 'Ajudante 2') + campoPessoa('aj3', 'Ajudante 3') +
+      '<div class="campo"><label>PROMAX</label><select data-k="promax"><option value="">Pendente</option><option value="OK"' + (r.promax === 'OK' ? ' selected' : '') + '>OK</option></select></div>' +
+      '<div class="campo c4"><label>OBS</label><input data-k="obs" list="dlObs" value="' + esc(r.obs) + '"></div>' +
+      '</div><p style="font-size:12px;color:#555;margin:10px 0 0">Digite o código que o nome aparece sozinho (ou escolha o nome na lista).</p>';
+    abrirModal(novo ? 'Nova linha' : 'Editar linha — mapa ' + (r.mapa || ''), corpo,
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="btnSalvarForm">Salvar</button>');
+    var corpoEl = $('#modalCorpo');
+    $$('input[data-k$="_cod"]', corpoEl).forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var k = inp.dataset.k.replace('_cod', ''), n = inp.value.replace(/\D/g, '');
+        var alvo = $('input[data-k="' + k + '_nome"]', corpoEl);
+        if (!n) return;
+        var c = R.porCodigo(S.cad, Number(n), k.indexOf('mot') === 0 ? 'MOT' : 'AJ');
+        if (c) alvo.value = c.nome; else aviso('Código ' + n + ' não está no cadastro.', 'erro');
+      });
+    });
+    $$('input[data-k$="_nome"]', corpoEl).forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var k = inp.dataset.k.replace('_nome', ''), v = R.norm(inp.value);
+        var alvo = $('input[data-k="' + k + '_cod"]', corpoEl);
+        if (!v) { alvo.value = ''; return; }
+        var t = aplicarValor({}, { tipo: 'nome', slot: k }, v);
+        if (t[k + '_cod'] != null) { alvo.value = t[k + '_cod']; inp.value = t[k + '_nome']; }
+      });
+    });
+    $('#btnSalvarForm').addEventListener('click', function () {
+      $$('[data-k]', corpoEl).forEach(function (inp) {
+        var k = inp.dataset.k, v = inp.value;
+        if (/_cod$/.test(k)) r[k] = v.replace(/\D/g, '') ? Number(v.replace(/\D/g, '')) : null;
+        else if (k === 'data') r.data = v;
+        else if (k === 'mapa') r.mapa = R.normMapa(v);
+        else if (k === 'placa') r.placa = R.normPlaca(v);
+        else if (k === 'promax') r.promax = v;
+        else r[k] = R.norm(v);
+      });
+      var erros = R.validarRegistro(r, S.cad);
+      var dup = S.dados.registros.filter(function (x) { return !x.excluido && x.id !== r.id && x.mapa === r.mapa; })[0];
+      if (dup) erros.push('O mapa ' + r.mapa + ' já está lançado em ' + R.dataBR(dup.data) + ' (' + R.primeirosNomes(dup.mot_nome) + ').');
+      if (!podeEditar(r.data)) erros.push('A data ' + R.dataBR(r.data) + ' é de uma competência fechada.');
+      if (erros.length) {
+        $('#errosForm').innerHTML = '<div class="erros-form"><b>Corrija antes de salvar:</b><ul>' + erros.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></div>';
+        corpoEl.scrollTop = 0;
+        return;
+      }
+      salvarRegistro(r, novo ? 'Linha incluída.' : 'Linha salva.').then(function (s) {
+        fecharModal();
+        if (novo) { S.aba = s.data; if (S.tela === 'rotina') desenharGrade(); }
+        if (depoisDeSalvar) depoisDeSalvar(s);
+      }).catch(function () { /* aviso já mostrado */ });
+    });
+    setTimeout(function () { var p = $('input[data-k="mapa"]', corpoEl); if (p) p.focus(); }, 50);
+  }
+
+  // =====================================================================
+  // IMPORTAÇÃO (Excel da rotina, respostas do formulário, Xadrez)
+  // =====================================================================
+  function abrirImportar() {
+    abrirModal('Importar arquivo',
+      '<p>Escolha um destes arquivos — o sistema reconhece sozinho:</p>' +
+      '<ul style="font-size:13px"><li><b>Rotina 03.03.03</b> (Excel com uma aba por dia, ex.: 07-12)</li>' +
+      '<li><b>Respostas do formulário</b> (CSV ou Excel baixado do Google Planilhas)</li>' +
+      '<li><b>Xadrez</b> (Excel com a aba XADREZ e as bases de motorista/auxiliar/puxador)</li></ul>' +
+      (Api.modo === 'planilha' ? '<p style="font-size:13px">As respostas do formulário entram sozinhas a cada 10 minutos. Para buscar agora: <button class="btn pequeno" id="btnSync" type="button">Buscar respostas novas do formulário</button></p>' : '') +
+      '<input type="file" id="arqImport" accept=".xlsx,.xls,.xlsm,.csv">' +
+      '<div id="previa" class="previa"></div>',
+      '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="btnConfirmaImport" disabled>Importar</button>');
+    if ($('#btnSync')) $('#btnSync').addEventListener('click', function () {
+      var b = this; b.disabled = true; b.textContent = 'Buscando…';
+      Api.sincronizarFormulario().then(function (r) {
+        var t = !r.lidas ? 'Nenhuma resposta nova no formulário.' : r.lidas + ' resposta(s) lida(s) · ' + (r.resumo ? r.resumo.total : 0) + ' linha(s) incluídas ou atualizadas' + (r.avisos && r.avisos.length ? ' · ' + r.avisos.length + ' aviso(s) no Histórico' : '') + '.';
+        aviso(t, 'ok'); fecharModal(); return carregar().then(function () { irPara('rotina'); });
+      }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Buscar respostas novas do formulário'; });
+    });
+    $('#arqImport').addEventListener('change', function () {
+      var f = this.files[0]; if (!f) return;
+      $('#previa').innerHTML = '<p>Lendo ' + esc(f.name) + '…</p>';
+      lerArquivo(f).then(function (planilhas) { previaImportacao(f.name, planilhas); }).catch(function (e) {
+        $('#previa').innerHTML = '<div class="erros-form">Não consegui ler o arquivo: ' + esc(e.message) + '</div>';
+      });
+    });
+  }
+
+  // devolve [{nome, linhas}] (cada linha é um array de células)
+  function lerArquivo(arquivo) {
+    return new Promise(function (ok, erro) {
+      var leitor = new FileReader();
+      var csv = /\.csv$/i.test(arquivo.name);
+      leitor.onerror = function () { erro(new Error('falha ao ler')); };
+      leitor.onload = function () {
+        try {
+          if (csv) { ok([{ nome: arquivo.name, linhas: R.lerCsv(leitor.result) }]); return; }
+          if (!window.XLSX) throw new Error('a biblioteca de Excel não carregou (sem internet?)');
+          var wb = XLSX.read(new Uint8Array(leitor.result), { type: 'array' });
+          ok(wb.SheetNames.map(function (n) {
+            return { nome: n, linhas: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }) };
+          }));
+        } catch (e) { erro(e); }
+      };
+      if (csv) leitor.readAsText(arquivo, 'utf-8'); else leitor.readAsArrayBuffer(arquivo);
+    });
+  }
+
+  function tipoPlanilha(p) {
+    var topo = p.linhas.slice(0, 6).map(function (l) { return (l || []).map(R.norm).join('|'); }).join('\n');
+    if (/CARIMBO DE DATA/.test(topo) && /NUMERO DO MAPA/.test(topo)) return 'formulario';
+    if (R.norm(p.nome) === 'XADREZ' || /PLACA\|PROMAX\|MOTORISTA\|PROMAX\|AJUDANTE 1/.test(topo)) return 'xadrez';
+    if (/BASE MOTORISTA/.test(R.norm(p.nome))) return 'base:MOTORISTA';
+    if (/BASE AUX/.test(R.norm(p.nome))) return 'base:AJUDANTE';
+    if (/BASE PUXADOR/.test(R.norm(p.nome))) return 'base:PUXADOR';
+    if (/(^|\|)MOTORISTA(\||$)/m.test(topo) && /(^|\|)MAPA(\||$)/m.test(topo)) return 'rotina';
+    return '';
+  }
+
+  function previaImportacao(nomeArq, planilhas) {
+    var tipos = planilhas.map(function (p) { return { p: p, t: tipoPlanilha(p) }; });
+    var rot = tipos.filter(function (x) { return x.t === 'rotina'; });
+    var form = tipos.filter(function (x) { return x.t === 'formulario'; });
+    var xad = tipos.filter(function (x) { return x.t === 'xadrez'; });
+    var bases = tipos.filter(function (x) { return x.t.indexOf('base:') === 0; });
+    var btn = $('#btnConfirmaImport');
+    var usuario = S.sessao.usuario.nome, quando = agoraTxt();
+
+    if (xad.length || (bases.length && !rot.length && !form.length)) return previaXadrez(nomeArq, xad, bases);
+    if (!rot.length && !form.length) {
+      $('#previa').innerHTML = '<div class="erros-form">Não reconheci este arquivo. Ele precisa ter o cabeçalho da rotina (MOTORISTA, CÓD, … MAPA, PLACA…), do formulário (Carimbo de data/hora, Numero do mapa…) ou do Xadrez.</div>';
+      btn.disabled = true; return;
+    }
+    var novos = [], avisos = [], ign = { entrada: 0, duplicadas: 0 };
+    var ano = Number(S.comp.slice(0, 4));
+    rot.forEach(function (x) {
+      var res = R.abaParaRegistros(x.p.nome, x.p.linhas, ano);
+      novos = novos.concat(res.registros); avisos = avisos.concat(res.avisos);
+    });
+    form.forEach(function (x) {
+      var res = R.formularioParaRegistros(x.p.linhas, S.cad);
+      novos = novos.concat(res.registros); avisos = avisos.concat(res.avisos);
+      ign.entrada += res.ignoradas.entrada; ign.duplicadas += res.ignoradas.duplicadas;
+    });
+    var descricao = 'Importação de ' + nomeArq;
+    $('#previa').innerHTML = '<p>Conferindo com o banco de dados (' + novos.length + ' linhas)…</p>';
+    btn.disabled = true;
+    Api.importar(novos, true, descricao).then(function (s) {
+      $('#previa').innerHTML =
+        '<p><b>' + esc(nomeArq) + '</b>: ' + (rot.length ? rot.length + ' aba(s) da rotina' : '') + (rot.length && form.length ? ' + ' : '') + (form.length ? 'respostas do formulário' : '') + '.</p>' +
+        '<div class="numeros">' +
+        '<div><b>' + novos.length + '</b>linhas lidas</div>' +
+        '<div><b>' + s.inseridos + '</b>novas</div>' +
+        '<div><b>' + s.juntados + '</b>juntadas (Excel + formulário)</div>' +
+        '<div><b>' + s.atualizados + '</b>atualizadas</div>' +
+        '<div><b>' + s.iguais + '</b>já existiam iguais</div>' +
+        '<div><b>' + s.preservados + '</b>mantidas (editadas no site)</div>' +
+        (ign.duplicadas ? '<div><b>' + ign.duplicadas + '</b>respostas repetidas (fica a última)</div>' : '') +
+        (ign.entrada ? '<div><b>' + ign.entrada + '</b>"Entrada" ignoradas</div>' : '') +
+        (s.bloqueadas ? '<div><b>' + s.bloqueadas + '</b>em competência fechada (ignoradas)</div>' : '') +
+        '</div>' +
+        (avisos.length ? '<p><b>Linhas com problema (' + avisos.length + '):</b></p><ul class="avisos">' + avisos.slice(0, 200).map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>' : '<p>Nenhum problema de leitura.</p>') +
+        '<p style="font-size:12px;color:#555">O servidor compara com todos os meses: mapa que já existe não é duplicado, e o Excel e o formulário são juntados na mesma linha.</p>';
+      btn.disabled = !s.total;
+      btn.textContent = s.total ? 'Importar ' + s.total + ' linha(s)' : 'Nada para importar';
+      btn.onclick = function () {
+        btn.disabled = true; btn.textContent = 'Importando…';
+        Api.importar(novos, false, descricao).then(function (r) {
+          S.recarregar = true; fecharModal();
+          aviso(r.total + ' linha(s) importadas.', 'ok');
+          return carregar().then(function () { irPara('rotina'); });
+        }).catch(function (e) { falhou(e); btn.disabled = false; btn.textContent = 'Tentar de novo'; });
+      };
+    }).catch(function (e) { $('#previa').innerHTML = '<div class="erros-form">' + esc(e.message) + '</div>'; });
+  }
+
+  function previaXadrez(nomeArq, xad, bases) {
+    var mesPadrao = S.xadrezMes || S.comp;
+    var colabs = [];
+    bases.forEach(function (b) { colabs = colabs.concat(R.colaboradoresDaPlanilha(b.p.linhas, b.t.split(':')[1])); });
+    function montar() {
+      var mes = $('#mesXadrez').value || mesPadrao;
+      var res = xad.length ? R.xadrezDaPlanilha(xad[0].p.linhas, mes) : { linhas: [], avisos: [] };
+      $('#numXadrez').innerHTML = '<div><b>' + res.linhas.length + '</b>equipes do Xadrez</div><div><b>' + colabs.length + '</b>colaboradores nas bases</div>' +
+        (res.avisos.length ? '<div class="erros-form">' + esc(res.avisos.join(' ')) + '</div>' : '');
+      return res;
+    }
+    $('#previa').innerHTML = '<p><b>' + esc(nomeArq) + '</b> — planilha do Xadrez.</p>' +
+      (xad.length ? '<div class="campo" style="max-width:220px"><label>Mês deste Xadrez</label><input type="month" id="mesXadrez" value="' + mesPadrao + '"></div>' : '<input type="hidden" id="mesXadrez">') +
+      '<div class="numeros" id="numXadrez"></div>' +
+      (colabs.length ? '<label style="font-size:13px"><input type="checkbox" id="chkColabs" checked> Atualizar o cadastro de colaboradores (só código, nome, função e situação — CPF, telefone e afins não são importados)</label>' : '') +
+      (xad.length ? '<p style="font-size:12px;color:#555">As equipes desse mês serão substituídas pelas do arquivo.</p>' : '');
+    var atual = montar();
+    if ($('#mesXadrez').type === 'month') $('#mesXadrez').addEventListener('change', function () { atual = montar(); });
+    var btn = $('#btnConfirmaImport');
+    btn.disabled = false; btn.textContent = 'Importar';
+    btn.onclick = function () {
+      btn.disabled = true; btn.textContent = 'Importando…';
+      var mes = $('#mesXadrez').value || mesPadrao;
+      var tarefas = [];
+      if (xad.length) tarefas.push(Api.salvarXadrez(mes, atual.linhas).then(function () {
+        S.dados.xadrez = S.dados.xadrez.filter(function (x) { return x.mes !== mes; }).concat(atual.linhas);
+        S.xadrezMes = mes;
+      }));
+      if (colabs.length && $('#chkColabs') && $('#chkColabs').checked) tarefas.push(Api.salvarColaboradores(colabs, 'Importação de ' + nomeArq + ': ' + colabs.length + ' colaboradores').then(function () {
+        var chave = {};
+        S.dados.colaboradores.forEach(function (c, i) { chave[c.funcao + '|' + c.cod] = i; });
+        colabs.forEach(function (c) { var k = c.funcao + '|' + c.cod; if (chave[k] == null) S.dados.colaboradores.push(c); else S.dados.colaboradores[chave[k]] = c; });
+      }));
+      Promise.all(tarefas).then(function () {
+        S.recarregar = true; recalcular(); fecharModal(); irPara(xad.length ? 'xadrez' : 'colaboradores'); aviso('Importado.', 'ok');
+      }).catch(function (e) { falhou(e); btn.disabled = false; btn.textContent = 'Tentar de novo'; });
+    };
+  }
+
+  // =====================================================================
+  // EXPORTAÇÃO PARA EXCEL
+  // =====================================================================
+  function exportar(nomeArquivo, abas) {
+    if (!window.XLSX) { aviso('A biblioteca de Excel não carregou (verifique a internet).', 'erro'); return; }
+    var wb = XLSX.utils.book_new();
+    abas.forEach(function (a) {
+      var dados = (a.titulo ? [[a.titulo], []] : []).concat([a.cabecalho]).concat(a.linhas);
+      var ws = XLSX.utils.aoa_to_sheet(dados);
+      ws['!cols'] = a.cabecalho.map(function (h, i) {
+        var max = String(h).length;
+        a.linhas.slice(0, 300).forEach(function (l) { max = Math.max(max, String(l[i] == null ? '' : l[i]).length); });
+        return { wch: Math.min(45, max + 2) };
+      });
+      if (a.titulo) ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 1, c: a.cabecalho.length - 1 } }];
+      ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: a.titulo ? 2 : 0, c: 0 }, e: { r: (a.titulo ? 2 : 0) + a.linhas.length, c: a.cabecalho.length - 1 } }) };
+      XLSX.utils.book_append_sheet(wb, ws, a.nome.slice(0, 31));
+    });
+    XLSX.writeFile(wb, nomeArquivo);
+  }
+  function exportarRotina() {
+    var lista = linhasVisiveis();
+    var cab = ['MOTORISTA', 'CÓD', 'MOTORISTA 2', 'CÓD 2', 'DATA', 'MAPA', 'PLACA', 'AJUDANTE 1', 'CÓD. 1', 'AJUDANTE 2', 'CÓD. 2', 'AJUDANTE 3', 'CÓD. 3', 'PROMAX', 'OBS', 'ORIGEM', 'DIVERGÊNCIAS'];
+    var linhas = lista.map(function (r) {
+      return [r.mot_nome, r.mot_cod, r.mot2_nome, r.mot2_cod, R.dataBR(r.data), r.mapa ? Number(r.mapa) : '', r.placa,
+        r.aj1_nome, r.aj1_cod, r.aj2_nome, r.aj2_cod, r.aj3_nome, r.aj3_cod, r.promax, valorTexto(r, COLS[14]), ORIGEM_NOME[r.origem],
+        alertas(r).map(function (a) { return a.msg; }).join(' | ')];
+    });
+    var div = [];
+    lista.forEach(function (r) {
+      alertas(r).filter(function (a) { return a.nivel === 'erro'; }).forEach(function (a) {
+        div.push([R.dataBR(r.data), r.mapa, r.placa, r.mot_nome, R.NOMES_ALERTA[a.tipo] || a.tipo, a.msg]);
+      });
+    });
+    var nome = 'ROTINA 03.03.03 ' + (S.aba ? R.dataBR(S.aba).replace(/\//g, '-') : R.nomeCompetencia(S.comp).replace('/', '-')) + '.xlsx';
+    exportar(nome, [
+      { nome: S.aba ? S.aba.slice(8, 10) + '-' + S.aba.slice(5, 7) : 'Rotina', titulo: C.NOME_SISTEMA, cabecalho: cab, linhas: linhas },
+      { nome: 'Divergências', cabecalho: ['DATA', 'MAPA', 'PLACA', 'MOTORISTA', 'TIPO', 'DETALHE'], linhas: div }
+    ]);
+  }
+
+  // =====================================================================
+  // PAINEL
+  // =====================================================================
+  // pedidos do chat cujo mapa ainda não está na rotina (ex.: "Mapa faltando")
+  function blocoChatPainel() {
+    if (S.chatErro) return '<div class="bloco" id="blocoChat" style="margin-top:16px"><h3>Pedidos do chat</h3><p style="color:#b91c1c">' + esc(S.chatErro) + '</p></div>';
+    if (!S.chat) return '<div id="blocoChat"></div>';
+    var mapas = {};
+    S.dados.registros.forEach(function (r) { if (!r.excluido && r.mapa) mapas[r.mapa] = 1; });
+    var abertos = S.chat.itens.filter(function (p) { return p.status === 'PENDENTE'; });
+    var semLinha = abertos.filter(function (p) { return !mapas[String(p.mapa || '').replace(/\D/g, '')]; });
+    var ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
+    var antes = S.gavetaId; S.gavetaId = null;
+    var h = '<div class="bloco" id="blocoChat" style="margin-top:16px"><h3>💬 Pedidos do chat — ' + abertos.length + ' pendente(s)' +
+      (S.chat.exemplo ? ' <small style="font-weight:400">(exemplos do modo demonstração)</small>' : '') + '</h3>' +
+      '<p style="font-size:13px;color:#555">Os pedidos de mapas que já estão na rotina aparecem na própria linha (OBS com 💬). Abaixo ficam os que <b>não têm linha</b> na rotina ainda.</p>' +
+      (semLinha.length ? semLinha.map(function (p) { return cartaoPedido(p, ed); }).join('') : '<p>Nenhum pedido pendente sem linha. ✅</p>') + '</div>';
+    S.gavetaId = antes;
+    return h;
+  }
+
+  function telaPainel() {
+    var regs = registrosDoPeriodo();
+    var com = regs.filter(temErroR).length;
+    var ok = regs.filter(function (r) { return r.promax === 'OK'; }).length;
+    function n(f) { return regs.filter(f).length; }
+    var porDia = {};
+    regs.forEach(function (r) {
+      var d = porDia[r.data] = porDia[r.data] || { mapas: 0, MANUAL: 0, ONLINE: 0, AMBOS: 0, erro: 0, ok: 0 };
+      d.mapas++; d[r.origem]++; if (temErroR(r)) d.erro++; if (r.promax === 'OK') d.ok++;
+    });
+    var tipos = {};
+    regs.forEach(function (r) {
+      var vistos = {};
+      alertas(r).forEach(function (a) { if (a.nivel === 'erro' && !vistos[a.tipo]) { vistos[a.tipo] = 1; tipos[a.tipo] = (tipos[a.tipo] || 0) + 1; } });
+    });
+    var maxT = Math.max.apply(null, [1].concat(Object.keys(tipos).map(function (k) { return tipos[k]; })));
+    var mots = {}, ajs = {};
+    regs.forEach(function (r) {
+      R.equipe(r).forEach(function (p) {
+        var alvo = p.slot.indexOf('mot') === 0 ? mots : ajs;
+        var k = (p.cod != null ? p.cod : '') + '|' + p.nome;
+        var x = alvo[k] = alvo[k] || { cod: p.cod, nome: p.nome, mapas: 0, dias: {}, erro: 0 };
+        x.mapas++; x.dias[r.data] = 1; if (temErroR(r)) x.erro++;
+      });
+    });
+    function ranking(obj) {
+      return Object.keys(obj).map(function (k) { return obj[k]; }).sort(function (a, b) { return b.mapas - a.mapas || (a.nome < b.nome ? -1 : 1); });
+    }
+    var rm = ranking(mots), ra = ranking(ajs);
+    function tabelaRank(lista, titulo) {
+      return '<div class="bloco"><h3>' + titulo + ' (' + lista.length + ')</h3><div class="tabela-wrap" style="max-height:360px"><table class="lista"><tr><th>Cód.</th><th>Nome</th><th>Mapas</th><th>Dias</th><th>Com divergência</th></tr>' +
+        lista.map(function (x) {
+          return '<tr class="clicavel" data-buscar="' + esc(x.nome) + '"><td class="cod">' + esc(x.cod == null ? '' : x.cod) + '</td><td>' + esc(x.nome) + '</td><td>' + x.mapas + '</td><td>' + Object.keys(x.dias).length + '</td><td' + (x.erro ? ' style="color:#e02424;font-weight:700"' : '') + '>' + x.erro + '</td></tr>';
+        }).join('') + '</table></div></div>';
+    }
+    var datas = Object.keys(porDia).sort();
+    $('#conteudo').innerHTML = '<div class="pagina">' +
+      '<div class="ferr-simples"><h2 style="margin:0;font-size:18px">Painel — ' + R.nomeCompetencia(S.comp) + '</h2>' +
+      '<button class="btn" id="expPainel">' + icone('baixar') + 'Exportar Excel</button></div>' +
+      '<div class="cartoes">' +
+      '<div class="cartao"><span>Mapas no período</span><b>' + num(regs.length) + '</b></div>' +
+      '<div class="cartao"><span>Manual</span><b>' + n(function (r) { return r.origem === 'MANUAL'; }) + '</b></div>' +
+      '<div class="cartao"><span>Online</span><b>' + n(function (r) { return r.origem === 'ONLINE'; }) + '</b></div>' +
+      '<div class="cartao"><span>Manual + Online</span><b>' + n(function (r) { return r.origem === 'AMBOS'; }) + '</b></div>' +
+      '<div class="cartao erro"><span>Linhas com divergência</span><b>' + com + '</b></div>' +
+      '<div class="cartao ok"><span>PROMAX OK</span><b>' + (regs.length ? Math.round(ok * 100 / regs.length) : 0) + '%</b></div>' +
+      '<div class="cartao"><span>PROMAX pendente</span><b>' + (regs.length - ok) + '</b></div>' +
+      '</div>' +
+      '<div class="duas-colunas">' +
+      '<div class="bloco"><h3>Divergências por tipo</h3>' + (Object.keys(tipos).length ? Object.keys(tipos).sort(function (a, b) { return tipos[b] - tipos[a]; }).map(function (k) {
+        return '<div class="barra-h" data-tipo="' + k + '"><span>' + esc(R.NOMES_ALERTA[k] || k) + '</span><span class="trilho"><i style="width:' + Math.round(tipos[k] * 100 / maxT) + '%"></i></span><b>' + tipos[k] + '</b></div>';
+      }).join('') : '<p>Nenhuma divergência. 🎉</p>') + '<p style="font-size:12px;color:#555">Clique num tipo para ver as linhas.</p></div>' +
+      '<div class="bloco"><h3>Por dia</h3><div class="tabela-wrap" style="max-height:320px"><table class="lista"><tr><th>Data</th><th>Mapas</th><th>Manual</th><th>Online</th><th>Ambos</th><th>Diverg.</th><th>PROMAX OK</th></tr>' +
+      datas.map(function (d) {
+        var x = porDia[d];
+        return '<tr class="clicavel" data-dia="' + d + '"><td>' + R.dataBR(d) + '</td><td>' + x.mapas + '</td><td>' + x.MANUAL + '</td><td>' + x.ONLINE + '</td><td>' + x.AMBOS + '</td><td' + (x.erro ? ' style="color:#e02424;font-weight:700"' : '') + '>' + x.erro + '</td><td>' + x.ok + '/' + x.mapas + '</td></tr>';
+      }).join('') + '</table></div></div>' +
+      '</div>' + blocoChatPainel() +
+      '<div class="duas-colunas" style="margin-top:16px">' + tabelaRank(rm, 'Mapas por motorista') + tabelaRank(ra, 'Mapas por ajudante') + '</div></div>';
+    ligarPedidos($('#blocoChat'), null);
+    $$('[data-tipo]').forEach(function (b) { b.addEventListener('click', function () { S.tipoAlerta = b.dataset.tipo; S.aba = ''; S.soErro = false; irPara('rotina'); }); });
+    $$('[data-dia]').forEach(function (b) { b.addEventListener('click', function () { S.aba = b.dataset.dia; irPara('rotina'); }); });
+    $$('[data-buscar]').forEach(function (b) { b.addEventListener('click', function () { S.busca = b.dataset.buscar; S.aba = ''; irPara('rotina'); }); });
+    $('#expPainel').addEventListener('click', function () {
+      exportar('Painel ' + R.nomeCompetencia(S.comp).replace('/', '-') + '.xlsx', [
+        { nome: 'Por dia', cabecalho: ['DATA', 'MAPAS', 'MANUAL', 'ONLINE', 'MANUAL+ONLINE', 'COM DIVERGÊNCIA', 'PROMAX OK'], linhas: datas.map(function (d) { var x = porDia[d]; return [R.dataBR(d), x.mapas, x.MANUAL, x.ONLINE, x.AMBOS, x.erro, x.ok]; }) },
+        { nome: 'Motoristas', cabecalho: ['CÓD', 'NOME', 'MAPAS', 'DIAS', 'COM DIVERGÊNCIA'], linhas: rm.map(function (x) { return [x.cod, x.nome, x.mapas, Object.keys(x.dias).length, x.erro]; }) },
+        { nome: 'Ajudantes', cabecalho: ['CÓD', 'NOME', 'MAPAS', 'DIAS', 'COM DIVERGÊNCIA'], linhas: ra.map(function (x) { return [x.cod, x.nome, x.mapas, Object.keys(x.dias).length, x.erro]; }) },
+        { nome: 'Divergências por tipo', cabecalho: ['TIPO', 'LINHAS'], linhas: Object.keys(tipos).map(function (k) { return [R.NOMES_ALERTA[k] || k, tipos[k]]; }) }
+      ]);
+    });
+  }
+
+  // =====================================================================
+  // XADREZ (equipes do mês alinhadas pelo supervisor)
+  // =====================================================================
+  function telaXadrez() {
+    var meses = {};
+    S.dados.xadrez.forEach(function (x) { meses[x.mes] = 1; });
+    meses[S.comp] = 1;
+    if (!S.xadrezMes) S.xadrezMes = S.dados.xadrez.some(function (x) { return x.mes === S.comp; }) ? S.comp : (Object.keys(meses).sort().reverse()[0]);
+    var mes = S.xadrezMes, ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
+    var linhas = S.dados.xadrez.filter(function (x) { return x.mes === mes; });
+    var regsMes = S.dados.registros.filter(function (r) { return !r.excluido && String(r.data).slice(0, 7) === mes; });
+    linhas.sort(function (a, b) { return (a.cidade + a.placa) < (b.cidade + b.placa) ? -1 : 1; });
+    $('#conteudo').innerHTML = '<div class="pagina">' +
+      '<div class="ferr-simples"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">Xadrez</h2>' +
+      '<select id="selMesX" class="btn">' + Object.keys(meses).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (m === mes ? ' selected' : '') + '>' + R.nomeCompetencia(m) + '</option>'; }).join('') + '</select>' +
+      '<span style="font-size:13px;color:#555">' + linhas.length + ' equipes · mapas do mês contados por data (' + mes.slice(5) + '/' + mes.slice(0, 4) + ')</span></div>' +
+      '<div class="acoes">' + (ed ? '<button class="btn principal" id="xNova">+ Equipe</button><button class="btn" id="xImport">' + icone('subir') + 'Importar Xadrez</button>' : '') +
+      '<button class="btn" id="xExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' +
+      '<div class="tabela-wrap"><table class="lista"><tr><th>Cidade</th><th>Placa</th><th>Situação</th><th>Cód.</th><th>Motorista</th><th>Cód.</th><th>Ajudante 1</th><th>Cód.</th><th>Ajudante 2</th><th>Puxador</th><th>Prazo</th><th>Mapas no mês</th><th>Fora do Xadrez</th></tr>' +
+      linhas.map(function (x, i) {
+        var dele = regsMes.filter(function (r) { return r.mot_cod != null && r.mot_cod === x.mot_cod; });
+        var fora = dele.filter(function (r) { return alertas(r).some(function (a) { return a.tipo === 'FORA_XADREZ'; }); }).length;
+        return '<tr class="clicavel" data-ix="' + i + '"><td>' + esc(x.cidade) + '</td><td>' + esc(x.placa) + '</td><td>' + esc(x.situacao) + '</td>' +
+          '<td class="cod">' + esc(x.mot_cod == null ? '' : x.mot_cod) + '</td><td>' + esc(x.mot_nome) + '</td>' +
+          '<td class="cod">' + esc(x.aj1_cod == null ? '' : x.aj1_cod) + '</td><td>' + esc(x.aj1_nome) + '</td>' +
+          '<td class="cod">' + esc(x.aj2_cod == null ? '' : x.aj2_cod) + '</td><td>' + esc(x.aj2_nome) + '</td>' +
+          '<td>' + esc(x.puxador) + '</td><td>' + esc(x.prazo) + '</td><td>' + dele.length + '</td><td' + (fora ? ' style="color:#b45f06;font-weight:700"' : '') + '>' + fora + '</td></tr>';
+      }).join('') + '</table></div>' +
+      (linhas.length ? '' : '<p>Nenhuma equipe neste mês. ' + (ed ? 'Importe o Xadrez ou inclua as equipes.' : '') + '</p>') + '</div>';
+    $('#selMesX').addEventListener('change', function () { S.xadrezMes = this.value; telaXadrez(); });
+    if (ed) {
+      $('#xNova').addEventListener('click', function () { formXadrez(null, mes, linhas); });
+      $('#xImport').addEventListener('click', abrirImportar);
+      $$('[data-ix]').forEach(function (tr) { tr.addEventListener('click', function () { formXadrez(linhas[+tr.dataset.ix], mes, linhas); }); });
+    }
+    $('#xExp').addEventListener('click', function () {
+      exportar('Xadrez ' + mes + '.xlsx', [{ nome: 'XADREZ ' + mes, cabecalho: ['CIDADE', 'PLACA', 'SITUAÇÃO', 'CÓD', 'MOTORISTA', 'CÓD', 'AJUDANTE 1', 'CÓD', 'AJUDANTE 2', 'PUXADOR', 'PRAZO'],
+        linhas: linhas.map(function (x) { return [x.cidade, x.placa, x.situacao, x.mot_cod, x.mot_nome, x.aj1_cod, x.aj1_nome, x.aj2_cod, x.aj2_nome, x.puxador, x.prazo]; }) }]);
+    });
+  }
+  function formXadrez(x0, mes, linhasMes) {
+    var x = x0 ? copia(x0) : { mes: mes, cidade: '', placa: '', situacao: 'OK', mot_cod: null, mot_nome: '', aj1_cod: null, aj1_nome: '', aj2_cod: null, aj2_nome: '', puxador: '', prazo: '' };
+    function cp(k, rot, lista) {
+      return '<div class="campo c1 cod-campo"><label>Cód.</label><input data-x="' + k + '_cod" value="' + esc(x[k + '_cod'] == null ? '' : x[k + '_cod']) + '"></div>' +
+        '<div class="campo c5"><label>' + rot + '</label><input data-x="' + k + '_nome" list="' + lista + '" value="' + esc(x[k + '_nome']) + '"></div>';
+    }
+    abrirModal((x0 ? 'Editar' : 'Nova') + ' equipe — ' + R.nomeCompetencia(mes),
+      '<div id="errosForm"></div><div class="form-grade">' +
+      '<div class="campo"><label>Cidade</label><input data-x="cidade" value="' + esc(x.cidade) + '"></div>' +
+      '<div class="campo"><label>Placa *</label><input data-x="placa" value="' + esc(x.placa) + '"></div>' +
+      '<div class="campo"><label>Situação</label><select data-x="situacao"><option>OK</option><option' + (x.situacao === 'RESERVA' ? ' selected' : '') + '>RESERVA</option></select></div>' +
+      cp('mot', 'Motorista', 'dlMotoristas') + cp('aj1', 'Ajudante 1', 'dlAjudantes') + cp('aj2', 'Ajudante 2', 'dlAjudantes') +
+      '<div class="campo c4"><label>Puxador</label><input data-x="puxador" value="' + esc(x.puxador) + '"></div>' +
+      '<div class="campo"><label>Prazo</label><input data-x="prazo" value="' + esc(x.prazo) + '" placeholder="D+2"></div></div>',
+      (x0 ? '<button class="btn perigo" id="xExcluir" style="margin-right:auto">Excluir</button>' : '') +
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="xSalvar">Salvar</button>');
+    var corpo = $('#modalCorpo');
+    $$('input[data-x$="_cod"]', corpo).forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var k = inp.dataset.x.replace('_cod', ''), c = R.porCodigo(S.cad, Number(inp.value.replace(/\D/g, '')), k === 'mot' ? 'MOT' : 'AJ');
+        if (c) $('input[data-x="' + k + '_nome"]', corpo).value = c.nome;
+      });
+    });
+    $$('input[data-x$="_nome"]', corpo).forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var k = inp.dataset.x.replace('_nome', ''), t = aplicarValor({}, { tipo: 'nome', slot: k }, inp.value);
+        if (t[k + '_cod'] != null) { $('input[data-x="' + k + '_cod"]', corpo).value = t[k + '_cod']; inp.value = t[k + '_nome']; }
+      });
+    });
+    function gravar(nova) {
+      return Api.salvarXadrez(mes, nova).then(function () {
+        S.dados.xadrez = S.dados.xadrez.filter(function (y) { return y.mes !== mes; }).concat(nova);
+        S.recarregar = true; recalcular(); fecharModal(); telaXadrez(); aviso('Xadrez salvo.', 'ok');
+      }).catch(falhou);
+    }
+    $('#xSalvar').addEventListener('click', function () {
+      $$('[data-x]', corpo).forEach(function (inp) {
+        var k = inp.dataset.x, v = inp.value;
+        x[k] = /_cod$/.test(k) ? (v.replace(/\D/g, '') ? Number(v.replace(/\D/g, '')) : null) : (k === 'placa' ? R.normPlaca(v) : (/_nome$/.test(k) ? R.norm(v) : v.trim()));
+      });
+      if (!x.placa) { $('#errosForm').innerHTML = '<div class="erros-form">Informe a placa.</div>'; return; }
+      var nova = linhasMes.filter(function (y) { return y !== x0; }).concat([x]);
+      gravar(nova);
+    });
+    if ($('#xExcluir')) $('#xExcluir').addEventListener('click', function () {
+      confirmar('Excluir a equipe da placa ' + x0.placa + ' deste mês?', 'Excluir').then(function (ok) {
+        if (ok) gravar(linhasMes.filter(function (y) { return y !== x0; }));
+      });
+    });
+  }
+
+  // =====================================================================
+  // COLABORADORES
+  // =====================================================================
+  function telaColaboradores() {
+    var ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
+    var regs = registrosDoPeriodo(), cont = {};
+    regs.forEach(function (r) {
+      R.equipe(r).forEach(function (p) {
+        if (p.cod == null) return;
+        var f = p.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE';
+        cont[f + '|' + p.cod] = (cont[f + '|' + p.cod] || 0) + 1;
+      });
+    });
+    var lista = S.dados.colaboradores.slice();
+    if (S.colabFuncao) lista = lista.filter(function (c) { return R.norm(c.funcao) === S.colabFuncao; });
+    if (S.colabBusca) { var t = R.norm(S.colabBusca); lista = lista.filter(function (c) { return (c.cod + ' ' + R.norm(c.nome)).indexOf(t) >= 0; }); }
+    lista.sort(function (a, b) {
+      if (S.colabOrdem === 'cod') return a.cod - b.cod;
+      if (S.colabOrdem === 'mapas') return (cont[R.norm(b.funcao) + '|' + b.cod] || 0) - (cont[R.norm(a.funcao) + '|' + a.cod] || 0);
+      return a.nome < b.nome ? -1 : 1;
+    });
+    var porPag = 50, pags = Math.max(1, Math.ceil(lista.length / porPag));
+    if (S.colabPagina > pags) S.colabPagina = pags;
+    var pag = lista.slice((S.colabPagina - 1) * porPag, S.colabPagina * porPag);
+    $('#conteudo').innerHTML = '<div class="pagina">' +
+      '<div class="ferr-simples"><div class="chips">' + [['', 'Todos'], ['MOTORISTA', 'Motoristas'], ['AJUDANTE', 'Ajudantes'], ['PUXADOR', 'Puxadores']].map(function (f) {
+        return '<button class="chip' + (S.colabFuncao === f[0] ? ' ativo' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="acoes"><label class="busca">' + icone('lupa') + '<input id="cBusca" placeholder="Código ou nome" value="' + esc(S.colabBusca) + '"></label>' +
+      (ed ? '<button class="btn principal" id="cNovo">+ Colaborador</button><button class="btn" id="cImport">' + icone('subir') + 'Importar bases</button>' : '') +
+      '<button class="btn" id="cExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' +
+      '<div class="tabela-wrap"><table class="lista"><tr><th data-o="cod">Cód.</th><th data-o="nome">Nome</th><th>Função</th><th>Situação</th><th data-o="mapas">Mapas em ' + R.nomeCompetencia(S.comp) + '</th></tr>' +
+      pag.map(function (c, i) {
+        return '<tr class="clicavel" data-i="' + ((S.colabPagina - 1) * porPag + i) + '"><td class="cod">' + c.cod + '</td><td>' + esc(c.nome) + '</td><td>' + esc(c.funcao) + '</td><td>' + esc(c.status) + '</td><td>' + (cont[R.norm(c.funcao) + '|' + c.cod] || 0) + '</td></tr>';
+      }).join('') + '</table></div>' +
+      '<div class="paginacao">' + lista.length + ' colaboradores · <button class="btn pequeno" id="cAnt"' + (S.colabPagina <= 1 ? ' disabled' : '') + '>‹</button> Página ' + S.colabPagina + ' de ' + pags + ' <button class="btn pequeno" id="cProx"' + (S.colabPagina >= pags ? ' disabled' : '') + '>›</button></div></div>';
+    $$('[data-f]').forEach(function (b) { b.addEventListener('click', function () { S.colabFuncao = b.dataset.f; S.colabPagina = 1; telaColaboradores(); }); });
+    $$('th[data-o]').forEach(function (b) { b.addEventListener('click', function () { S.colabOrdem = b.dataset.o; telaColaboradores(); }); });
+    var cb = $('#cBusca');
+    cb.addEventListener('input', function () { S.colabBusca = this.value; S.colabPagina = 1; telaColaboradores(); var n = $('#cBusca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
+    $('#cAnt').addEventListener('click', function () { S.colabPagina--; telaColaboradores(); });
+    $('#cProx').addEventListener('click', function () { S.colabPagina++; telaColaboradores(); });
+    $('#cExp').addEventListener('click', function () {
+      exportar('Colaboradores.xlsx', [{ nome: 'Colaboradores', cabecalho: ['CÓD', 'NOME', 'FUNÇÃO', 'SITUAÇÃO', 'MAPAS ' + S.comp], linhas: lista.map(function (c) { return [c.cod, c.nome, c.funcao, c.status, cont[R.norm(c.funcao) + '|' + c.cod] || 0]; }) }]);
+    });
+    if (ed) {
+      $('#cNovo').addEventListener('click', function () { formColaborador(null); });
+      $('#cImport').addEventListener('click', abrirImportar);
+      $$('tr[data-i]').forEach(function (tr) { tr.addEventListener('click', function () { formColaborador(lista[+tr.dataset.i]); }); });
+    }
+  }
+  function formColaborador(c0) {
+    var c = c0 ? copia(c0) : { cod: '', nome: '', funcao: 'AJUDANTE', status: 'Ativo' };
+    abrirModal(c0 ? 'Editar colaborador' : 'Novo colaborador',
+      '<div id="errosForm"></div><div class="form-grade">' +
+      '<div class="campo c1 cod-campo"><label>Cód. PROMAX *</label><input id="fcCod" inputmode="numeric" value="' + esc(c.cod) + '"' + (c0 ? ' disabled' : '') + '></div>' +
+      '<div class="campo c5"><label>Nome *</label><input id="fcNome" value="' + esc(c.nome) + '"></div>' +
+      '<div class="campo c3"><label>Função</label><select id="fcFuncao"' + (c0 ? ' disabled' : '') + '>' + ['MOTORISTA', 'AJUDANTE', 'PUXADOR'].map(function (f) { return '<option' + (R.norm(c.funcao) === f ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo c3"><label>Situação</label><select id="fcStatus">' + ['Ativo', 'Afastado', 'Férias', 'Inativo'].map(function (f) { return '<option' + (c.status === f ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>' +
+      '</div><p style="font-size:12px;color:#555">O sistema guarda só código, nome, função e situação.</p>',
+      (c0 ? '<button class="btn perigo" id="fcExcluir" style="margin-right:auto">Excluir</button>' : '') +
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="fcSalvar">Salvar</button>');
+    $('#fcSalvar').addEventListener('click', function () {
+      var novo = { cod: Number($('#fcCod').value.replace(/\D/g, '')), nome: R.norm($('#fcNome').value), funcao: $('#fcFuncao').value, status: $('#fcStatus').value };
+      var erros = [];
+      if (!novo.cod) erros.push('Informe o código.');
+      if (!novo.nome) erros.push('Informe o nome.');
+      if (!c0 && S.dados.colaboradores.some(function (x) { return R.norm(x.funcao) === novo.funcao && Number(x.cod) === novo.cod; })) erros.push('Já existe ' + novo.funcao.toLowerCase() + ' com o código ' + novo.cod + '.');
+      if (erros.length) { $('#errosForm').innerHTML = '<div class="erros-form">' + erros.map(esc).join('<br>') + '</div>'; return; }
+      Api.salvarColaboradores([novo], (c0 ? 'Alterado ' : 'Incluído ') + novo.funcao + ' ' + novo.cod + ' ' + novo.nome).then(function () {
+        var i = S.dados.colaboradores.indexOf(c0);
+        if (i >= 0) S.dados.colaboradores[i] = novo; else S.dados.colaboradores.push(novo);
+        S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso('Colaborador salvo.', 'ok');
+      }).catch(falhou);
+    });
+    if ($('#fcExcluir')) $('#fcExcluir').addEventListener('click', function () {
+      confirmar('Excluir ' + c0.nome + ' do cadastro? (As linhas da rotina não mudam.)', 'Excluir').then(function (ok) {
+        if (!ok) return;
+        Api.excluirColaborador(c0.funcao, c0.cod).then(function () {
+          S.dados.colaboradores = S.dados.colaboradores.filter(function (x) { return x !== c0; });
+          S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso('Excluído.', 'ok');
+        }).catch(falhou);
+      });
+    });
+  }
+
+  // =====================================================================
+  // HISTÓRICO (auditoria)
+  // =====================================================================
+  function telaHistorico() {
+    var lista = (S.dados.auditoria || []).slice().reverse();
+    var acoes = {}; lista.forEach(function (a) { acoes[a.acao] = 1; });
+    if (S.histAcao) lista = lista.filter(function (a) { return a.acao === S.histAcao; });
+    if (S.histBusca) { var t = R.norm(S.histBusca); lista = lista.filter(function (a) { return R.norm([a.quando, a.usuario, a.acao, a.alvo, a.detalhe].join(' ')).indexOf(t) >= 0; }); }
+    var porPag = 50, pags = Math.max(1, Math.ceil(lista.length / porPag));
+    if (S.histPagina > pags) S.histPagina = pags;
+    var pag = lista.slice((S.histPagina - 1) * porPag, S.histPagina * porPag);
+    $('#conteudo').innerHTML = '<div class="pagina"><div class="ferr-simples"><h2 style="margin:0;font-size:18px">Histórico de alterações</h2>' +
+      '<div class="acoes"><select id="hAcao" class="btn"><option value="">Todas as ações</option>' + Object.keys(acoes).sort().map(function (a) { return '<option' + (a === S.histAcao ? ' selected' : '') + '>' + a + '</option>'; }).join('') + '</select>' +
+      '<label class="busca">' + icone('lupa') + '<input id="hBusca" placeholder="Usuário, mapa, nome…" value="' + esc(S.histBusca) + '"></label>' +
+      '<button class="btn" id="hExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' +
+      '<div class="tabela-wrap"><table class="lista"><tr><th>Quando</th><th>Usuário</th><th>Ação</th><th>Onde</th><th>O que mudou</th></tr>' +
+      pag.map(function (a) { return '<tr><td style="white-space:nowrap">' + esc(a.quando) + '</td><td>' + esc(a.usuario) + '</td><td><b>' + esc(a.acao) + '</b></td><td>' + esc(a.alvo) + '</td><td>' + esc(a.detalhe) + '</td></tr>'; }).join('') +
+      '</table></div><div class="paginacao">' + lista.length + ' registros · <button class="btn pequeno" id="hAnt"' + (S.histPagina <= 1 ? ' disabled' : '') + '>‹</button> Página ' + S.histPagina + ' de ' + pags + ' <button class="btn pequeno" id="hProx"' + (S.histPagina >= pags ? ' disabled' : '') + '>›</button></div></div>';
+    $('#hAcao').addEventListener('change', function () { S.histAcao = this.value; S.histPagina = 1; telaHistorico(); });
+    $('#hBusca').addEventListener('change', function () { S.histBusca = this.value; S.histPagina = 1; telaHistorico(); });
+    $('#hAnt').addEventListener('click', function () { S.histPagina--; telaHistorico(); });
+    $('#hProx').addEventListener('click', function () { S.histPagina++; telaHistorico(); });
+    $('#hExp').addEventListener('click', function () {
+      exportar('Historico.xlsx', [{ nome: 'Histórico', cabecalho: ['QUANDO', 'USUÁRIO', 'AÇÃO', 'ONDE', 'O QUE MUDOU'], linhas: lista.map(function (a) { return [a.quando, a.usuario, a.acao, a.alvo, a.detalhe]; }) }]);
+    });
+  }
+
+  // =====================================================================
+  // USUÁRIOS (só Administrador)
+  // =====================================================================
+  function telaUsuarios() {
+    if (perfil() !== 'ADMIN') { irPara('rotina'); return; }
+    var lista = S.dados.usuarios || [];
+    $('#conteudo').innerHTML = '<div class="pagina"><div class="ferr-simples"><h2 style="margin:0;font-size:18px">Usuários com login</h2>' +
+      '<div class="acoes"><button class="btn principal" id="uNovo">+ Usuário</button></div></div>' +
+      '<p style="font-size:13px;color:#555">Não existe cadastro público: só o Administrador cria acessos. Colaboradores (motoristas e ajudantes) não precisam de login — eles usam a <a href="consulta.html" target="_blank">Consulta do colaborador</a>.</p>' +
+      '<div class="tabela-wrap"><table class="lista"><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th></tr>' +
+      lista.map(function (u, i) { return '<tr class="clicavel" data-u="' + i + '"><td>' + esc(u.nome) + '</td><td>' + esc(u.email) + '</td><td>' + esc(PERFIL_NOME[u.perfil] || u.perfil) + '</td><td>' + (u.ativo === false ? 'Inativo' : 'Ativo') + '</td></tr>'; }).join('') +
+      '</table></div>' +
+      '<div class="bloco" style="margin-top:14px;font-size:13px"><b>O que cada perfil pode fazer</b><ul>' +
+      '<li><b>Administrador</b>: tudo, inclusive usuários e fechar/reabrir a competência (ela trava sozinha depois do dia ' + cfg().diaPrazo + ').</li>' +
+      '<li><b>Gestor</b>: lança, importa, corrige linhas, marca PROMAX OK, mantém Xadrez e cadastro (competência aberta).</li>' +
+      '<li><b>Visualizador</b>: só consulta e exporta.</li></ul></div></div>';
+    $('#uNovo').addEventListener('click', function () { formUsuario(null); });
+    $$('[data-u]').forEach(function (tr) { tr.addEventListener('click', function () { formUsuario(lista[+tr.dataset.u]); }); });
+  }
+  function formUsuario(u0) {
+    var u = u0 ? copia(u0) : { nome: '', email: '', perfil: 'GESTOR', ativo: true };
+    abrirModal(u0 ? 'Editar usuário' : 'Novo usuário',
+      '<div id="errosForm"></div><div class="form-grade">' +
+      '<div class="campo c3"><label>Nome *</label><input id="fuNome" value="' + esc(u.nome) + '"></div>' +
+      '<div class="campo c3"><label>E-mail *</label><input id="fuEmail" type="email" value="' + esc(u.email) + '"' + (u0 ? ' disabled' : '') + '></div>' +
+      '<div class="campo c3"><label>Perfil</label><select id="fuPerfil">' + Object.keys(PERFIL_NOME).map(function (p) { return '<option value="' + p + '"' + (u.perfil === p ? ' selected' : '') + '>' + PERFIL_NOME[p] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo c3"><label>Situação</label><select id="fuAtivo"><option value="1">Ativo</option><option value="0"' + (u.ativo === false ? ' selected' : '') + '>Inativo (bloqueia o login)</option></select></div>' +
+      '<div class="campo c6"><label>' + (u0 ? 'Nova senha (deixe em branco para manter)' : 'Senha inicial') + '</label><input id="fuSenha" type="text" autocomplete="off"><small>' +
+      (Api.modo === 'demo' ? 'No modo demonstração, se ficar em branco a senha será 1234.' : 'Se ficar em branco, o sistema envia uma senha temporária para o e-mail.') + '</small></div></div>',
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="fuSalvar">Salvar</button>');
+    $('#fuSalvar').addEventListener('click', function () {
+      var novo = { nome: $('#fuNome').value.trim(), email: $('#fuEmail').value.trim().toLowerCase(), perfil: $('#fuPerfil').value, ativo: $('#fuAtivo').value === '1', senha: $('#fuSenha').value };
+      var erros = [];
+      if (!novo.nome) erros.push('Informe o nome.');
+      if (!/^[^@\s]+@[^@\s]+$/.test(novo.email)) erros.push('E-mail inválido.');
+      if (!u0 && (S.dados.usuarios || []).some(function (x) { return x.email === novo.email; })) erros.push('Esse e-mail já tem acesso.');
+      if (novo.senha && novo.senha.length < 6 && Api.modo !== 'demo') erros.push('A senha precisa ter pelo menos 6 caracteres.');
+      if (u0 && u0.email === S.sessao.usuario.email && (novo.perfil !== 'ADMIN' || !novo.ativo)) erros.push('Você não pode tirar o seu próprio acesso de Administrador.');
+      if (erros.length) { $('#errosForm').innerHTML = '<div class="erros-form">' + erros.map(esc).join('<br>') + '</div>'; return; }
+      Api.salvarUsuario(novo).then(function () {
+        var l = S.dados.usuarios = S.dados.usuarios || [];
+        var i = l.indexOf(u0); var semS = copia(novo); delete semS.senha;
+        if (i >= 0) l[i] = semS; else l.push(semS);
+        S.recarregar = true; fecharModal(); telaUsuarios(); aviso('Usuário salvo.', 'ok');
+      }).catch(falhou);
+    });
+  }
+
+  // =====================================================================
+  // MODAL / CONFIRMAÇÃO / ÍCONES
+  // =====================================================================
+  function abrirModal(titulo, corpo, rodape) {
+    $('#modalTitulo').textContent = titulo;
+    $('#modalCorpo').innerHTML = corpo;
+    $('#modalRodape').innerHTML = rodape || '';
+    $$('#modalRodape [data-fechar-modal]').forEach(function (b) { b.addEventListener('click', fecharModal); });
+    $('#modal').hidden = false;
+  }
+  function fecharModal() { $('#modal').hidden = true; $('#modalCorpo').innerHTML = ''; }
+  function confirmar(msg, rotulo) {
+    return new Promise(function (ok) {
+      abrirModal('Confirmar', '<p>' + esc(msg) + '</p>', '<button class="btn" id="cfNao">Cancelar</button><button class="btn principal" id="cfSim">' + esc(rotulo || 'OK') + '</button>');
+      $('#cfNao').addEventListener('click', function () { fecharModal(); ok(false); });
+      $('#cfSim').addEventListener('click', function () { fecharModal(); ok(true); });
+    });
+  }
+  function pedirTexto(msg, rotulo) {
+    return new Promise(function (ok) {
+      abrirModal('Confirmar', '<p>' + esc(msg) + '</p><div class="campo c6"><input id="ptTexto" placeholder="Motivo"></div>',
+        '<button class="btn" id="ptNao">Cancelar</button><button class="btn perigo" id="ptSim">' + esc(rotulo || 'OK') + '</button>');
+      $('#ptTexto').focus();
+      $('#ptNao').addEventListener('click', function () { fecharModal(); ok(null); });
+      $('#ptSim').addEventListener('click', function () { var v = $('#ptTexto').value; fecharModal(); ok(v); });
+    });
+  }
+  function icone(nome) {
+    var d = {
+      lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+      baixar: '<path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/>',
+      subir: '<path d="M12 21V9m0 0-4 4m4-4 4 4M4 5h16"/>',
+      nuvem: '<path d="M7 18a5 5 0 0 1-.6-9.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9H7z"/><path d="M12 16v-5m0 0-2.2 2.2M12 11l2.2 2.2"/>',
+      atualizar: '<path d="M20 11a8 8 0 0 0-14.7-4.3L4 8"/><path d="M4 3v5h5M4 13a8 8 0 0 0 14.7 4.3L20 16"/><path d="M20 21v-5h-5"/>',
+      calendario: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+      raio: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+      pessoas: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c3 .2 5.5 2.2 5.5 5.3"/>',
+      grade: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+      doc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/>',
+      barras: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+      volante: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 10.5h6M14.5 10.5h6M12 14.5V21"/>',
+      caminhao: '<path d="M2 6h11v10H2zM13 9h4.5l3.5 3.5V16h-8z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/>',
+      check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>',
+      relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      alerta: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>'
+    }[nome];
+    return '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  }
+})();

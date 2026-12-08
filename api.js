@@ -1,0 +1,373 @@
+/* =====================================================================
+   API — conversa com o banco de dados.
+   MODO 'demo'     : guarda tudo no navegador (localStorage), para testes.
+   MODO 'planilha' : chama o Apps Script da Planilha Google (Parte 2).
+   As telas usam sempre as mesmas funções, nos dois modos.
+   ===================================================================== */
+(function () {
+  'use strict';
+  var R = window.Regras;
+  var CHAVE_DB = 'rotina030303_demo_v3';
+  var CHAVE_SESSAO = 'rotina030303_sessao';
+
+  function agora() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function ler(chave, armazenamento) {
+    try { var t = (armazenamento || localStorage).getItem(chave); return t ? JSON.parse(t) : null; } catch (e) { return null; }
+  }
+  function gravar(chave, valor, armazenamento) {
+    try { (armazenamento || localStorage).setItem(chave, JSON.stringify(valor)); return true; } catch (e) { return false; }
+  }
+  function apagar(chave, armazenamento) { try { (armazenamento || localStorage).removeItem(chave); } catch (e) { /* sem acesso */ } }
+  function copia(o) { return JSON.parse(JSON.stringify(o)); }
+
+  // ---------- diferenças entre duas versões de um registro (para o histórico) ----------
+  var ROTULOS = {
+    data: 'Data', mapa: 'Mapa', placa: 'Placa', mot_cod: 'Cód. motorista', mot_nome: 'Motorista',
+    mot2_cod: 'Cód. motorista 2', mot2_nome: 'Motorista 2', aj1_cod: 'Cód. ajud. 1', aj1_nome: 'Ajudante 1',
+    aj2_cod: 'Cód. ajud. 2', aj2_nome: 'Ajudante 2', aj3_cod: 'Cód. ajud. 3', aj3_nome: 'Ajudante 3',
+    promax: 'PROMAX', obs: 'OBS', origem: 'Origem', excluido: 'Excluído'
+  };
+  function diferencas(a, b) {
+    if (!a) return 'linha nova';
+    var d = [];
+    Object.keys(ROTULOS).forEach(function (k) {
+      var x = a[k] == null ? '' : String(a[k]), y = b[k] == null ? '' : String(b[k]);
+      if (x !== y) d.push(ROTULOS[k] + ': ' + (x || '—') + ' → ' + (y || '—'));
+    });
+    return d.join('; ') || 'sem mudança';
+  }
+  function alvo(r) { return 'Mapa ' + (r.mapa || '?') + ' · ' + R.dataBR(r.data) + ' · ' + R.primeirosNomes(r.mot_nome); }
+
+  // =====================================================================
+  // MODO DEMO
+  // =====================================================================
+  function semear() {
+    var D = window.DEMO || { colaboradores: [], xadrez: [], rotinaAbas: [], formularioCsv: '' };
+    var cad = R.montarCadastro(D.colaboradores);
+    var quando = agora(), lista = [];
+    D.rotinaAbas.forEach(function (aba) {
+      lista = R.mesclar(lista, R.abaParaRegistros(aba.nome, aba.linhas, 2026).registros, 'importação Excel', quando).lista;
+    });
+    if (D.formularioCsv) {
+      lista = R.mesclar(lista, R.formularioParaRegistros(R.lerCsv(D.formularioCsv), cad).registros, 'formulário Google', quando).lista;
+    }
+    return {
+      versao: 1,
+      registros: lista,
+      colaboradores: D.colaboradores,
+      xadrez: D.xadrez,
+      auditoria: [{ quando: quando, usuario: 'sistema', acao: 'IMPORTAR', alvo: 'Dados de demonstração',
+        detalhe: lista.length + ' linhas (abas do Excel + respostas do formulário)' }],
+      usuarios: [
+        { email: 'admin@demo', nome: 'Jans (Administrador)', perfil: 'ADMIN', ativo: true, senha: '1234' },
+        { email: 'gestor@demo', nome: 'Gestor de exemplo', perfil: 'GESTOR', ativo: true, senha: '1234' },
+        { email: 'super@demo', nome: 'Supervisor (só consulta)', perfil: 'VISUALIZADOR', ativo: true, senha: '1234' }
+      ],
+      config: { diaInicio: window.CONFIG.DIA_INICIO || 26, diaPrazo: window.CONFIG.DIA_PRAZO || 28, fechadas: [], reabertas: [] },
+      // pedidos de EXEMPLO do chat da Central de Mapas (no modo planilha vêm do chat de verdade)
+      chat: [
+        { protocolo: 'SOL-0712-001', data: '07/12/2026', hora: '15:20', tipo: 'Correção de equipe no mapa', mapa: '313689',
+          nome: 'LUIS EDUARDO PEREIRA', funcao: 'Ajudante', codigo: '796', identificado: 'SIM', status: 'PENDENTE',
+          equipe: { mot: 'GEOVANE PRATES DA SILVA', aj1: 'LUIS EDUARDO PEREIRA', aj2: 'VLADIMIR ALEJANDRO PACHECO JIMENEZ' },
+          descricao: '(exemplo de teste) Eu estive nesse mapa.',
+          rotina: { linha: ['GEOVANE PRATES DA SILVA', '520', '', '', '07/12/2026', '313689', 'SLW3C41', 'LUIS EDUARDO PEREIRA', '796', 'VLADIMIR ALEJANDRO PACHECO JIMENEZ', '919', '', '', '', ''] } },
+        { protocolo: 'SOL-0712-002', data: '07/12/2026', hora: '17:05', tipo: 'Mapa faltando / não apareceu', mapa: '313720',
+          nome: 'YGOR VITOR REIS', funcao: 'Motorista', codigo: '309', identificado: 'SIM', status: 'PENDENTE',
+          equipe: { mot: 'YGOR VITOR REIS', aj1: 'MATHEUS FREITAS FERREIRA', aj2: '' },
+          descricao: '(exemplo de teste) Fiz uma recarga à tarde.',
+          rotina: { linha: ['YGOR VITOR REIS', '309', '', '', '07/12/2026', '313720', 'SLW6A92', 'MATHEUS FREITAS FERREIRA', '160', '', '', '', '', '', ''] } }
+      ]
+    };
+  }
+  var cacheDb = null;
+  function db() {
+    if (!cacheDb) cacheDb = ler(CHAVE_DB) || semear();
+    return cacheDb;
+  }
+  function salvarDb() { gravar(CHAVE_DB, cacheDb); }
+  function auditar(usuario, acao, alvoTxt, detalhe) {
+    db().auditoria.push({ quando: agora(), usuario: usuario, acao: acao, alvo: alvoTxt, detalhe: detalhe });
+  }
+  function exigir(perfis) {
+    var s = Api.sessao();
+    if (!s) throw new Error('Faça login novamente.');
+    if (perfis.indexOf(s.usuario.perfil) < 0) throw new Error('Seu perfil (' + s.usuario.perfil + ') não pode fazer isso.');
+    return s.usuario;
+  }
+  function competenciaFechada(dataIso) {
+    var c = R.competencia(dataIso, db().config.diaInicio);
+    return R.competenciaTravada(c, db().config);
+  }
+  function checarFechamento(r, usuario) {
+    if (r && r.data && competenciaFechada(r.data) && usuario.perfil !== 'ADMIN') {
+      throw new Error('A competência de ' + R.dataBR(r.data) + ' está fechada (o prazo é dia ' + db().config.diaPrazo + '). Só o Administrador pode alterar.');
+    }
+  }
+  function semSenha(u) { var c = copia(u); delete c.senha; c.trocarSenha = !!c.trocarSenha; return c; }
+  var CAB_ROTINA = ['MOTORISTA', 'CÓD', 'MOTORISTA 2', 'CÓD', 'DATA', 'MAPA', 'PLACA', 'AJUDANTE 1', 'CÓD', 'AJUDANTE 2', 'CÓD', 'AJUDANTE 3', 'CÓD', 'PROMAX', 'OBS'];
+
+  // importação: junta com TODOS os registros (de qualquer mês) para nunca duplicar mapa
+  function importarLocal(base, novos, simular, descricao, usuario, perfilUsuario) {
+    var bloqueadas = 0;
+    var validos = novos.filter(function (n) {
+      if (perfilUsuario !== 'ADMIN' && n.data && R.competenciaTravada(R.competencia(n.data, base.config.diaInicio), base.config)) { bloqueadas++; return false; }
+      return true;
+    });
+    var res = R.mesclar(simular ? copia(base.registros) : base.registros, validos, usuario + ' (' + descricao + ')', agora());
+    var s = res.resumo;
+    var resumo = { inseridos: s.inseridos, atualizados: s.atualizados, iguais: s.iguais, preservados: s.preservados,
+      juntados: s.juntados, total: s.alterados.length, bloqueadas: bloqueadas };
+    if (simular) return resumo;
+    base.registros = res.lista;
+    s.alterados.forEach(function (a) {
+      base.auditoria.push({ quando: agora(), usuario: usuario, acao: a.acao === 'INCLUIR' ? 'IMPORTAR' : 'ALTERAR', alvo: alvo(a.depois),
+        detalhe: descricao + ' — ' + diferencas(a.antes, a.depois) });
+    });
+    return resumo;
+  }
+
+  var demo = {
+    login: function (email, senha) {
+      var u = db().usuarios.filter(function (x) { return x.email.toLowerCase() === String(email).toLowerCase().trim(); })[0];
+      if (!u || !u.ativo || u.senha !== senha) throw new Error('E-mail ou senha incorretos.');
+      var s = { token: 'demo-' + Date.now(), usuario: semSenha(u) };
+      gravar(CHAVE_SESSAO, s, sessionStorage);
+      return s;
+    },
+    recuperarSenha: function (email) {
+      return 'No modo de demonstração a senha de todos é 1234. Na Parte 2, o sistema envia uma senha temporária para ' + email + '.';
+    },
+    carregar: function () {
+      exigir(['ADMIN', 'GESTOR', 'VISUALIZADOR']);
+      var d = copia(db());
+      d.usuarios = d.usuarios.map(semSenha);
+      return d;
+    },
+    salvarRegistro: function (reg) {
+      var u = exigir(['ADMIN', 'GESTOR']);
+      var lista = db().registros, i = -1;
+      for (var k = 0; k < lista.length; k++) if (lista[k].id === reg.id) { i = k; break; }
+      var antes = i >= 0 ? copia(lista[i]) : null;
+      checarFechamento(antes, u); checarFechamento(reg, u);
+      var r = Object.assign(R.registroVazio(), copia(reg));
+      r.editado_no_site = true;
+      r.alterado_por = u.nome; r.alterado_em = agora();
+      if (i < 0) { r.id = r.id || R.novoId(); r.criado_por = u.nome; r.criado_em = r.alterado_em; lista.push(r); }
+      else lista[i] = r;
+      var acao = !antes ? 'INCLUIR' : (antes.promax !== r.promax && diferencas(antes, r).split(';').length === 1 ? 'PROMAX' : 'ALTERAR');
+      auditar(u.nome, acao, alvo(r), diferencas(antes, r));
+      salvarDb();
+      return copia(r);
+    },
+    excluirRegistro: function (id, motivo) {
+      var u = exigir(['ADMIN', 'GESTOR']);
+      var r = db().registros.filter(function (x) { return x.id === id; })[0];
+      if (!r) throw new Error('Linha não encontrada.');
+      checarFechamento(r, u);
+      r.excluido = true; r.alterado_por = u.nome; r.alterado_em = agora();
+      auditar(u.nome, 'EXCLUIR', alvo(r), motivo || 'sem motivo informado');
+      salvarDb();
+      return true;
+    },
+    importar: function (novos, simular, descricao) {
+      var u = exigir(['ADMIN', 'GESTOR']);
+      var r = importarLocal(db(), novos, simular, descricao || 'Importação', u.nome, u.perfil);
+      if (!simular) salvarDb();
+      return r;
+    },
+    trocarSenha: function (atual, nova) {
+      var s = Api.sessao(); if (!s) throw new Error('Faça login novamente.');
+      var u = db().usuarios.filter(function (x) { return x.email === s.usuario.email; })[0];
+      if (!u || u.senha !== atual) throw new Error('A senha atual está errada.');
+      if (String(nova).length < 4) throw new Error('A nova senha precisa ter pelo menos 4 caracteres (no modo demonstração).');
+      u.senha = nova; u.trocarSenha = false;
+      s.usuario.trocarSenha = false; gravar(CHAVE_SESSAO, s, sessionStorage);
+      auditar(u.nome, 'SENHA', u.email, 'Trocou a senha'); salvarDb();
+      return semSenha(u);
+    },
+    pedidosChat: function () {
+      exigir(['ADMIN', 'GESTOR', 'VISUALIZADOR']);
+      return { itens: copia(db().chat || []), cabRotina: CAB_ROTINA, exemplo: true };
+    },
+    statusChat: function (protocolo, status, obs) {
+      var u = exigir(['ADMIN', 'GESTOR']);
+      var p = (db().chat || []).filter(function (x) { return x.protocolo === protocolo; })[0];
+      if (!p) throw new Error('Pedido não encontrado.');
+      p.status = status; p.obs = obs || ''; p.tratadoPor = u.nome; p.tratadoEm = agora();
+      auditar(u.nome, 'CHAT', 'Pedido ' + protocolo, status + (obs ? ' · ' + obs : '')); salvarDb();
+      return { status: status, tratadoEm: p.tratadoEm, tratadoPor: u.nome };
+    },
+    sincronizarFormulario: function () {
+      exigir(['ADMIN', 'GESTOR']);
+      return { lidas: 0, resumo: null, avisos: [], demo: true };
+    },
+    salvarXadrez: function (mes, linhas) {
+      var u = exigir(['ADMIN', 'GESTOR']);
+      var d = db();
+      var antes = d.xadrez.filter(function (x) { return x.mes === mes; }).length;
+      d.xadrez = d.xadrez.filter(function (x) { return x.mes !== mes; }).concat(linhas.map(function (l) { l.mes = mes; return l; }));
+      auditar(u.nome, 'XADREZ', 'Xadrez ' + mes, antes + ' → ' + linhas.length + ' equipes');
+      salvarDb();
+      return true;
+    },
+    salvarColaboradores: function (lista, descricao) {
+      var u = exigir(['ADMIN', 'GESTOR']);
+      var d = db(), chave = {};
+      d.colaboradores.forEach(function (c, i) { chave[c.funcao + '|' + c.cod] = i; });
+      lista.forEach(function (c) {
+        var k = c.funcao + '|' + c.cod;
+        if (chave[k] == null) { d.colaboradores.push(c); chave[k] = d.colaboradores.length - 1; }
+        else d.colaboradores[chave[k]] = c;
+      });
+      auditar(u.nome, 'CADASTRO', 'Colaboradores', descricao || (lista.length + ' colaborador(es) salvos'));
+      salvarDb();
+      return true;
+    },
+    excluirColaborador: function (funcao, cod) {
+      var u = exigir(['ADMIN', 'GESTOR']);
+      var d = db();
+      d.colaboradores = d.colaboradores.filter(function (c) { return !(c.funcao === funcao && Number(c.cod) === Number(cod)); });
+      auditar(u.nome, 'CADASTRO', 'Colaboradores', 'Excluído ' + funcao + ' ' + cod);
+      salvarDb();
+      return true;
+    },
+    fecharCompetencia: function (comp, fechar) {
+      var u = exigir(['ADMIN']);
+      var cfg = db().config;
+      cfg.fechadas = cfg.fechadas || []; cfg.reabertas = cfg.reabertas || [];
+      cfg.fechadas = cfg.fechadas.filter(function (c) { return c !== comp; });
+      cfg.reabertas = cfg.reabertas.filter(function (c) { return c !== comp; });
+      (fechar ? cfg.fechadas : cfg.reabertas).push(comp);
+      auditar(u.nome, fechar ? 'FECHAR' : 'REABRIR', 'Competência ' + comp, '');
+      salvarDb();
+      return true;
+    },
+    salvarUsuario: function (usr) {
+      var u = exigir(['ADMIN']);
+      var lista = db().usuarios;
+      var e = lista.filter(function (x) { return x.email === usr.email; })[0];
+      if (e) { e.nome = usr.nome; e.perfil = usr.perfil; e.ativo = usr.ativo; if (usr.senha) e.senha = usr.senha; }
+      else lista.push({ email: usr.email, nome: usr.nome, perfil: usr.perfil, ativo: usr.ativo !== false, senha: usr.senha || '1234' });
+      auditar(u.nome, 'USUARIO', usr.email, (e ? 'alterado' : 'criado') + ' · perfil ' + usr.perfil + (usr.ativo === false ? ' · inativo' : ''));
+      salvarDb();
+      return true;
+    },
+    // consulta pública do colaborador (sem login): procura pelo código ou nome,
+    // inclusive na versão do formulário quando o Excel e o formulário não batem
+    consultaPublica: function (termo, de, ate) {
+      return consultaLocal(db(), termo, de, ate);
+    },
+    resetarDemo: function () { apagar(CHAVE_DB); cacheDb = null; return true; }
+  };
+
+  function consultaLocal(base, termo, de, ate) {
+    var t = R.norm(termo), cod = /^\d+$/.test(t) ? Number(t) : null;
+    if (!t) return { pessoas: [], mapas: [] };
+    var pessoas = {};
+    function bate(c, n) {
+      if (cod != null) return Number(c) === cod;
+      var nn = R.norm(n);
+      return t.length >= 3 && t.split(' ').every(function (p) { return nn.split(' ').some(function (x) { return x.indexOf(p) === 0; }); });
+    }
+    var mapas = [];
+    base.registros.forEach(function (r) {
+      if (r.excluido || r.data < de || r.data > ate) return;
+      var versoes = [{ fonte: r.origem === 'ONLINE' ? 'formulário' : 'Excel', r: r }];
+      var divergente = R.divergeDoFormulario(r);
+      if (divergente) versoes.push({ fonte: 'formulário', r: r.online });
+      var achou = null;
+      versoes.forEach(function (v) {
+        R.CAMPOS_PESSOA.forEach(function (k) {
+          var c = v.r[k + '_cod'], n = v.r[k + '_nome'];
+          if ((c != null || n) && bate(c, n)) {
+            var chave = (c != null ? c : '') + '|' + R.primeirosNomes(n, 3);
+            pessoas[chave] = { cod: c, nome: n, funcao: k.indexOf('mot') === 0 ? 'Motorista' : 'Ajudante' };
+            if (!achou) achou = { fonte: v.fonte, pessoa: chave, funcao: pessoas[chave].funcao };
+          }
+        });
+      });
+      if (!achou) return;
+      mapas.push({
+        pessoa: achou.pessoa, funcao: achou.funcao, data: r.data, mapa: r.mapa, placa: r.placa,
+        motorista: r.mot_nome, motorista2: r.mot2_nome,
+        ajudantes: R.ajudantes(r).map(function (p) { return p.nome; }),
+        ajudantesFormulario: divergente ? R.ajudantes(r.online).map(function (p) { return p.nome || ('cód. ' + p.cod); }) : null,
+        motoristaFormulario: divergente ? (r.online.mot_nome || (r.online.mot_cod ? 'cód. ' + r.online.mot_cod : '')) : null,
+        origem: r.origem, promax: r.promax, emVerificacao: divergente || /VERIFICAR/.test(r.obs || ''),
+        apenasNoFormulario: achou.fonte === 'formulário' && r.origem === 'AMBOS'
+      });
+    });
+    mapas.sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : 0; });
+    return { pessoas: Object.keys(pessoas).map(function (k) { var p = pessoas[k]; p.chave = k; return p; }), mapas: mapas };
+  }
+
+  // =====================================================================
+  // MODO PLANILHA (Apps Script) — o servidor fica pronto na Parte 2
+  // =====================================================================
+  function chamar(acao, dados) {
+    var url = window.CONFIG.API_URL;
+    if (!url) return Promise.reject(new Error('Falta colocar a API_URL no arquivo js/config.js.'));
+    var s = Api.sessao();
+    // corpo em texto simples evita a checagem extra (CORS) do navegador
+    return fetch(url, {
+      method: 'POST',
+      body: JSON.stringify({ acao: acao, token: s ? s.token : '', dados: dados || {} })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) {
+        if (j.sessaoExpirada) apagar(CHAVE_SESSAO, sessionStorage);
+        throw new Error(j.erro || 'Erro no servidor');
+      }
+      return j.dados;
+    });
+  }
+  var planilha = {
+    login: function (email, senha) {
+      return chamar('login', { email: email, senha: senha }).then(function (s) { gravar(CHAVE_SESSAO, s, sessionStorage); return s; });
+    },
+    recuperarSenha: function (email) { return chamar('recuperarSenha', { email: email }); },
+    carregar: function (de, ate) { return chamar('carregar', { de: de, ate: ate }); },
+    salvarRegistro: function (reg) { return chamar('salvarRegistro', { registro: reg }); },
+    excluirRegistro: function (id, motivo) { return chamar('excluirRegistro', { id: id, motivo: motivo }); },
+    importar: function (novos, simular, descricao) { return chamar('importar', { novos: novos, simular: !!simular, descricao: descricao }); },
+    trocarSenha: function (atual, nova) {
+      return chamar('trocarSenha', { atual: atual, nova: nova }).then(function (u) {
+        var s = Api.sessao(); if (s) { s.usuario.trocarSenha = false; gravar(CHAVE_SESSAO, s, sessionStorage); }
+        return u;
+      });
+    },
+    pedidosChat: function () { return chamar('pedidosChat', {}); },
+    statusChat: function (protocolo, status, obs) { return chamar('statusChat', { protocolo: protocolo, status: status, obs: obs }); },
+    sincronizarFormulario: function () { return chamar('sincronizarFormulario', {}); },
+    salvarXadrez: function (mes, linhas) { return chamar('salvarXadrez', { mes: mes, linhas: linhas }); },
+    salvarColaboradores: function (lista, descricao) { return chamar('salvarColaboradores', { lista: lista, descricao: descricao }); },
+    excluirColaborador: function (funcao, cod) { return chamar('excluirColaborador', { funcao: funcao, cod: cod }); },
+    fecharCompetencia: function (comp, fechar) { return chamar('fecharCompetencia', { competencia: comp, fechar: fechar }); },
+    salvarUsuario: function (u) { return chamar('salvarUsuario', { usuario: u }); },
+    consultaPublica: function (termo, de, ate) { return chamar('consultaPublica', { termo: termo, de: de, ate: ate }); },
+    resetarDemo: function () { return Promise.resolve(false); }
+  };
+
+  // =====================================================================
+  // Interface única usada pelas telas (sempre devolve Promise)
+  // =====================================================================
+  function emPromessa(fn) {
+    return function () {
+      var args = arguments;
+      try { return Promise.resolve(fn.apply(null, args)); } catch (e) { return Promise.reject(e); }
+    };
+  }
+  var alvoModo = window.CONFIG.MODO === 'planilha' ? planilha : demo;
+  var Api = {
+    modo: window.CONFIG.MODO === 'planilha' ? 'planilha' : 'demo',
+    sessao: function () { return ler(CHAVE_SESSAO, sessionStorage); },
+    sair: function () { apagar(CHAVE_SESSAO, sessionStorage); },
+    diferencas: diferencas,
+    consultaLocal: consultaLocal
+  };
+  Object.keys(demo).forEach(function (k) { Api[k] = emPromessa(alvoModo[k]); });
+  window.Api = Api;
+})();
