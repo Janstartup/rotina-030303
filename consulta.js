@@ -108,7 +108,8 @@
       $('#lista').innerHTML = '<div class="card"><p>Nenhum mapa encontrado' + (S.busca ? ' para "' + esc(S.busca) + '"' : '') + '. Se você trabalhou e o seu nome não aparece, aponte no chat.</p>' + botaoChat(null, f) + '</div>';
       return;
     }
-    var h = lista.slice(0, S.limite).map(function (l) { return cartao(l, f); }).join('');
+    var h = '<div class="cartao-grade"><table class="lista-rotina publica"><thead><tr><th>EQUIPE</th><th>DATA</th><th>OPERAÇÃO</th><th>STATUS</th><th></th></tr></thead><tbody>' +
+      lista.slice(0, S.limite).map(function (l) { return cartao(l, f); }).join('') + '</tbody></table></div>';
     if (lista.length > S.limite) h += '<button class="btn mais" id="mais">Mostrar mais (' + (lista.length - S.limite) + ')</button>';
     $('#lista').innerHTML = h;
     var m = $('#mais'); if (m) m.addEventListener('click', function () { S.limite += POR_VEZ; desenhar(); });
@@ -117,25 +118,24 @@
   function cartao(l, f) {
     function nome(p) { var n = esc(p.nome || '—'); return batePessoa(p, f) ? '<mark>' + n + '</mark>' : n; }
     function cod(p) { return p && p.cod != null ? '<span class="cod">' + esc(p.cod) + '</span>' : ''; }
-    var h = '<div class="mapa-c' + (l.verificar ? ' verificar' : '') + '"><div>';
+    var st = l.verificar ? 'problema' : (l.promax ? 'ok' : 'pendente');
+    var h = '<tr class="st-' + st + '"><td class="c-equipe">';
     h += l.mot ? '<div class="p mot"><span class="nome">' + nome(l.mot) + '</span>' + cod(l.mot) + '</div>' : '<div class="p mot vazio">sem motorista</div>';
-    if (l.mot2) h += '<div class="p mot2"><small>2º motorista</small><span class="nome">' + nome(l.mot2) + '</span>' + cod(l.mot2) + '</div>';
-    if (l.aj.length) l.aj.forEach(function (p) { h += '<div class="p aj"><span class="seta">↳</span><span>' + nome(p) + '</span>' + cod(p) + '</div>'; });
-    else h += '<div class="p aj vazio"><span class="seta">↳</span>sem ajudante</div>';
-    h += '</div><div class="lado"><b>' + R.dataBR(l.data) + '</b><div class="sub2">Mapa <b style="font-size:13px">' + esc(l.mapa || '—') + '</b></div>' +
-      '<div class="sub2"><span class="placa">' + esc(l.placa || '—') + '</span></div></div>';
-    if (l.verificar) {
-      h += '<div class="ver"><b>Em verificação</b> — o Excel e o formulário não batem nesse mapa.';
-      if (l.form) {
-        var fm = l.form;
-        h += '<br>Formulário: ' + [fm.mot, fm.mot2].filter(Boolean).map(function (p) { return '<b>' + nome(p) + '</b>' + (p.cod != null ? ' (' + esc(p.cod) + ')' : ''); }).join(', ') +
-          (fm.aj.length ? ' · ajudantes: ' + fm.aj.map(function (p) { return nome(p) + (p.cod != null ? ' (' + esc(p.cod) + ')' : ''); }).join(', ') : '') +
-          (fm.placa && fm.placa !== l.placa ? ' · placa ' + esc(fm.placa) : '');
-      }
-      h += '</div>';
+    if (l.mot2) h += '<div class="p mot2"><span class="rot">2º mot.</span><span class="nome">' + nome(l.mot2) + '</span>' + cod(l.mot2) + '</div>';
+    if (l.aj.length) l.aj.forEach(function (p) { h += '<div class="p aj"><span class="nome">' + nome(p) + '</span>' + cod(p) + '</div>'; });
+    else h += '<div class="p aj vazio">sem ajudante</div>';
+    if (l.form) {
+      var fm = l.form, gente = [fm.mot, fm.mot2].filter(Boolean).concat(fm.aj);
+      h += '<div class="alt">formulário: ' + gente.map(function (p) { return nome(p) + (p.cod != null ? ' #' + esc(p.cod) : ''); }).join(', ') +
+        (fm.placa && fm.placa !== l.placa ? ' · placa ' + esc(fm.placa) : '') + '</div>';
     }
-    h += '<div class="rodape"><span class="tag ' + (l.promax ? 'ok' : 'pend') + '">' + (l.promax ? '✔ PROMAX OK' : 'PROMAX pendente') + '</span>' + botaoChat(l, f) + '</div>';
-    return h + '</div>';
+    h += '</td><td class="c-data">' + R.dataBR(l.data) + '</td>';
+    h += '<td class="c-operacao"><div class="op1"><span class="rot">Mapa</span> <b>' + esc(l.mapa || '—') + '</b> <span class="sep">·</span> <span class="placa">' + esc(l.placa || '—') + '</span></div>' +
+      '<div class="op2">' + '<span class="pill-promax ' + (l.promax ? 'ok' : 'pend') + '">PROMAX ' + (l.promax ? 'OK' : 'pendente') + '</span>' + '</div></td>';
+    h += '<td class="c-obs"><span class="status ' + st + '">' + { ok: '● OK', pendente: '● Pendente', problema: '● Em verificação' }[st] + '</span>' +
+      (l.verificar ? '<div class="motivo">Excel e formulário não batem</div>' : '') + '</td>';
+    h += '<td class="c-acoes">' + botaoChat(l, f) + '</td></tr>';
+    return h;
   }
 
   // abre o chat com o mapa (e a pessoa, se a busca for de um código que está no mapa)
@@ -149,6 +149,6 @@
     } else if (f && f.tipo === 'cod') q.set('codigo', f.v);
     q.set('assunto', 'divergencia');
     var url = C.CHAT_URL + (C.CHAT_URL.indexOf('?') >= 0 ? '&' : '?') + q.toString();
-    return '<a class="btn btn-chat" href="' + esc(url) + '" target="_blank" rel="noopener">' + (l ? 'Apontar divergência' : 'Falar no chat') + '</a>';
+    return '<a class="btn btn-chat" href="' + esc(url) + '" target="_blank" rel="noopener" title="Abrir o chat com este mapa">' + (l ? 'Apontar' : 'Falar no chat') + '</a>';
   }
 })();

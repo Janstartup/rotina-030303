@@ -43,12 +43,13 @@
   ];
   // colunas da lista (visão moderna): motorista com ajudantes embaixo; data com mapa/placa embaixo
   var VCOLS = [
-    { k: 'equipe', t: 'MOTORISTA / AJUDANTES', tipo: 'equipe' },
-    { k: 'data', t: 'DATA / MAPA · PLACA', tipo: 'datamapa' },
-    { k: 'promax', t: 'PROMAX', tipo: 'promax' },
-    { k: 'obs', t: 'SITUAÇÃO', tipo: 'obs' },
-    { k: 'origem', t: 'ORIGEM', tipo: 'origem' }
+    { k: 'equipe', t: 'EQUIPE', tipo: 'equipe' },
+    { k: 'data', t: 'DATA', tipo: 'data' },
+    { k: 'operacao', t: 'OPERAÇÃO', tipo: 'operacao' },
+    { k: 'obs', t: 'STATUS', tipo: 'obs' }
   ];
+  // OK = PROMAX conferido e sem divergência · PENDENTE = falta PROMAX · PROBLEMA = divergência
+  function statusDe(r) { return temErroR(r) ? 'PROBLEMA' : (r.promax === 'OK' ? 'OK' : 'PENDENTE'); }
   function colPorK(k) { return VCOLS.filter(function (c) { return c.k === k; })[0] || COLS.filter(function (c) { return c.k === k; })[0]; }
   var NOME_SLOT = { mot: 'Motorista', mot2: 'Motorista 2', aj1: 'Ajudante 1', aj2: 'Ajudante 2', aj3: 'Ajudante 3' };
 
@@ -125,6 +126,8 @@
     });
     $('#btnSair').addEventListener('click', function () { Api.sair(); location.reload(); });
     $('#btnSenha').addEventListener('click', function () { trocarSenha(false); });
+    $('#btnAlteracoes').addEventListener('click', function (ev) { ev.stopPropagation(); abrirPainelAlteracoes(); });
+    document.addEventListener('click', function (ev) { var pa = $('#painelAlt'); if (pa && !pa.hidden && !pa.contains(ev.target)) pa.hidden = true; });
     $$('#menu button').forEach(function (b) { b.addEventListener('click', function () { irPara(b.dataset.tela); }); });
     $('#selComp').addEventListener('change', function () { trocarCompetencia(this.value); });
     $('#btnFecharComp').addEventListener('click', alternarFechamento);
@@ -197,10 +200,56 @@
       montarBarraCompetencia();
       var d0 = new Date();
       $('#ultimaAtualizacao').textContent = '| Última atualização: ' + R.dataBR(R.hojeISO()) + ' às ' + d0.toTimeString().slice(0, 5);
+      atualizarSino();
       return carregarChat();
     }).catch(function (e) {
       falhou(e);
       if (/login|sess[aã]o expirou/i.test(e.message)) { Api.sair(); setTimeout(function () { location.reload(); }, 1500); }
+    });
+  }
+
+  // ---------- alterações feitas por pessoas (sino no topo) ----------
+  var CHAVE_VISTO = 'rotina030303_alteracoes_vistas';
+  function alteracoesHumanas() {
+    return (S.dados && S.dados.auditoria || []).filter(function (a) {
+      return a.usuario && !/formul[aá]rio|^sistema$/i.test(a.usuario) && /ALTERAR|PROMAX|EXCLUIR|INCLUIR|IMPORTAR|XADREZ|CADASTRO|USUARIO|COMPETENCIA|CHAT/.test(a.acao || '');
+    }).slice().reverse();
+  }
+  function vistoEm() { try { return localStorage.getItem(CHAVE_VISTO) || ''; } catch (e) { return ''; } }
+  function atualizarSino() {
+    var eu = S.sessao ? S.sessao.usuario.nome : '', visto = vistoEm();
+    var grupos = {};
+    alteracoesHumanas().forEach(function (a) { if (a.quando > visto && a.usuario !== eu) grupos[a.usuario + '|' + a.quando] = 1; });
+    var n = Object.keys(grupos).length;
+    var b = $('#nAlt'); if (!b) return;
+    b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
+  }
+  function abrirPainelAlteracoes() {
+    var pa = $('#painelAlt');
+    if (!pa.hidden) { pa.hidden = true; return; }
+    var visto = vistoEm(), lista = [];
+    // várias linhas gravadas no mesmo segundo pela mesma pessoa = uma importação: vira um item só
+    alteracoesHumanas().forEach(function (a) {
+      var u = lista[lista.length - 1];
+      if (u && u.usuario === a.usuario && u.quando === a.quando) { u.qtd = (u.qtd || 1) + 1; return; }
+      if (lista.length < 40) lista.push({ quando: a.quando, usuario: a.usuario, acao: a.acao, alvo: a.alvo, detalhe: a.detalhe });
+    });
+    lista.forEach(function (a) { if (a.qtd > 1) { a.acao = 'LOTE'; a.alvo = a.qtd + ' linhas da rotina'; a.detalhe = 'Importação / atualização em lote'; } });
+    pa.innerHTML = '<div class="pa-topo"><b>Últimas alterações</b><button class="btn pequeno" id="paTodas">Ver auditoria completa</button></div>' +
+      (lista.length ? lista.map(function (a) {
+        var m = a.acao === 'LOTE' ? null : /Mapa (\d+)/.exec(a.alvo || '');
+        return '<div class="pa-item' + (a.quando > visto ? ' novo' : '') + '"' + (m ? ' data-mapa="' + m[1] + '"' : '') + '>' +
+          '<div><b>' + esc(a.usuario) + '</b> · ' + esc(({ ALTERAR: 'alterou', PROMAX: 'marcou PROMAX', EXCLUIR: 'excluiu', INCLUIR: 'incluiu', IMPORTAR: 'importou', LOTE: 'importou/atualizou' })[a.acao] || a.acao.toLowerCase()) + '</div>' +
+          '<div class="pa-alvo">' + esc(a.alvo || '') + '</div>' +
+          (a.detalhe ? '<div class="pa-det">' + esc(String(a.detalhe).slice(0, 160)) + '</div>' : '') +
+          '<small>' + esc(String(a.quando).slice(8, 10) + '/' + String(a.quando).slice(5, 7) + ' às ' + String(a.quando).slice(11, 16)) + '</small></div>';
+      }).join('') : '<p class="pa-vazio">Nenhuma alteração feita por pessoas ainda.</p>');
+    pa.hidden = false;
+    try { localStorage.setItem(CHAVE_VISTO, agoraTxt()); } catch (e) { }
+    atualizarSino();
+    $('#paTodas').addEventListener('click', function () { pa.hidden = true; irPara('historico'); });
+    $$('.pa-item[data-mapa]', pa).forEach(function (it) {
+      it.addEventListener('click', function () { pa.hidden = true; S.busca = it.dataset.mapa; S.aba = ''; S.pagina = 1; irPara('rotina'); });
     });
   }
 
@@ -396,6 +445,7 @@
     var v = r[col.k];
     if (col.tipo === 'data') return R.dataBR(v);
     if (col.tipo === 'datamapa') return R.dataBR(r.data) + ' ' + (r.mapa || '') + ' ' + (r.placa || '');
+    if (col.tipo === 'operacao') return (r.mapa || '') + ' ' + (r.placa || '') + ' PROMAX ' + (r.promax === 'OK' ? 'OK' : 'PENDENTE');
     if (col.tipo === 'equipe') return R.equipe(r).map(function (p) { return p.nome + ' ' + (p.cod == null ? '' : p.cod); }).join(' ');
     if (col.tipo === 'origem') return ORIGEM_NOME[v] || '';
     if (col.tipo === 'obs') return temErroR(r) ? 'VERIFICAR' : (v || (alertas(r).some(function (a) { return a.tipo === 'RECARGA'; }) ? 'RECARGA' : ''));
@@ -406,6 +456,7 @@
     if (S.aba) lista = lista.filter(function (r) { return r.data === S.aba; });
     if (S.origem !== 'TODAS') lista = lista.filter(function (r) { return r.origem === S.origem; });
     if (S.soErro) lista = lista.filter(temErroR);
+    if (S.sit) lista = lista.filter(function (r) { return statusDe(r) === S.sit; });
     if (S.tipoAlerta === 'PEDIDO_CHAT') lista = lista.filter(temPedidoPendente);
     else if (S.tipoAlerta) lista = lista.filter(function (r) { return alertas(r).some(function (a) { return a.tipo === S.tipoAlerta; }); });
     if (S.busca) {
@@ -420,7 +471,7 @@
       var col = colPorK(S.ordem.k), dir = S.ordem.dir;
       lista.sort(function (a, b) {
         var x = valorTexto(a, col), y = valorTexto(b, col);
-        if (col.tipo === 'cod' || col.tipo === 'mapa') { x = Number(x) || 0; y = Number(y) || 0; }
+        if (col.tipo === 'cod' || col.tipo === 'mapa' || col.tipo === 'operacao') { x = Number(a.mapa) || 0; y = Number(b.mapa) || 0; }
         if (col.tipo === 'data' || col.tipo === 'datamapa') { x = a.data + (a.mapa || ''); y = b.data + (b.mapa || ''); }
         return (x < y ? -1 : x > y ? 1 : 0) * dir;
       });
@@ -467,15 +518,17 @@
       '  <label class="f-caixa">' + icone('calendario') + '<span>Data:</span><select id="fData"></select></label>' +
       '  <label class="f-caixa"><span>Origem:</span><select id="fOrigem">' +
       '    <option value="TODAS">Todas</option><option value="MANUAL">Manual</option><option value="ONLINE">Online</option><option value="AMBOS">Manual + Online</option></select></label>' +
-      '  <label class="f-caixa busca">' + icone('lupa') + '<input id="busca" placeholder="Buscar por nome, código, mapa ou placa…" value="' + esc(S.busca) + '"></label>' +
+      '  <label class="f-caixa"><span>Status:</span><select id="fSit"><option value="">Todos</option><option value="OK">OK</option><option value="PENDENTE">Pendente</option><option value="PROBLEMA">Problema</option></select></label>' +
+      '  <label class="f-caixa"><span>Ordenar:</span><select id="fOrdem"><option value="">Motorista</option><option value="mapa">Mapa</option><option value="placa">Placa</option><option value="data">Data</option></select></label>' +
+      '  <label class="f-caixa busca">' + icone('lupa') + '<input id="busca" placeholder="Buscar motorista, ajudante, código, mapa ou placa…" value="' + esc(S.busca) + '"></label>' +
       (ed ? '<button class="btn azul" id="btnImportar">' + icone('nuvem') + 'Importar Excel</button>' : '') +
       '  <button class="btn verde" id="btnExportar">' + icone('baixar') + 'Exportar</button>' +
       (ed ? '<button class="btn" id="btnNova" title="Nova linha">+ Nova linha</button>' : '') +
       '  <button class="btn quadrado" id="btnAtualizar" title="Atualizar dados">' + icone('atualizar') + '</button>' +
       '</div>' +
       '<section class="cartao-grade rotina">' +
+      '<div class="faixa-rotina">' + esc(C.NOME_SISTEMA) + ' · OPERAÇÕES DO DIA</div>' +
       '<div class="chips" id="chipsOrigem"></div>' +
-      '<div class="faixa-rotina">' + esc(C.NOME_SISTEMA) + '</div>' +
       '<div class="grade-wrap" id="gradeWrap"></div>' +
       '<div class="abas-planilha" id="abasDatas"></div>' +
       '<div class="barra-status" id="barraStatus"></div>' +
@@ -497,6 +550,10 @@
     $('#btnAtualizar').addEventListener('click', function () { carregar().then(function () { irPara('rotina'); aviso('Dados atualizados.', 'ok'); }); });
     $('#fData').addEventListener('change', function () { S.aba = this.value; S.pagina = 1; S.sel = null; desenharGrade(); });
     $('#fOrigem').addEventListener('change', function () { S.origem = this.value; S.pagina = 1; desenharGrade(); });
+    $('#fSit').value = S.sit || '';
+    $('#fSit').addEventListener('change', function () { S.sit = this.value; S.pagina = 1; desenharGrade(); });
+    $('#fOrdem').value = S.ordem && ['mapa', 'placa', 'data'].indexOf(S.ordem.k) >= 0 ? S.ordem.k : '';
+    $('#fOrdem').addEventListener('change', function () { S.ordem = this.value ? { k: this.value, dir: 1 } : null; desenharGrade(); });
     $$('[data-acao]').forEach(function (b) {
       b.addEventListener('click', function () {
         var a = b.dataset.acao;
@@ -665,7 +722,8 @@
     $$('#abasDatas button').forEach(function (b) {
       b.addEventListener('click', function () { S.aba = b.dataset.aba; S.pagina = 1; S.sel = null; desenharGrade(); });
     });
-    var ativa = $('#abasDatas .ativo'); if (ativa && ativa.scrollIntoView) ativa.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    var ativa = $('#abasDatas .ativo'), barra = $('#abasDatas');
+    if (ativa && barra) barra.scrollLeft = Math.max(0, ativa.offsetLeft - barra.clientWidth / 2);
 
     // barra de status
     var botoesPag = '';
@@ -724,42 +782,39 @@
     return '<td data-ci="' + ci + '" class="' + cls.join(' ') + '"' + (titulo ? ' title="' + esc(titulo) + '"' : '') + '>' + html + '</td>';
   }
 
-  // uma linha da lista moderna
+  // uma linha da lista: EQUIPE (motorista + ajudantes) | DATA | OPERAÇÃO (mapa, placa, PROMAX) | STATUS | detalhes
   function linhaRotina(r, ed) {
-    var al = alertas(r), alt = alternativas(r);
+    var al = alertas(r), alt = alternativas(r), st = statusDe(r);
     function cod(c) { return c == null || c === '' ? '' : '<span class="cod">' + esc(c) + '</span>'; }
     function altTxt(k) {
       var a = alt[k]; if (!a) return '';
-      return '<div class="alt">formulário: ' + (a.nada ? esc(a.nome) : esc(a.nome || 'não cadastrado') + (a.cod != null ? ' · ' + esc(a.cod) : '')) + '</div>';
+      return '<div class="alt" title="Versão do formulário">form.: ' + (a.nada ? esc(a.nome) : esc(a.nome || 'não cadastrado') + (a.cod != null ? ' · ' + esc(a.cod) : '')) + '</div>';
     }
-    var h = '<tr data-id="' + r.id + '" class="' + (temErroR(r) ? 'com-erro' : '') + (S.gavetaId === r.id ? ' aberta' : '') + '">';
-    // equipe
+    var h = '<tr data-id="' + r.id + '" class="st-' + st.toLowerCase() + '">';
     h += '<td class="c-equipe"><div class="p mot"><span class="nome">' + esc(r.mot_nome || '(sem motorista)') + '</span>' + cod(r.mot_cod) + '</div>' + altTxt('mot');
-    if (r.mot2_nome || r.mot2_cod != null || alt.mot2) h += '<div class="p mot2"><small>2º motorista</small><span class="nome">' + esc(r.mot2_nome || '—') + '</span>' + cod(r.mot2_cod) + '</div>' + altTxt('mot2');
+    if (r.mot2_nome || r.mot2_cod != null || alt.mot2) h += '<div class="p mot2"><span class="rot">2º mot.</span><span class="nome">' + esc(r.mot2_nome || '—') + '</span>' + cod(r.mot2_cod) + '</div>' + altTxt('mot2');
     var temAj = false;
     ['aj1', 'aj2', 'aj3'].forEach(function (k) {
       var tem = r[k + '_nome'] || r[k + '_cod'] != null;
       if (!tem && !alt[k]) return;
       temAj = true;
-      h += '<div class="p aj"><span class="seta">↳</span><span class="nome">' + esc(r[k + '_nome'] || (tem ? '' : '—')) + '</span>' + cod(r[k + '_cod']) + '</div>' + altTxt(k);
+      h += '<div class="p aj"><span class="nome">' + esc(r[k + '_nome'] || '—') + '</span>' + cod(r[k + '_cod']) + '</div>' + altTxt(k);
     });
-    if (!temAj) h += '<div class="p aj vazio"><span class="seta">↳</span>sem ajudante</div>';
+    if (!temAj) h += '<div class="p aj vazio">sem ajudante</div>';
     h += '</td>';
-    // data / mapa / placa
-    h += '<td class="c-data"><b>' + R.dataBR(r.data) + '</b><div class="sub">Mapa <b>' + esc(r.mapa || '—') + '</b></div><div class="sub"><span class="placa">' + esc(r.placa || '—') + '</span></div></td>';
-    // promax
-    h += '<td class="c-promax"><button class="pill-promax ' + (r.promax === 'OK' ? 'ok' : 'pend') + '" data-promax' + (ed ? '' : ' disabled') + ' title="' + (ed ? 'Clique para marcar/desmarcar' : 'PROMAX') + '">' + (r.promax === 'OK' ? 'OK' : 'Pendente') + '</button></td>';
-    // situação
+    h += '<td class="c-data">' + R.dataBR(r.data) + '</td>';
+    h += '<td class="c-operacao"><div class="op1"><span class="rot">Mapa</span> <b>' + esc(r.mapa || '—') + '</b> <span class="sep">·</span> <span class="placa">' + esc(r.placa || '—') + '</span></div>' +
+      '<div class="op2">' + '<button class="pill-promax ' + (r.promax === 'OK' ? 'ok' : 'pend') + '" data-promax' + (ed ? '' : ' disabled') + ' title="' + (ed ? 'Clique para marcar/desmarcar o PROMAX' : 'PROMAX') + '">PROMAX ' + (r.promax === 'OK' ? 'OK' : 'pendente') + '</button>' + '</div></td>';
     var erros = al.filter(function (a) { return a.nivel === 'erro'; });
     var titulo = esc(al.map(function (a) { return '• ' + a.msg; }).join('\n') + (r.obs ? '\nOBS: ' + r.obs : ''));
-    var sit;
-    if (erros.length || r.obs === 'VERIFICAR') sit = '<span class="sit erro" title="' + titulo + '">VERIFICAR' + (erros.length > 1 ? ' · ' + erros.length : '') + (temPedidoPendente(r) ? ' 💬' : '') + '</span>';
-    else if (r.obs === 'RECARGA' || al.some(function (a) { return a.tipo === 'RECARGA'; })) sit = '<span class="sit recarga" title="' + titulo + '">RECARGA</span>';
-    else if (r.obs) sit = '<span class="sit neutra" title="' + titulo + '">' + esc(r.obs) + '</span>';
-    else sit = '<span class="sit ok"' + (al.length ? ' title="' + titulo + '"' : '') + '>✓ Certo' + (al.length ? ' ⓘ' : '') + '</span>';
-    h += '<td class="c-obs">' + sit + '</td>';
-    h += '<td class="c-origem"><span class="origem ' + r.origem + '">' + (ORIGEM_NOME[r.origem] || '') + '</span></td>';
-    h += '<td class="c-acoes">' + (ed ? '<button class="ac" data-editar title="Editar linha">' + icone('lapis') + '</button>' : '') + '<span class="ac" title="Ver detalhes">›</span></td>';
+    var rot = { OK: '● OK', PENDENTE: '● Pendente', PROBLEMA: '● Problema' + (erros.length > 1 ? ' (' + erros.length + ')' : '') }[st];
+    h += '<td class="c-obs"><span class="status ' + st.toLowerCase() + '"' + (titulo ? ' title="' + titulo + '"' : '') + '>' + rot + '</span>' +
+      (temPedidoPendente(r) ? ' <span class="mini" title="Pedido no chat">💬</span>' : '') +
+      (r.obs === 'RECARGA' || al.some(function (a) { return a.tipo === 'RECARGA'; }) ? ' <span class="mini recarga">RECARGA</span>' : '') +
+      (erros.length ? '<div class="motivo">' + esc(R.NOMES_ALERTA[erros[0].tipo] || erros[0].tipo) + '</div>' : '') +
+      (r.alterado_por && !/formul[aá]rio/i.test(r.alterado_por) ? '<div class="quem" title="Última alteração feita no site">✎ ' + esc(r.alterado_por.replace(/\s*\(.*$/, '').split(' ').slice(0, 2).join(' ')) + ' · ' + esc(String(r.alterado_em || '').slice(8, 10) + '/' + String(r.alterado_em || '').slice(5, 7) + ' ' + String(r.alterado_em || '').slice(11, 16)) + '</div>' : '') + '</td>';
+    h += '<td class="c-acoes">' + (ed ? '<button class="ac" data-editar title="Editar linha">' + icone('lapis') + '</button>' : '') +
+      '<button class="ac" title="Ver detalhes">' + icone('info') + '</button></td>';
     return h + '</tr>';
   }
 
@@ -892,9 +947,14 @@
       for (var k = 0; k < lista.length; k++) if (lista[k].id === salvo.id) { i = k; break; }
       if (i < 0) lista.push(salvo); else lista[i] = salvo;
       S.recarregar = true;
+      if (Api.modo === 'planilha' && S.dados.auditoria) {
+        S.dados.auditoria.push({ quando: agoraTxt(), usuario: S.sessao.usuario.nome, acao: 'ALTERAR',
+          alvo: 'Mapa ' + (salvo.mapa || '?') + ' · ' + R.dataBR(salvo.data) + ' · ' + R.primeirosNomes(salvo.mot_nome), detalhe: msgOk || 'Linha alterada' });
+      }
       recalcular();
       if (S.tela === 'rotina') desenharGrade();
       if (!$('#gaveta').hidden && S.gavetaId === salvo.id) abrirDetalhes(salvo.id);
+      atualizarSino();
       aviso(msgOk || 'Salvo.', 'ok');
       return salvo;
     }).catch(function (e) { falhou(e); if (S.tela === 'rotina') desenharGrade(); throw e; });
@@ -1119,7 +1179,7 @@
       (Api.modo === 'planilha' ? '<p style="font-size:13px">As respostas do formulário entram sozinhas a cada 10 minutos. Para buscar agora: <button class="btn pequeno" id="btnSync" type="button">Buscar respostas novas do formulário</button></p>' : '') +
       '<input type="file" id="arqImport" accept=".xlsx,.xls,.xlsm,.csv">' +
       '<div id="previa" class="previa"></div>',
-      '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="btnConfirmaImport" disabled>Importar</button>');
+      '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="btnConfirmaImport" hidden>Importar</button>');
     if ($('#btnSync')) $('#btnSync').addEventListener('click', function () {
       var b = this; b.disabled = true; b.textContent = 'Buscando…';
       Api.sincronizarFormulario().then(function (r) {
@@ -1193,12 +1253,23 @@
       ign.entrada += res.ignoradas.entrada; ign.duplicadas += res.ignoradas.duplicadas;
     });
     var descricao = 'Importação de ' + nomeArq;
-    $('#previa').innerHTML = '<p>Conferindo com o banco de dados (' + novos.length + ' linhas)…</p>';
-    btn.disabled = true;
-    Api.importar(novos, true, descricao).then(function (s) {
-      $('#previa').innerHTML =
-        '<p><b>' + esc(nomeArq) + '</b>: ' + (rot.length ? rot.length + ' aba(s) da rotina' : '') + (rot.length && form.length ? ' + ' : '') + (form.length ? 'respostas do formulário' : '') + '.</p>' +
-        '<div class="numeros">' +
+    $('#previa').innerHTML = '<p>Importando ' + novos.length + ' linhas e conferindo com o banco de dados…</p>';
+    btn.hidden = true;
+    var ultimaData = novos.map(function (r) { return r.data; }).filter(Boolean).sort().pop();
+    Api.importar(novos, false, descricao).then(function (s) {
+      S.recarregar = true;
+      return carregar().then(function () {
+        if (ultimaData) {
+          var c = R.competencia(ultimaData, diaIni());
+          if (c !== S.comp) { S.comp = c; return carregar().then(function () { return s; }); }
+        }
+        return s;
+      });
+    }).then(function (s) {
+      S.aba = ultimaData || ''; S.pagina = 1; S.origem = 'TODAS'; S.soErro = false; S.sit = ''; S.busca = ''; S.filtrosCol = {};
+      irPara('rotina');
+      abrirModal('Importação concluída',
+        '<div class="previa"><p><b>' + esc(nomeArq) + '</b> foi importado e já está na rotina.</p><div class="numeros">' +
         '<div><b>' + novos.length + '</b>linhas lidas</div>' +
         '<div><b>' + s.inseridos + '</b>novas</div>' +
         '<div><b>' + s.juntados + '</b>juntadas (Excel + formulário)</div>' +
@@ -1206,22 +1277,12 @@
         '<div><b>' + s.iguais + '</b>já existiam iguais</div>' +
         '<div><b>' + s.preservados + '</b>mantidas (editadas no site)</div>' +
         (ign.duplicadas ? '<div><b>' + ign.duplicadas + '</b>respostas repetidas (fica a última)</div>' : '') +
-        (ign.entrada ? '<div><b>' + ign.entrada + '</b>"Entrada" ignoradas</div>' : '') +
         (s.bloqueadas ? '<div><b>' + s.bloqueadas + '</b>em competência fechada (ignoradas)</div>' : '') +
         '</div>' +
-        (avisos.length ? '<p><b>Linhas com problema (' + avisos.length + '):</b></p><ul class="avisos">' + avisos.slice(0, 200).map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>' : '<p>Nenhum problema de leitura.</p>') +
-        '<p style="font-size:12px;color:#555">O servidor compara com todos os meses: mapa que já existe não é duplicado, e o Excel e o formulário são juntados na mesma linha.</p>';
-      btn.disabled = !s.total;
-      btn.textContent = s.total ? 'Importar ' + s.total + ' linha(s)' : 'Nada para importar';
-      btn.onclick = function () {
-        btn.disabled = true; btn.textContent = 'Importando…';
-        Api.importar(novos, false, descricao).then(function (r) {
-          S.recarregar = true; fecharModal();
-          aviso(r.total + ' linha(s) importadas.', 'ok');
-          return carregar().then(function () { irPara('rotina'); });
-        }).catch(function (e) { falhou(e); btn.disabled = false; btn.textContent = 'Tentar de novo'; });
-      };
-    }).catch(function (e) { $('#previa').innerHTML = '<div class="erros-form">' + esc(e.message) + '</div>'; });
+        (avisos.length ? '<p><b>Linhas com problema (' + avisos.length + '):</b></p><ul class="avisos">' + avisos.slice(0, 200).map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>' : '') +
+        '<p style="font-size:12px;color:#555">Mapa que já existia não é duplicado; Excel e formulário do mesmo mapa ficam na mesma linha. A importação fica registrada em Auditoria.</p></div>',
+        '<button class="btn principal" data-fechar-modal>Ver na rotina' + (ultimaData ? ' (' + R.dataBR(ultimaData) + ')' : '') + '</button>');
+    }).catch(function (e) { $('#previa') ? $('#previa').innerHTML = '<div class="erros-form">' + esc(e.message) + '</div>' : falhou(e); btn.hidden = false; });
   }
 
   function previaXadrez(nomeArq, xad, bases) {
@@ -1243,7 +1304,7 @@
     var atual = montar();
     if ($('#mesXadrez').type === 'month') $('#mesXadrez').addEventListener('change', function () { atual = montar(); });
     var btn = $('#btnConfirmaImport');
-    btn.disabled = false; btn.textContent = 'Importar';
+    btn.hidden = false; btn.disabled = false; btn.textContent = 'Importar';
     btn.onclick = function () {
       btn.disabled = true; btn.textContent = 'Importando…';
       var mes = $('#mesXadrez').value || mesPadrao;
@@ -1283,25 +1344,90 @@
     });
     XLSX.writeFile(wb, nomeArquivo);
   }
+  // carrega o ExcelJS só quando for exportar (é ele que grava cores, bordas e larguras)
+  var excelJsCarregando = null;
+  function carregarExcelJS() {
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    if (excelJsCarregando) return excelJsCarregando;
+    excelJsCarregando = new Promise(function (ok, erro) {
+      var sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+      sc.onload = function () { ok(window.ExcelJS); };
+      sc.onerror = function () { excelJsCarregando = null; erro(new Error('Não consegui carregar o gerador de Excel (verifique a internet).')); };
+      document.head.appendChild(sc);
+    });
+    return excelJsCarregando;
+  }
+
+  // Exporta igual à ROTINA 03.03.03 original: uma aba por dia (DD-MM), título verde
+  // mesclado em A1:O2, cabeçalho na linha 3 com filtro, códigos em verde, PROMAX OK
+  // em verde forte e VERIFICAR em vermelho, bordas tracejadas.
   function exportarRotina() {
-    var lista = linhasVisiveis();
-    var cab = ['MOTORISTA', 'CÓD', 'MOTORISTA 2', 'CÓD 2', 'DATA', 'MAPA', 'PLACA', 'AJUDANTE 1', 'CÓD. 1', 'AJUDANTE 2', 'CÓD. 2', 'AJUDANTE 3', 'CÓD. 3', 'PROMAX', 'OBS', 'ORIGEM', 'DIVERGÊNCIAS'];
-    var linhas = lista.map(function (r) {
-      return [r.mot_nome, r.mot_cod, r.mot2_nome, r.mot2_cod, R.dataBR(r.data), r.mapa ? Number(r.mapa) : '', r.placa,
-        r.aj1_nome, r.aj1_cod, r.aj2_nome, r.aj2_cod, r.aj3_nome, r.aj3_cod, r.promax, valorTexto(r, colPorK('obs')), ORIGEM_NOME[r.origem],
-        alertas(r).map(function (a) { return a.msg; }).join(' | ')];
-    });
-    var div = [];
-    lista.forEach(function (r) {
-      alertas(r).filter(function (a) { return a.nivel === 'erro'; }).forEach(function (a) {
-        div.push([R.dataBR(r.data), r.mapa, r.placa, r.mot_nome, R.NOMES_ALERTA[a.tipo] || a.tipo, a.msg]);
+    var todos = registrosDoPeriodo();
+    var datas = S.aba ? [S.aba] : datasDoPeriodo();
+    if (!datas.length) { aviso('Não há linhas para exportar.', 'erro'); return; }
+    aviso('Gerando o Excel…');
+    carregarExcelJS().then(function (ExcelJS) {
+      var wb = new ExcelJS.Workbook();
+      wb.creator = C.NOME_SISTEMA;
+      var VERDE_TITULO = 'FF8ED873', VERDE_CLARO = 'FFD9F2D0', VERDE_OK = 'FF00B050', VERMELHO = 'FFFF0000';
+      var tracejada = { style: 'dashed', color: { argb: 'FF000000' } };
+      var borda = { top: tracejada, left: tracejada, bottom: tracejada, right: tracejada };
+      var LARG = [35, 13, 29, 13, 10.43, 13, 16, 41, 13, 43.86, 13, 28.86, 13, 13, 14.86];
+      var CAB = ['MOTORISTA', 'CÓD', 'MOTORISTA 2', 'CÓD 2', 'DATA', 'MAPA', 'PLACA', 'AJUDANTE 1', 'CÓD. 1', 'AJUDANTE 2', 'CÓD. 2', 'AJUDANTE 3', 'CÓD. 3', 'PROMAX', 'OBS'];
+      var COD_COLS = [2, 4, 9, 11, 13];
+      function fill(argb) { return { type: 'pattern', pattern: 'solid', fgColor: { argb: argb } }; }
+      function num(v) { return v == null || v === '' ? null : (isNaN(Number(v)) ? v : Number(v)); }
+      datas.forEach(function (d) {
+        var ws = wb.addWorksheet(d.slice(8, 10) + '-' + d.slice(5, 7), { views: [{ zoomScale: 66 }] });
+        LARG.forEach(function (w, i) { ws.getColumn(i + 1).width = w; });
+        ws.mergeCells('A1:O2');
+        var t = ws.getCell('A1');
+        t.value = C.NOME_SISTEMA;
+        t.font = { name: 'Arial Black', size: 16, bold: true };
+        t.alignment = { horizontal: 'center', vertical: 'middle' };
+        t.fill = fill(VERDE_TITULO); t.border = borda;
+        ws.getRow(3).height = 18.75;
+        CAB.forEach(function (h, i) {
+          var c = ws.getCell(3, i + 1);
+          c.value = h; c.font = { name: 'Aptos Narrow', size: 14, bold: true };
+          c.alignment = { horizontal: [3, 8, 10].indexOf(i + 1) >= 0 ? 'left' : 'center', vertical: 'middle' };
+          c.fill = fill(VERDE_CLARO); c.border = borda;
+        });
+        ws.autoFilter = 'A3:O3';
+        var linhas = todos.filter(function (r) { return r.data === d; }).sort(function (a, b) {
+          return R.norm(a.mot_nome) < R.norm(b.mot_nome) ? -1 : R.norm(a.mot_nome) > R.norm(b.mot_nome) ? 1 : 0;
+        });
+        linhas.forEach(function (r, i) {
+          var obs = valorTexto(r, colPorK('obs'));
+          var vals = [r.mot_nome || '', num(r.mot_cod), r.mot2_nome || '', num(r.mot2_cod), new Date(Date.UTC(+r.data.slice(0, 4), +r.data.slice(5, 7) - 1, +r.data.slice(8, 10))), num(r.mapa), r.placa || '',
+            r.aj1_nome || '', num(r.aj1_cod), r.aj2_nome || '', num(r.aj2_cod), r.aj3_nome || '', num(r.aj3_cod), r.promax === 'OK' ? 'OK' : '', obs || ''];
+          vals.forEach(function (v, j) {
+            var c = ws.getCell(4 + i, j + 1), col = j + 1;
+            c.value = v === '' ? null : v;
+            c.font = { name: 'Aptos Narrow', size: 11, bold: COD_COLS.indexOf(col) >= 0 || col >= 14 };
+            c.border = borda;
+            if (COD_COLS.indexOf(col) >= 0) { c.fill = fill(VERDE_CLARO); c.alignment = { horizontal: 'center' }; }
+            if (col === 3) c.alignment = { horizontal: 'left', vertical: 'middle' };
+            if (col === 5) c.numFmt = 'mm-dd-yy';
+            if (col === 6) c.alignment = { horizontal: 'center' };
+            if (col === 14) { c.alignment = { horizontal: 'center' }; if (v === 'OK') c.fill = fill(VERDE_OK); }
+            if (col === 15) { c.alignment = { horizontal: 'center' }; c.fill = fill(v === 'VERIFICAR' ? VERMELHO : (v === 'RECARGA' ? 'FFFFE699' : 'FFFFFFFF')); }
+          });
+        });
       });
-    });
-    var nome = 'ROTINA 03.03.03 ' + (S.aba ? R.dataBR(S.aba).replace(/\//g, '-') : R.nomeCompetencia(S.comp).replace('/', '-')) + '.xlsx';
-    exportar(nome, [
-      { nome: S.aba ? S.aba.slice(8, 10) + '-' + S.aba.slice(5, 7) : 'Rotina', titulo: C.NOME_SISTEMA, cabecalho: cab, linhas: linhas },
-      { nome: 'Divergências', cabecalho: ['DATA', 'MAPA', 'PLACA', 'MOTORISTA', 'TIPO', 'DETALHE'], linhas: div }
-    ]);
+      return wb.xlsx.writeBuffer().then(function (buf) {
+        var MESES = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
+        var nome = S.aba ? 'ROTINA 03.03.03 ' + R.dataBR(S.aba).replace(/\//g, '-') + '.xlsx'
+          : S.comp.slice(5, 7) + '- ROTINA 03.03.03 ' + MESES[+S.comp.slice(5, 7) - 1] + '.xlsx';
+        var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = nome;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+        aviso('Excel gerado: ' + nome, 'ok');
+      });
+    }).catch(falhou);
   }
 
   // =====================================================================
@@ -1696,7 +1822,8 @@
       relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
       alerta: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>',
       funil: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
-      lapis: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'
+      lapis: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+      info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'
     }[nome];
     return '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
   }
