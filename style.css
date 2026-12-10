@@ -278,6 +278,11 @@ table.compara { width: 100%; border-collapse: collapse; font-size: 13px; margin-
 .campo.c1 { grid-column: span 1; } .campo.c3 { grid-column: span 3; } .campo.c4 { grid-column: span 4; } .campo.c5 { grid-column: span 5; } .campo.c6 { grid-column: span 6; }
 .campo label { font-size: 12px; font-weight: 700; color: #444; }
 .campo input, .campo select, .campo textarea { border: 1px solid var(--cinza-borda); border-radius: 6px; padding: 7px 8px; background: #fff; }
+.senha-wrap { position: relative; display: flex; }
+.senha-wrap input { flex: 1; min-width: 0; padding-right: 40px !important; }
+.olho { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: 0; background: transparent; border-radius: 6px; display: grid; place-items: center; color: #6b7280; }
+.olho:hover { background: #f1f4f8; color: var(--azul-forte); }
+.olho svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .campo input:focus, .campo select:focus, .campo textarea:focus { outline: 2px solid var(--azul-forte); border-color: transparent; }
 .campo.invalido input { border-color: var(--vermelho); background: #fff8f8; }
 .campo small { color: var(--cinza-texto); font-size: 11px; }

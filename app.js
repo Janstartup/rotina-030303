@@ -93,6 +93,7 @@
     $$('.js-titulo').forEach(function (e) { e.textContent = C.NOME_SISTEMA; });
     $$('.js-subtitulo').forEach(function (e) { e.textContent = C.SUBTITULO; });
     document.title = C.NOME_SISTEMA;
+    olhosSenha(document);
     $$('.js-marca').forEach(function (e) {
       if (C.LOGO_URL) e.innerHTML = '<img src="' + esc(C.LOGO_URL) + '" alt="' + esc(C.NOME_EMPRESA || 'Logo') + '">';
       else if (C.NOME_EMPRESA) e.textContent = C.NOME_EMPRESA;
@@ -158,6 +159,7 @@
         '<div class="campo c3"><label>Repita a nova senha</label><input type="password" id="tsRepete" autocomplete="new-password"></div></div>',
         (obrigatoria ? '' : '<button class="btn" data-fechar-modal>Cancelar</button>') + '<button class="btn principal" id="tsSalvar">Salvar senha</button>');
       $('#modal [data-fechar-modal].fechar').hidden = obrigatoria;
+      olhosSenha($('#modal'));
       if (obrigatoria && $('#loginSenha').value) $('#tsAtual').value = $('#loginSenha').value;
       $(obrigatoria && $('#tsAtual').value ? '#tsNova' : '#tsAtual').focus();
       $('#tsSalvar').addEventListener('click', function () {
@@ -1779,6 +1781,28 @@
   // =====================================================================
   // MODAL / CONFIRMAÇÃO / ÍCONES
   // =====================================================================
+  // botão de "olho" nos campos de senha: mostra/esconde o que foi digitado
+  var OLHO_ABERTO = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var OLHO_FECHADO = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+  function olhosSenha(raiz) {
+    $$('input[type="password"]', raiz).forEach(function (inp) {
+      if (inp.parentNode.classList.contains('senha-wrap')) return;
+      var w = document.createElement('span'); w.className = 'senha-wrap';
+      inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'olho'; b.tabIndex = -1;
+      b.setAttribute('aria-label', 'Mostrar senha'); b.title = 'Mostrar senha'; b.innerHTML = OLHO_ABERTO;
+      b.addEventListener('click', function () {
+        var ver = inp.type === 'password';
+        inp.type = ver ? 'text' : 'password';
+        b.innerHTML = ver ? OLHO_FECHADO : OLHO_ABERTO;
+        b.title = ver ? 'Esconder senha' : 'Mostrar senha'; b.setAttribute('aria-label', b.title);
+        inp.focus();
+      });
+      w.appendChild(b);
+    });
+  }
+
   function abrirModal(titulo, corpo, rodape) {
     $('#modalTitulo').textContent = titulo;
     $('#modalCorpo').innerHTML = corpo;
