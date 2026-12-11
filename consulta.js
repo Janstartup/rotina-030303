@@ -29,7 +29,14 @@
     var params = new URLSearchParams(location.search);
     if (params.get('q')) { S.busca = params.get('q'); $('#busca').value = S.busca; }
     $('#selComp').addEventListener('change', function () { carregar(this.value); });
-    $('#selData').addEventListener('change', function () { S.data = this.value; S.limite = POR_VEZ; desenhar(); });
+    $('#selData').addEventListener('change', function () { S.data = this.value; S.limite = POR_VEZ; montarDatas(); desenhar(); });
+    $('#btnHoje').addEventListener('click', function () {
+      var hoje = R.hojeISO(), c = R.competencia(hoje, C.DIA_INICIO || 26);
+      S.data = hoje; S.limite = POR_VEZ;
+      if (c !== S.comp) { $('#selComp').value = c; carregar(c, hoje); } else { montarDatas(); desenhar(); }
+    });
+    var ajuda = new URLSearchParams(); ajuda.set('assunto', 'divergencia');
+    $('#ajudaTopo').href = C.CHAT_URL ? C.CHAT_URL + (C.CHAT_URL.indexOf('?') >= 0 ? '&' : '?') + ajuda.toString() : '#';
     var t;
     $('#busca').addEventListener('input', function () {
       var v = this.value; clearTimeout(t);
@@ -39,8 +46,8 @@
     carregar(atual);
   });
 
-  function carregar(comp) {
-    S.comp = comp; S.data = ''; S.limite = POR_VEZ;
+  function carregar(comp, dataInicial) {
+    S.comp = comp; S.data = dataInicial || ''; S.limite = POR_VEZ;
     var ini = C.DIA_INICIO || 26, p = R.periodoDaCompetencia(comp, ini);
     var prazo = R.prazoDaCompetencia(comp, C.DIA_PRAZO || 28);
     $('#prazo').textContent = 'Mapas de ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ' · prazo para apontar divergência: até ' + R.dataBR(prazo) + '.';
@@ -57,10 +64,12 @@
   function montarDatas() {
     var ds = {};
     S.linhas.forEach(function (l) { ds[l.data] = (ds[l.data] || 0) + 1; });
-    var lista = Object.keys(ds).sort().reverse();
+    if (S.data && !ds[S.data]) ds[S.data] = 0;
+    var lista = Object.keys(ds).sort().reverse(), hoje = R.hojeISO();
     $('#selData').innerHTML = '<option value="">Todas as datas</option>' + lista.map(function (d) {
-      return '<option value="' + d + '">' + R.dataBR(d) + ' (' + ds[d] + ')</option>';
+      return '<option value="' + d + '"' + (d === S.data ? ' selected' : '') + '>' + R.dataBR(d) + (d === hoje ? ' · hoje' : '') + ' (' + ds[d] + ')</option>';
     }).join('');
+    $('#btnHoje').classList.toggle('ativo', S.data === hoje);
   }
 
   // termo da busca: código (só números de até 4 dígitos), mapa (6 dígitos), placa ou nome
@@ -108,7 +117,7 @@
       $('#lista').innerHTML = '<div class="card"><p>Nenhum mapa encontrado' + (S.busca ? ' para "' + esc(S.busca) + '"' : '') + '. Se você trabalhou e o seu nome não aparece, aponte no chat.</p>' + botaoChat(null, f) + '</div>';
       return;
     }
-    var h = '<div class="cartao-grade"><table class="lista-rotina publica"><thead><tr><th>EQUIPE</th><th>DATA</th><th>OPERAÇÃO</th><th>STATUS</th><th></th></tr></thead><tbody>' +
+    var h = '<div class="cartao-grade"><table class="lista-rotina publica"><thead><tr><th>EQUIPE</th><th>DATA</th><th>MAPA · PLACA</th><th>STATUS</th><th></th></tr></thead><tbody>' +
       lista.slice(0, S.limite).map(function (l) { return cartao(l, f); }).join('') + '</tbody></table></div>';
     if (lista.length > S.limite) h += '<button class="btn mais" id="mais">Mostrar mais (' + (lista.length - S.limite) + ')</button>';
     $('#lista').innerHTML = h;
@@ -118,7 +127,7 @@
   function cartao(l, f) {
     function nome(p) { var n = esc(p.nome || '—'); return batePessoa(p, f) ? '<mark>' + n + '</mark>' : n; }
     function cod(p) { return p && p.cod != null ? '<span class="cod">' + esc(p.cod) + '</span>' : ''; }
-    var st = l.verificar ? 'problema' : (l.promax ? 'ok' : 'pendente');
+    var st = l.verificar ? 'problema' : 'ok';
     var h = '<tr class="st-' + st + '"><td class="c-equipe">';
     h += l.mot ? '<div class="p mot"><span class="nome">' + nome(l.mot) + '</span>' + cod(l.mot) + '</div>' : '<div class="p mot vazio">sem motorista</div>';
     if (l.mot2) h += '<div class="p mot2"><span class="rot">2º mot.</span><span class="nome">' + nome(l.mot2) + '</span>' + cod(l.mot2) + '</div>';
@@ -130,9 +139,8 @@
         (fm.placa && fm.placa !== l.placa ? ' · placa ' + esc(fm.placa) : '') + '</div>';
     }
     h += '</td><td class="c-data">' + R.dataBR(l.data) + '</td>';
-    h += '<td class="c-operacao"><div class="op1"><span class="rot">Mapa</span> <b>' + esc(l.mapa || '—') + '</b> <span class="sep">·</span> <span class="placa">' + esc(l.placa || '—') + '</span></div>' +
-      '<div class="op2">' + '<span class="pill-promax ' + (l.promax ? 'ok' : 'pend') + '">PROMAX ' + (l.promax ? 'OK' : 'pendente') + '</span>' + '</div></td>';
-    h += '<td class="c-obs"><span class="status ' + st + '">' + { ok: '● OK', pendente: '● Pendente', problema: '● Em verificação' }[st] + '</span>' +
+    h += '<td class="c-operacao"><div class="op1"><span class="rot">Mapa</span> <b>' + esc(l.mapa || '—') + '</b> <span class="sep">·</span> <span class="placa">' + esc(l.placa || '—') + '</span></div></td>';
+    h += '<td class="c-obs"><span class="status ' + st + '">' + { ok: '● OK', problema: '● Em verificação' }[st] + '</span>' +
       (l.verificar ? '<div class="motivo">Excel e formulário não batem</div>' : '') + '</td>';
     h += '<td class="c-acoes">' + botaoChat(l, f) + '</td></tr>';
     return h;
@@ -149,6 +157,6 @@
     } else if (f && f.tipo === 'cod') q.set('codigo', f.v);
     q.set('assunto', 'divergencia');
     var url = C.CHAT_URL + (C.CHAT_URL.indexOf('?') >= 0 ? '&' : '?') + q.toString();
-    return '<a class="btn btn-chat" href="' + esc(url) + '" target="_blank" rel="noopener" title="Abrir o chat com este mapa">' + (l ? 'Apontar' : 'Falar no chat') + '</a>';
+    return '<a class="btn btn-chat" href="' + esc(url) + '" target="_blank" rel="noopener" title="Abrir o chat com este mapa">' + (l ? 'Erro neste mapa' : 'Falar no chat') + '</a>';
   }
 })();

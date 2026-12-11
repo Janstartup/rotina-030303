@@ -131,6 +131,7 @@
   }
 
   var demo = {
+    loginGoogle: function () { throw new Error('O login com Google só funciona com a planilha (modo planilha).'); },
     login: function (email, senha) {
       var u = db().usuarios.filter(function (x) { return x.email.toLowerCase() === String(email).toLowerCase().trim(); })[0];
       if (!u || !u.ativo || u.senha !== senha) throw new Error('E-mail ou senha incorretos.');
@@ -276,7 +277,7 @@
       if (r.excluido || !r.data || r.data < de || r.data > ate) return;
       var div = R.divergeDoFormulario(r);
       linhas.push({
-        data: r.data, mapa: r.mapa, placa: r.placa, origem: r.origem, promax: r.promax === 'OK',
+        data: r.data, mapa: r.mapa, placa: r.placa, origem: r.origem,
         mot: pes(r.mot_cod, r.mot_nome), mot2: pes(r.mot2_cod, r.mot2_nome), aj: ajs(r),
         verificar: div || /VERIFICAR/.test(r.obs || ''),
         form: div ? { mot: pes(r.online.mot_cod, r.online.mot_nome), mot2: pes(r.online.mot2_cod, r.online.mot2_nome), aj: ajs(r.online), placa: r.online.placa || '' } : null
@@ -353,6 +354,9 @@
   var planilha = {
     login: function (email, senha) {
       return chamar('login', { email: email, senha: senha }).then(function (s) { gravar(CHAVE_SESSAO, s, sessionStorage); return s; });
+    },
+    loginGoogle: function (credencial) {
+      return chamar('loginGoogle', { credencial: credencial }).then(function (s) { gravar(CHAVE_SESSAO, s, sessionStorage); return s; });
     },
     recuperarSenha: function (email) { return chamar('recuperarSenha', { email: email }); },
     carregar: function (de, ate) { return chamar('carregar', { de: de, ate: ate }); },

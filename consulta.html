@@ -4,14 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Consulta dos colaboradores — ROTINA 03.03.03</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
   <style>
     body { background: var(--fundo-app); }
     .consulta { max-width: 980px; margin: 16px auto; padding: 0 12px 40px; }
     .card { background: #fff; border: 1px solid var(--linha-card); border-radius: 14px; padding: 16px; margin-bottom: 12px; box-shadow: var(--sombra); }
     .card h2 { margin: 0 0 2px; font-size: 18px; color: var(--azul-noite); }
     .card .sub { color: #5f6368; font-size: 13px; margin: 0 0 12px; }
-    .filtros-c { display: grid; grid-template-columns: 170px 170px 1fr; gap: 10px; }
+    .filtros-c { display: grid; grid-template-columns: 170px 250px 1fr; gap: 10px; }
+    .data-linha { display: flex; gap: 6px; }
+    .data-linha select { flex: 1; min-width: 0; }
+    .hoje-c { border-color: var(--verde-inst); color: var(--verde-inst); font-weight: 700; padding: 8px 12px; }
+    .hoje-c.ativo { background: var(--verde-inst); color: #fff; }
+    .ajuda-topo { display: flex; align-items: center; gap: 14px; background: #fff8e6; border: 2px solid #f2b233; border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; color: #5c3d00; text-decoration: none; box-shadow: var(--sombra); }
+    .ajuda-topo:hover { background: #fff1cc; }
+    .ajuda-topo .ico { flex: 0 0 34px; height: 34px; border-radius: 50%; background: #f2b233; color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 20px; }
+    .ajuda-topo b { font-size: 15.5px; color: #3d2900; }
+    .ajuda-topo .seta { margin-left: auto; font-size: 28px; color: #b47a00; }
     .filtros-c label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #5f6368; font-weight: 600; }
     .filtros-c select, .filtros-c input { border: 1px solid var(--linha-card); border-radius: 9px; padding: 9px 10px; font-size: 15px; background: #fff; }
     .filtros-c input:focus, .filtros-c select:focus { outline: 2px solid var(--azul-forte); border-color: transparent; }
@@ -37,12 +46,17 @@
   </header>
 
   <main class="consulta">
+    <a class="ajuda-topo" id="ajudaTopo" href="#" target="_blank" rel="noopener">
+      <span class="ico">!</span>
+      <span><b>Não encontrou o seu mapa ou tem algum problema?</b><br>Clique aqui para falar com a Central de Mapas e pedir a correção.</span>
+      <span class="seta">›</span>
+    </a>
     <section class="card">
       <h2>Consulta da rotina</h2>
-      <p class="sub">Veja todos os mapas, com motorista e ajudantes. Achou algo errado (você num mapa que não fez, ou faltando num mapa que fez)? Clique em <b>Apontar divergência</b>.</p>
+      <p class="sub">Veja todos os mapas, com motorista e ajudantes. Procure pelo seu nome ou código. Se o seu nome está num mapa que você não fez, clique em <b>Erro neste mapa</b> na linha dele.</p>
       <div class="filtros-c">
         <label>Mês de pagamento<select id="selComp"></select></label>
-        <label>Data<select id="selData"></select></label>
+        <label>Data<span class="data-linha"><button type="button" class="btn hoje-c" id="btnHoje">Hoje</button><select id="selData"></select></span></label>
         <label class="busca-c">Buscar (nome, código, mapa ou placa)<input id="busca" placeholder="Ex.: 96, ELIZEU, 313689, QAP6829" autocomplete="off"></label>
       </div>
       <div class="linha-info">
@@ -59,10 +73,10 @@
 
   <div class="aviso" id="aviso" hidden></div>
 
-  <script src="config.js?v=4"></script>
+  <script src="config.js?v=5"></script>
   <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="js/demo-data.js"><\/script>');</script>
-  <script src="regras.js?v=4"></script>
-  <script src="api.js?v=4"></script>
-  <script src="consulta.js?v=4"></script>
+  <script src="regras.js?v=5"></script>
+  <script src="api.js?v=5"></script>
+  <script src="consulta.js?v=5"></script>
 </body>
 </html>

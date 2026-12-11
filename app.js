@@ -116,6 +116,7 @@
         .catch(falhou)
         .then(function () { b.disabled = false; b.textContent = 'Entrar'; });
     });
+    iniciarLoginGoogle();
     $$('[data-demo]').forEach(function (b) {
       b.addEventListener('click', function () { $('#loginEmail').value = b.dataset.demo; $('#loginSenha').value = '1234'; });
     });
@@ -256,7 +257,7 @@
   }
 
   // ---------- pedidos do chat da Central de Mapas ----------
-  var CHAT_STATUS = { 'PENDENTE': 'Pendente', 'LANÇADO NA ROTINA': 'Lançado na ROTINA', 'RESOLVIDO': 'Resolvido', 'RECUSADO': 'Recusado' };
+  var CHAT_STATUS = { 'PENDENTE': 'Pendente', 'LANÇADO NA ROTINA': 'Lançado na ROTINA', 'RESOLVIDO': 'Resolvido', 'RECUSADO': 'Recusado', 'OK': 'OK' };
   R.NOMES_ALERTA.PEDIDO_CHAT = 'Pedido no chat';
   function carregarChat() {
     return Api.pedidosChat().then(function (c) { S.chat = c; S.chatErro = ''; })
@@ -298,10 +299,13 @@
       if (S.tela === 'rotina') desenharGrade();
       if (S.tela === 'painel') telaPainel();
       if (!$('#gaveta').hidden && S.gavetaId) abrirDetalhes(S.gavetaId);
+      if (S.redesenharCentral) S.redesenharCentral();
+      if (S.tela === 'rotina') desenharResumo();
       aviso('Pedido ' + p.protocolo + ': ' + (CHAT_STATUS[r.status] || r.status) + '.', 'ok');
     }).catch(falhou);
   }
-  function cartaoPedido(p, ed) {
+  function cartaoPedido(p, ed, temLinha) {
+    if (temLinha === undefined) temLinha = !!S.gavetaId;
     var eq = p.equipe || {};
     var botoes = ed ? ['LANÇADO NA ROTINA', 'RESOLVIDO', 'RECUSADO', 'PENDENTE'].filter(function (st) { return st !== p.status; })
       .map(function (st) {
@@ -315,10 +319,10 @@
       ((eq.mot || eq.aj1 || eq.aj2) ? '<div>Equipe informada: Mot. <b>' + esc(eq.mot || '—') + '</b> · Aj.1 <b>' + esc(eq.aj1 || '—') + '</b> · Aj.2 <b>' + esc(eq.aj2 || '—') + '</b></div>' : '') +
       (p.descricao ? '<div>💬 "' + esc(p.descricao) + '"</div>' : '') +
       (p.tratadoPor ? '<small>Último tratamento: ' + esc(p.tratadoPor) + ' · ' + esc(p.tratadoEm || '') + '</small>' : '') +
-      (ed ? '<div class="pedido-acoes">' + ((eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (S.gavetaId ? 'Usar equipe do pedido' : 'Criar linha') + '</button> ' : '') + botoes + '</div>' : '') +
+      (ed ? '<div class="pedido-acoes">' + ((eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') + botoes + '</div>' : '') +
       '</div>';
   }
-  function ligarPedidos(raiz, r) {
+  function ligarPedidos(raiz, r0) {
     $$('[data-ped-status]', raiz).forEach(function (b) {
       b.addEventListener('click', function () {
         var x = b.dataset.pedStatus.split('|'), p = S.chat.itens.filter(function (i) { return i.protocolo === x[0]; })[0];
@@ -330,6 +334,7 @@
         var p = S.chat.itens.filter(function (i) { return i.protocolo === b.dataset.pedUsar; })[0];
         if (!p) return;
         var eq = equipeDoPedido(p);
+        var r = r0 !== undefined ? r0 : registroDoMapa(p.mapa);
         if (r) { // linha já existe: troca a equipe
           var novo = copia(r);
           ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { novo[k + '_cod'] = eq[k].cod; novo[k + '_nome'] = eq[k].nome; } });
@@ -341,6 +346,135 @@
         }
       });
     });
+  }
+
+  function pedidosPendentes() { return S.chat ? S.chat.itens.filter(function (p) { return p.status === 'PENDENTE'; }) : []; }
+  function registroDoMapa(mapa) {
+    var m = String(mapa || '').replace(/\D/g, '');
+    if (!m) return null;
+    return (S.dados.registros || []).filter(function (r) { return !r.excluido && String(r.mapa) === m; })[0] || null;
+  }
+
+  // Central de Mapas: resolver pelo site os pedidos que chegam no chat
+  function abrirCentralChat() {
+    var filtro = 'PENDENTE', busca = '';
+    if (!S.chat) {
+      abrirModal('Central de Mapas — pedidos do chat',
+        '<div class="erros-form">Não consegui ler os pedidos do chat agora.<br><small>' + esc(S.chatErro || 'Sem conexão') + '</small></div>',
+        '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="chatTentar">Tentar de novo</button>');
+      $('#chatTentar').addEventListener('click', function () { carregarChat().then(function () { fecharModal(); if (S.tela === 'rotina') desenharResumo(); abrirCentralChat(); }); });
+      return;
+    }
+    abrirModal('Central de Mapas — pedidos do chat',
+      '<div class="central-topo"><div class="chips" id="chatFiltros"></div>' +
+      '<label class="f-caixa busca">' + icone('lupa') + '<input id="chatBusca" placeholder="Buscar protocolo, nome, código ou mapa…"></label></div>' +
+      '<div id="chatLista" class="central-lista"></div>',
+      '<a class="btn" href="' + esc(C.CHAT_URL || '#') + '" target="_blank" rel="noopener">Abrir o chat</a><button class="btn principal" data-fechar-modal>Fechar</button>');
+    $('#modal .modal-caixa').classList.add('larga');
+    function desenhar() {
+      var todos = S.chat.itens, cont = {};
+      todos.forEach(function (p) { cont[p.status] = (cont[p.status] || 0) + 1; });
+      var ops = [['PENDENTE', 'Pendentes'], ['LANÇADO NA ROTINA', 'Lançados'], ['RESOLVIDO', 'Resolvidos'], ['RECUSADO', 'Recusados'], ['TODOS', 'Todos']];
+      $('#chatFiltros').innerHTML = ops.map(function (o) {
+        var n = o[0] === 'TODOS' ? todos.length : (cont[o[0]] || 0) + (o[0] === 'RESOLVIDO' ? (cont.OK || 0) : 0);
+        return '<button class="chip' + (filtro === o[0] ? ' ativo' : '') + (o[0] === 'PENDENTE' && n ? ' alerta' : '') + '" data-f="' + o[0] + '">' + o[1] + '<span class="n">' + n + '</span></button>';
+      }).join('');
+      var t = R.norm(busca);
+      var lista = todos.filter(function (p) {
+        var okF = filtro === 'TODOS' || p.status === filtro || (filtro === 'RESOLVIDO' && p.status === 'OK');
+        return okF && (!t || R.norm([p.protocolo, p.nome, p.codigo, p.mapa, p.tipo, p.descricao].join(' ')).indexOf(t) >= 0);
+      });
+      var ed = podeEditar();
+      $('#chatLista').innerHTML = lista.length ? lista.slice(0, 150).map(function (p) {
+        var r = registroDoMapa(p.mapa);
+        return '<div class="central-item">' + cartaoPedido(p, ed, !!r) +
+          '<div class="central-mapa">' + (r ? '<button class="btn pequeno" data-ver-mapa="' + esc(r.id) + '">Ver mapa ' + esc(r.mapa) + ' na rotina (' + R.dataBR(r.data) + ')</button>'
+            : '<span class="sem-linha">Mapa ' + esc(p.mapa || '—') + ' não está na rotina deste mês</span>') + '</div></div>';
+      }).join('') : '<p class="sem-dados">Nenhum pedido ' + (filtro === 'PENDENTE' ? 'pendente' : 'aqui') + '.</p>';
+      $$('#chatFiltros [data-f]').forEach(function (b) { b.addEventListener('click', function () { filtro = b.dataset.f; desenhar(); }); });
+      ligarPedidos($('#chatLista'));
+      $$('#chatLista [data-ver-mapa]').forEach(function (b) {
+        b.addEventListener('click', function () { var id = b.dataset.verMapa, r = registroPorId(id); fecharModal(); S.aba = r.data; S.busca = ''; S.pagina = 1; irPara('rotina'); abrirDetalhes(id); });
+      });
+    }
+    $('#chatBusca').addEventListener('input', function () { busca = this.value; desenhar(); });
+    S.redesenharCentral = function () { if (!$('#modal').hidden && $('#chatLista')) desenhar(); };
+    desenhar();
+  }
+
+  // Copiar imagem: desenha a lista que está na tela (sem PROMAX) e copia para colar no WhatsApp
+  function copiarImagem() {
+    var lista = S.listaTela || [];
+    if (!lista.length) { aviso('Não há linhas na tela para copiar.', 'erro'); return; }
+    if (lista.length > 120) { aviso('São ' + lista.length + ' linhas: escolha uma data (ou filtre) para a imagem ficar legível.', 'erro'); return; }
+    var esc2 = 2, W = 1080, pad = 24, cab = 92, th = 34, F = '"Segoe UI", Roboto, Arial, sans-serif';
+    var cols = [{ t: 'MOTORISTA / AJUDANTES', x: pad, w: 470 }, { t: 'DATA', x: pad + 480, w: 110 }, { t: 'MAPA', x: pad + 595, w: 110 }, { t: 'PLACA', x: pad + 710, w: 120 }, { t: 'SITUAÇÃO', x: pad + 840, w: 190 }];
+    var linhas = lista.map(function (r) {
+      var gente = [{ n: r.mot_nome || '(sem motorista)', c: r.mot_cod, mot: true }];
+      if (r.mot2_nome) gente.push({ n: '2º mot.: ' + r.mot2_nome, c: r.mot2_cod });
+      R.ajudantes(r).forEach(function (a) { gente.push({ n: a.nome || '—', c: a.cod }); });
+      return { r: r, gente: gente, h: Math.max(44, 14 + gente.length * 21) };
+    });
+    var H = cab + th + linhas.reduce(function (a, l) { return a + l.h; }, 0) + 46;
+    var cv = document.createElement('canvas'); cv.width = W * esc2; cv.height = H * esc2;
+    var g = cv.getContext('2d'); g.scale(esc2, esc2);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#0f8a3c'; g.fillRect(0, 0, W, cab);
+    g.fillStyle = '#fff'; g.font = '800 26px ' + F; g.fillText(C.NOME_SISTEMA, pad, 40);
+    g.font = '500 16px ' + F;
+    var titulo = (S.aba ? 'Mapas de ' + R.dataBR(S.aba) : 'Mapas de ' + R.nomeCompetencia(S.comp)) + ' · ' + lista.length + ' mapa(s)';
+    g.fillText(titulo, pad, 70);
+    var y = cab;
+    g.fillStyle = '#e9f6ee'; g.fillRect(0, y, W, th);
+    g.fillStyle = '#0f6b31'; g.font = '800 12.5px ' + F;
+    cols.forEach(function (c) { g.fillText(c.t, c.x, y + 22); });
+    y += th;
+    linhas.forEach(function (l, i) {
+      var r = l.r, erro = temErroR(r);
+      if (i % 2) { g.fillStyle = '#f7f9fb'; g.fillRect(0, y, W, l.h); }
+      if (erro) { g.fillStyle = '#e02424'; g.fillRect(0, y, 4, l.h); }
+      l.gente.forEach(function (p, j) {
+        var yy = y + 22 + j * 21;
+        g.fillStyle = p.mot ? '#111827' : '#374151'; g.font = (p.mot ? '700 15px ' : '400 14px ') + F;
+        var txt = (p.mot ? '' : '↳ ') + p.n;
+        g.fillText(txt, pad + (p.mot ? 0 : 6), yy, 400);
+        if (p.c != null && p.c !== '') {
+          var wTxt = Math.min(400, g.measureText(txt).width);
+          g.fillStyle = '#8a94a3'; g.font = '600 12px ' + F; g.fillText('#' + p.c, pad + (p.mot ? 0 : 6) + wTxt + 8, yy);
+        }
+      });
+      g.fillStyle = '#111827'; g.font = '600 14px ' + F; g.fillText(R.dataBR(r.data), cols[1].x, y + 22);
+      g.font = '700 15px ' + F; g.fillText(String(r.mapa || '—'), cols[2].x, y + 22);
+      g.font = '600 14px Consolas, monospace'; g.fillText(r.placa || '—', cols[3].x, y + 22);
+      var sit = erro ? 'VERIFICAR' : (r.obs === 'RECARGA' ? 'RECARGA' : 'OK');
+      g.font = '800 12.5px ' + F;
+      var wS = g.measureText(sit).width + 22;
+      g.fillStyle = erro ? '#fde8e8' : (sit === 'RECARGA' ? '#fff1b8' : '#e3f6e8');
+      redondo(g, cols[4].x, y + 8, wS, 22, 11); g.fill();
+      g.fillStyle = erro ? '#c81e1e' : (sit === 'RECARGA' ? '#5c4400' : '#157a39'); g.fillText(sit, cols[4].x + 11, y + 23);
+      g.strokeStyle = '#edf0f3'; g.beginPath(); g.moveTo(0, y + l.h - .5); g.lineTo(W, y + l.h - .5); g.stroke();
+      y += l.h;
+    });
+    g.fillStyle = '#6b7280'; g.font = '400 12.5px ' + F;
+    var agoraTxt2 = new Date();
+    g.fillText('Gerado em ' + R.dataBR(R.hojeISO()) + ' às ' + agoraTxt2.toTimeString().slice(0, 5) + ' · Achou erro? Aponte no chat Central de Mapas.', pad, H - 18);
+    cv.toBlob(function (blob) {
+      var nome = 'ROTINA ' + (S.aba ? R.dataBR(S.aba).replace(/\//g, '-') : S.comp) + '.png';
+      function baixar() {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome;
+        document.body.appendChild(a); a.click(); a.remove();
+        aviso('Não deu para copiar direto: a imagem foi baixada (' + nome + '). É só anexar no WhatsApp.', 'ok');
+      }
+      if (navigator.clipboard && window.ClipboardItem) {
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+          .then(function () { aviso('Imagem copiada! Abra o WhatsApp e cole (Ctrl+V).', 'ok'); })
+          .catch(baixar);
+      } else baixar();
+    }, 'image/png');
+  }
+  function redondo(g, x, y, w, h, r) {
+    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
   }
 
   function recalcular() {
@@ -517,7 +651,8 @@
       '  <div class="kpis" id="kpis"></div>' +
       '</section>' +
       '<div class="filtros">' +
-      '  <label class="f-caixa">' + icone('calendario') + '<span>Data:</span><select id="fData"></select></label>' +
+      '  <button class="btn hoje" id="btnHoje" title="Mostrar os mapas de hoje">' + icone('calendario') + 'Hoje</button>' +
+      '  <label class="f-caixa"><span>Data:</span><select id="fData"></select></label>' +
       '  <label class="f-caixa"><span>Origem:</span><select id="fOrigem">' +
       '    <option value="TODAS">Todas</option><option value="MANUAL">Manual</option><option value="ONLINE">Online</option><option value="AMBOS">Manual + Online</option></select></label>' +
       '  <label class="f-caixa"><span>Status:</span><select id="fSit"><option value="">Todos</option><option value="OK">OK</option><option value="PENDENTE">Pendente</option><option value="PROBLEMA">Problema</option></select></label>' +
@@ -526,6 +661,7 @@
       (ed ? '<button class="btn azul" id="btnImportar">' + icone('nuvem') + 'Importar Excel</button>' : '') +
       '  <button class="btn verde" id="btnExportar">' + icone('baixar') + 'Exportar</button>' +
       (ed ? '<button class="btn" id="btnNova" title="Nova linha">+ Nova linha</button>' : '') +
+      '  <button class="btn verde-claro" id="btnCopiarImg" title="Copia a lista da tela como imagem, para colar no WhatsApp">' + icone('imagem') + 'Copiar imagem</button>' +
       '  <button class="btn quadrado" id="btnAtualizar" title="Atualizar dados">' + icone('atualizar') + '</button>' +
       '</div>' +
       '<section class="cartao-grade rotina">' +
@@ -551,6 +687,8 @@
     $('#btnExportar').addEventListener('click', exportarRotina);
     $('#btnAtualizar').addEventListener('click', function () { carregar().then(function () { irPara('rotina'); aviso('Dados atualizados.', 'ok'); }); });
     $('#fData').addEventListener('change', function () { S.aba = this.value; S.pagina = 1; S.sel = null; desenharGrade(); });
+    $('#btnHoje').addEventListener('click', function () { S.aba = R.hojeISO(); S.pagina = 1; S.sel = null; desenharGrade(); });
+    $('#btnCopiarImg').addEventListener('click', copiarImagem);
     $('#fOrigem').addEventListener('change', function () { S.origem = this.value; S.pagina = 1; desenharGrade(); });
     $('#fSit').value = S.sit || '';
     $('#fSit').addEventListener('change', function () { S.sit = this.value; S.pagina = 1; desenharGrade(); });
@@ -592,7 +730,10 @@
       '<div class="kpi azul-escuro">' + icone('volante') + '<b>' + num(Object.keys(mots).length) + '</b><span>Motoristas</span></div>' +
       '<div class="kpi azul">' + icone('pessoas') + '<b>' + num(Object.keys(ajs).length) + '</b><span>Ajudantes</span></div>' +
       '<div class="kpi verde">' + icone('caminhao') + '<b>' + num(n) + '</b><span>Operações</span></div>' +
-      '<div class="kpi branco" title="Linhas com PROMAX OK">' + icone('check') + '<b>' + pct(okTot) + '%</b><span>Confirmadas</span></div>';
+      '<div class="kpi branco" title="Linhas com PROMAX OK">' + icone('check') + '<b>' + pct(okTot) + '%</b><span>Confirmadas</span></div>' +
+      '<button class="kpi chat' + (pedidosPendentes().length ? ' alerta' : '') + '" id="kpiChat" title="Pedidos dos colaboradores no chat Central de Mapas">' + icone('chat') +
+      '<b>' + (S.chat ? pedidosPendentes().length : '—') + '</b><span>Central de Mapas</span><small>' + (S.chat ? 'pedidos pendentes' : 'sem conexão') + '</small></button>';
+    if ($('#kpiChat')) $('#kpiChat').addEventListener('click', abrirCentralChat);
     if (!$('#resumo')) return;
     var porDia = {};
     regs.forEach(function (r) { porDia[r.data] = (porDia[r.data] || 0) + 1; });
@@ -662,9 +803,10 @@
     if ($('#chipLimpar')) $('#chipLimpar').addEventListener('click', function () { S.filtrosCol = {}; S.ordem = null; desenharGrade(); });
 
     // filtros do topo (data / origem)
-    var dsel = datasDoPeriodo();
+    var dsel = datasDoPeriodo().slice();
+    if (S.aba && dsel.indexOf(S.aba) < 0) { dsel.push(S.aba); dsel.sort(); }
     $('#fData').innerHTML = '<option value="">Todas (' + esc(R.nomeCompetencia(S.comp)) + ')</option>' +
-      dsel.map(function (d) { return '<option value="' + d + '"' + (S.aba === d ? ' selected' : '') + '>' + R.dataBR(d) + '</option>'; }).join('');
+      dsel.map(function (d) { return '<option value="' + d + '"' + (S.aba === d ? ' selected' : '') + '>' + R.dataBR(d) + (d === R.hojeISO() ? ' (hoje)' : '') + '</option>'; }).join('');
     $('#fOrigem').value = S.origem;
 
     // grade
@@ -672,7 +814,7 @@
     var paginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
     if (S.pagina > paginas) S.pagina = paginas;
     var ini = (S.pagina - 1) * POR_PAGINA, pag = lista.slice(ini, ini + POR_PAGINA);
-    S.visiveis = pag;
+    S.visiveis = pag; S.listaTela = lista;
     var ed0 = podeEditar();
     var h = '<table class="lista-rotina"><thead><tr>' +
       VCOLS.map(function (c, i) {
@@ -1541,7 +1683,8 @@
     $('#conteudo').innerHTML = '<div class="pagina">' +
       '<div class="ferr-simples"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">Xadrez</h2>' +
       '<select id="selMesX" class="btn">' + Object.keys(meses).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (m === mes ? ' selected' : '') + '>' + R.nomeCompetencia(m) + '</option>'; }).join('') + '</select>' +
-      '<span style="font-size:13px;color:#555">' + linhas.length + ' equipes · mapas do mês contados por data (' + mes.slice(5) + '/' + mes.slice(0, 4) + ')</span></div>' +
+      '<label class="f-caixa busca" style="min-width:280px">' + icone('lupa') + '<input id="xBusca" placeholder="Pesquisar motorista, ajudante, código, placa ou cidade…" value="' + esc(S.xBusca || '') + '"></label>' +
+      '<span style="font-size:13px;color:#555" id="xInfo">' + linhas.length + ' equipes</span></div>' +
       '<div class="acoes">' + (ed ? '<button class="btn principal" id="xNova">+ Equipe</button><button class="btn" id="xImport">' + icone('subir') + 'Importar Xadrez</button>' : '') +
       '<button class="btn" id="xExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' +
       '<div class="tabela-wrap"><table class="lista"><tr><th>Cidade</th><th>Placa</th><th>Situação</th><th>Cód.</th><th>Motorista</th><th>Cód.</th><th>Ajudante 1</th><th>Cód.</th><th>Ajudante 2</th><th>Puxador</th><th>Prazo</th><th>Mapas no mês</th><th>Fora do Xadrez</th></tr>' +
@@ -1556,6 +1699,20 @@
       }).join('') + '</table></div>' +
       (linhas.length ? '' : '<p>Nenhuma equipe neste mês. ' + (ed ? 'Importe o Xadrez ou inclua as equipes.' : '') + '</p>') + '</div>';
     $('#selMesX').addEventListener('change', function () { S.xadrezMes = this.value; telaXadrez(); });
+    function filtrarX() {
+      var t = R.norm(S.xBusca || ''), n = 0;
+      $$('.lista tr[data-ix]').forEach(function (tr) {
+        var x = linhas[+tr.dataset.ix];
+        var txt = R.norm([x.cidade, x.placa, x.situacao, x.mot_cod, x.mot_nome, x.aj1_cod, x.aj1_nome, x.aj2_cod, x.aj2_nome, x.puxador].join(' '));
+        var codOk = /^\d+$/.test(t) && [x.mot_cod, x.aj1_cod, x.aj2_cod].some(function (c) { return c != null && String(c) === t; });
+        var ok = !t || codOk || (!/^\d+$/.test(t) && t.split(' ').every(function (p) { return txt.indexOf(p) >= 0; })) || (/^\d+$/.test(t) && t.length > 4 && txt.indexOf(t) >= 0);
+        tr.hidden = !ok; if (ok) n++;
+        tr.classList.toggle('achado', !!t && ok);
+      });
+      $('#xInfo').textContent = t ? n + ' de ' + linhas.length + ' equipes' : linhas.length + ' equipes';
+    }
+    $('#xBusca').addEventListener('input', function () { S.xBusca = this.value; filtrarX(); });
+    filtrarX();
     if (ed) {
       $('#xNova').addEventListener('click', function () { formXadrez(null, mes, linhas); });
       $('#xImport').addEventListener('click', abrirImportar);
@@ -1781,6 +1938,32 @@
   // =====================================================================
   // MODAL / CONFIRMAÇÃO / ÍCONES
   // =====================================================================
+  // botão "Fazer login com o Google" (Google Identity Services)
+  function iniciarLoginGoogle() {
+    if (!C.GOOGLE_CLIENT_ID || Api.modo !== 'planilha' || !Api.loginGoogle) return;
+    var sc = document.createElement('script');
+    sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+    sc.onload = function () {
+      try {
+        google.accounts.id.initialize({
+          client_id: C.GOOGLE_CLIENT_ID,
+          callback: function (resp) {
+            aviso('Entrando com o Google…');
+            Api.loginGoogle(resp.credential).then(function () { entrar(); }).catch(falhou);
+          },
+          ux_mode: 'popup', auto_select: false, cancel_on_tap_outside: true
+        });
+        var caixa = $('#btnGoogle');
+        google.accounts.id.renderButton(caixa, {
+          type: 'standard', theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular',
+          logo_alignment: 'left', locale: 'pt-BR', width: Math.min(328, caixa.clientWidth || 328)
+        });
+        $('#loginGoogle').hidden = false;
+      } catch (e) { console.warn('Login com Google indisponível', e); }
+    };
+    document.head.appendChild(sc);
+  }
+
   // botão de "olho" nos campos de senha: mostra/esconde o que foi digitado
   var OLHO_ABERTO = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   var OLHO_FECHADO = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
@@ -1847,7 +2030,9 @@
       alerta: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>',
       funil: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
       lapis: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
-      info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'
+      info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+      chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+      imagem: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="m21 16-5-5-9 9"/>'
     }[nome];
     return '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
   }

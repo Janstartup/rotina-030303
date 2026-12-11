@@ -20,6 +20,11 @@ window.CONFIG = {
   // Depois dele, só o Administrador altera (ou reabre para os gestores).
   DIA_PRAZO: 28,
 
+  // Botão "Fazer login com o Google": Client ID criado no Google Cloud
+  // (o mesmo valor vai na aba CONFIG da planilha, chave GOOGLE_CLIENT_ID).
+  // Em branco = o botão não aparece.
+  GOOGLE_CLIENT_ID: '',
+
   NOME_SISTEMA: 'ROTINA 03.03.03',
   SUBTITULO: 'CONTROLE DE OPERAÇÕES LOGÍSTICAS',
 
