@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Consulta dos colaboradores — ROTINA 03.03.03</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=7">
   <style>
     body { background: var(--fundo-app); }
     .consulta { max-width: 980px; margin: 16px auto; padding: 0 12px 40px; }
@@ -31,6 +31,37 @@
     .btn-chat { font-size: 12.5px; padding: 4px 12px; border-color: var(--verde-inst); color: var(--verde-inst); text-decoration: none; }
     .btn-chat:hover { background: #e9f6ee; }
     .mais { display: block; margin: 10px auto; }
+    @media (max-width: 760px) {
+      .consulta { padding: 0 8px 40px; }
+      .card h2 { font-size: 20px; }
+      .card .sub { font-size: 15px; }
+      .filtros-c label { font-size: 14px; }
+      .filtros-c select, .filtros-c input { font-size: 17px; padding: 11px 12px; }
+      .hoje-c { font-size: 16px; padding: 10px 14px; }
+      .chip { font-size: 15px; padding: 7px 14px; }
+      .linha-info, .resumo-c { font-size: 15px; }
+      .ajuda-topo b { font-size: 17px; }
+      .ajuda-topo { font-size: 15px; }
+      .lista-rotina.publica tbody tr { padding: 14px 14px; gap: 6px 12px; }
+      .lista-rotina.publica .p.mot .nome { font-size: 17px; }
+      .lista-rotina.publica .p.aj, .lista-rotina.publica .p.mot2 { font-size: 16px; }
+      .lista-rotina.publica .cod { font-size: 14px; }
+      .lista-rotina.publica .c-data { font-size: 16px; }
+      .lista-rotina.publica .op1, .lista-rotina.publica .op1 b { font-size: 16px; }
+      .lista-rotina.publica .placa { font-size: 15px; }
+      .lista-rotina.publica .status { font-size: 14px; padding: 4px 12px; }
+      .lista-rotina.publica .alt, .lista-rotina.publica .motivo { font-size: 14px; }
+      .btn-chat { font-size: 15px; padding: 8px 14px; }
+      .faixa h1 { font-size: 22px; }
+      .lista-rotina.publica .c-equipe { grid-column: 1 / -1 !important; grid-row: 1 !important; }
+      .lista-rotina.publica .c-data { grid-column: 1 !important; grid-row: 2 !important; text-align: left !important; }
+      .lista-rotina.publica .c-operacao { grid-column: 2 !important; grid-row: 2 !important; text-align: right; }
+      .lista-rotina.publica .c-obs { grid-column: 1 !important; grid-row: 3 !important; align-self: center; }
+      .lista-rotina.publica .c-acoes { grid-column: 2 !important; grid-row: 3 !important; }
+      .lista-rotina.publica .p { display: block; }
+      .lista-rotina.publica .p .cod { margin-left: 6px; }
+      .lista-rotina.publica .c-equipe { padding-bottom: 4px !important; border-bottom: 1px dashed #e3e8f0 !important; margin-bottom: 4px; }
+    }
     @media (max-width: 640px) {
       .filtros-c { grid-template-columns: 1fr 1fr; }
       .filtros-c .busca-c { grid-column: 1 / -1; }
@@ -73,10 +104,10 @@
 
   <div class="aviso" id="aviso" hidden></div>
 
-  <script src="config.js?v=5"></script>
-  <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="js/demo-data.js"><\/script>');</script>
-  <script src="regras.js?v=5"></script>
-  <script src="api.js?v=5"></script>
-  <script src="consulta.js?v=5"></script>
+  <script src="config.js?v=7"></script>
+  <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="demo-data.js"><\/script>');</script>
+  <script src="regras.js?v=7"></script>
+  <script src="api.js?v=7"></script>
+  <script src="consulta.js?v=7"></script>
 </body>
 </html>

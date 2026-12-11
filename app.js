@@ -446,7 +446,7 @@
       g.fillStyle = '#111827'; g.font = '600 14px ' + F; g.fillText(R.dataBR(r.data), cols[1].x, y + 22);
       g.font = '700 15px ' + F; g.fillText(String(r.mapa || '—'), cols[2].x, y + 22);
       g.font = '600 14px Consolas, monospace'; g.fillText(r.placa || '—', cols[3].x, y + 22);
-      var sit = erro ? 'VERIFICAR' : (r.obs === 'RECARGA' ? 'RECARGA' : 'OK');
+      var sit = erro ? 'VERIFICAR' : (obsStatus(r).st === 'RECARGA' ? 'RECARGA' : 'OK');
       g.font = '800 12.5px ' + F;
       var wS = g.measureText(sit).width + 22;
       g.fillStyle = erro ? '#fde8e8' : (sit === 'RECARGA' ? '#fff1b8' : '#e3f6e8');
@@ -565,7 +565,14 @@
     return a;
   }
   function temPedidoPendente(r) { return pedidosDoMapa(r.mapa).some(function (p) { return p.status === 'PENDENTE'; }); }
-  function temErroR(r) { return R.temErro(alertas(r)) || r.obs === 'VERIFICAR'; }
+  // OBS pode ter um status do gestor na frente: "OK", "VERIFICAR" ou "RECARGA" (+ " - anotação")
+  function obsStatus(r) {
+    var o = String(r.obs || '').trim(), m = /^(OK|VERIFICAR|RECARGA)\b\s*[-–·:]?\s*([\s\S]*)$/i.exec(o);
+    return m ? { st: m[1].toUpperCase(), nota: m[2].trim() } : { st: '', nota: o };
+  }
+  function montarObs(st, nota) { nota = String(nota || '').trim(); return st ? st + (nota ? ' - ' + nota : '') : nota; }
+  // "OK" marcado pelo gestor = conferido: a linha deixa de contar como problema
+  function temErroR(r) { var os = obsStatus(r).st; if (os === 'OK') return false; return R.temErro(alertas(r)) || os === 'VERIFICAR'; }
 
   function datasDoPeriodo() {
     var d = {};
@@ -833,7 +840,16 @@
     $$('tbody tr', wrap).forEach(function (tr) {
       tr.addEventListener('click', function (ev) {
         var id = tr.dataset.id, r = registroPorId(id);
-        var bp = ev.target.closest('[data-promax]'), be = ev.target.closest('[data-editar]');
+        var bp = ev.target.closest('[data-promax]'), be = ev.target.closest('[data-editar]'), bs = ev.target.closest('[data-st]');
+        if (bs) {
+          if (!podeEditar(r.data)) { aviso(perfil() === 'VISUALIZADOR' ? 'Seu perfil é só de consulta.' : 'Competência fechada: só o Administrador altera.', 'erro'); return; }
+          var os = obsStatus(r), alvo = bs.dataset.st;
+          if (alvo === 'OBS') { editarObs(r); return; }
+          var novoSt = os.st === alvo ? '' : alvo; // clicar de novo desmarca
+          var nv = copia(r); nv.obs = montarObs(novoSt, os.nota);
+          salvarRegistro(nv, novoSt ? 'Marcado como ' + novoSt + '.' : 'Status ' + alvo + ' desmarcado.');
+          return;
+        }
         if (bp) {
           if (!podeEditar(r.data)) { aviso(perfil() === 'VISUALIZADOR' ? 'Seu perfil é só de consulta.' : 'Competência fechada: só o Administrador altera.', 'erro'); return; }
           var novo = copia(r); novo.promax = r.promax === 'OK' ? '' : 'OK';
@@ -954,12 +970,32 @@
     var rot = { OK: '● OK', PENDENTE: '● Pendente', PROBLEMA: '● Problema' + (erros.length > 1 ? ' (' + erros.length + ')' : '') }[st];
     h += '<td class="c-obs"><span class="status ' + st.toLowerCase() + '"' + (titulo ? ' title="' + titulo + '"' : '') + '>' + rot + '</span>' +
       (temPedidoPendente(r) ? ' <span class="mini" title="Pedido no chat">💬</span>' : '') +
-      (r.obs === 'RECARGA' || al.some(function (a) { return a.tipo === 'RECARGA'; }) ? ' <span class="mini recarga">RECARGA</span>' : '') +
-      (erros.length ? '<div class="motivo">' + esc(R.NOMES_ALERTA[erros[0].tipo] || erros[0].tipo) + '</div>' : '') +
+      (obsStatus(r).st === 'RECARGA' || al.some(function (a) { return a.tipo === 'RECARGA'; }) ? ' <span class="mini recarga">RECARGA</span>' : '') +
+      (erros.length && st === 'PROBLEMA' ? '<div class="motivo">' + esc(R.NOMES_ALERTA[erros[0].tipo] || erros[0].tipo) + '</div>' : '') +
+      (obsStatus(r).st === 'OK' && erros.length ? '<div class="motivo ok">conferido pelo gestor</div>' : '') +
+      (obsStatus(r).nota ? '<div class="nota-obs" title="OBS">📝 ' + esc(obsStatus(r).nota) + '</div>' : '') +
+      (ed ? '<div class="acoes-st">' +
+        '<button class="mini-btn ok' + (obsStatus(r).st === 'OK' ? ' on' : '') + '" data-st="OK" title="Marcar como OK (conferido)">✓ OK</button>' +
+        '<button class="mini-btn ver' + (obsStatus(r).st === 'VERIFICAR' ? ' on' : '') + '" data-st="VERIFICAR" title="Marcar para verificar">⚠ Verificar</button>' +
+        '<button class="mini-btn obs" data-st="OBS" title="Escrever uma observação">✎ Obs</button></div>' : '') +
       (r.alterado_por && !/formul[aá]rio/i.test(r.alterado_por) ? '<div class="quem" title="Última alteração feita no site">✎ ' + esc(r.alterado_por.replace(/\s*\(.*$/, '').split(' ').slice(0, 2).join(' ')) + ' · ' + esc(String(r.alterado_em || '').slice(8, 10) + '/' + String(r.alterado_em || '').slice(5, 7) + ' ' + String(r.alterado_em || '').slice(11, 16)) + '</div>' : '') + '</td>';
     h += '<td class="c-acoes">' + (ed ? '<button class="ac" data-editar title="Editar linha">' + icone('lapis') + '</button>' : '') +
       '<button class="ac" title="Ver detalhes">' + icone('info') + '</button></td>';
     return h + '</tr>';
+  }
+
+  function editarObs(r) {
+    var os = obsStatus(r);
+    abrirModal('Observação — mapa ' + (r.mapa || '') + ' · ' + R.dataBR(r.data),
+      '<div class="campo"><label>Status do gestor</label><select id="obsSt"><option value="">(sem status)</option>' +
+      ['OK', 'VERIFICAR', 'RECARGA'].map(function (x) { return '<option' + (os.st === x ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo" style="margin-top:10px"><label>Observação</label><textarea id="obsNota" rows="3" maxlength="300" placeholder="Ex.: ajudante trocado no meio da rota; confirmado com o supervisor">' + esc(os.nota) + '</textarea></div>',
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="obsSalvar">Salvar</button>');
+    $('#obsNota').focus();
+    $('#obsSalvar').addEventListener('click', function () {
+      var nv = copia(r); nv.obs = montarObs($('#obsSt').value, $('#obsNota').value);
+      salvarRegistro(nv, 'Observação salva.').then(fecharModal);
+    });
   }
 
   function registroPorId(id) { return S.dados.registros.filter(function (r) { return r.id === id; })[0]; }

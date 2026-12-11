@@ -23,7 +23,7 @@ window.CONFIG = {
   // Botão "Fazer login com o Google": Client ID criado no Google Cloud
   // (o mesmo valor vai na aba CONFIG da planilha, chave GOOGLE_CLIENT_ID).
   // Em branco = o botão não aparece.
-  GOOGLE_CLIENT_ID: '',
+  GOOGLE_CLIENT_ID: '330095122579-e2lbujkfg035bmihcp0o4giriohalte5.apps.googleusercontent.com',
 
   NOME_SISTEMA: 'ROTINA 03.03.03',
   SUBTITULO: 'CONTROLE DE OPERAÇÕES LOGÍSTICAS',

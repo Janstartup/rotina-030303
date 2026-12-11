@@ -170,6 +170,14 @@ table.lista-rotina { width: 100%; border-collapse: separate; border-spacing: 0; 
 .status.pendente { background: #fff4d6; color: #9a6200; }
 .status.problema { background: #fde8e8; color: #c81e1e; }
 .lista-rotina .motivo { font-size: 11.5px; color: #c81e1e; margin-top: 3px; }
+.lista-rotina .motivo.ok { color: #157a39; }
+.lista-rotina .nota-obs { font-size: 11.5px; color: #374151; margin-top: 3px; max-width: 220px; white-space: normal; }
+.acoes-st { display: flex; gap: 4px; margin-top: 6px; }
+.mini-btn { border: 1px solid #d5dbe3; background: #fff; border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 700; color: #4b5563; }
+.mini-btn:hover { border-color: #9aa5b5; }
+.mini-btn.ok.on, .mini-btn.ok:hover { background: #e3f6e8; border-color: #7bc893; color: #157a39; }
+.mini-btn.ver.on, .mini-btn.ver:hover { background: #fde8e8; border-color: #f0a8a8; color: #c81e1e; }
+.mini-btn.obs:hover { background: #eef3ff; border-color: #9db5f0; color: var(--azul-forte); }
 .lista-rotina .mini { font-size: 11px; }
 .lista-rotina .mini.recarga { background: #fff1b8; color: #5c4400; border-radius: 999px; padding: 1px 7px; font-weight: 700; }
 .lista-rotina .c-acoes { white-space: nowrap; text-align: right; width: 1%; }

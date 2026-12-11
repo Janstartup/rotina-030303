@@ -275,11 +275,12 @@
     var linhas = [];
     registros.forEach(function (r) {
       if (r.excluido || !r.data || r.data < de || r.data > ate) return;
-      var div = R.divergeDoFormulario(r);
+      var os = String(r.obs || '').trim().toUpperCase(), okGestor = /^OK\b/.test(os); // "OK" do gestor = conferido
+    var div = !okGestor && R.divergeDoFormulario(r);
       linhas.push({
         data: r.data, mapa: r.mapa, placa: r.placa, origem: r.origem,
         mot: pes(r.mot_cod, r.mot_nome), mot2: pes(r.mot2_cod, r.mot2_nome), aj: ajs(r),
-        verificar: div || /VERIFICAR/.test(r.obs || ''),
+        verificar: !okGestor && (div || /^VERIFICAR\b/.test(os)),
         form: div ? { mot: pes(r.online.mot_cod, r.online.mot_nome), mot2: pes(r.online.mot2_cod, r.online.mot2_nome), aj: ajs(r.online), placa: r.online.placa || '' } : null
       });
     });
