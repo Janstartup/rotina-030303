@@ -132,9 +132,9 @@
 
   // ---------- puxadores no modo demonstração ----------
   var PUX_DEMO = [
-    { cpf: '11111111111', promax: '571', cidade: 'PONTA PORÃ', nome: 'DANIEL DOS SANTOS - PONTA PORÃ' },
-    { cpf: '22222222222', promax: '191', cidade: 'NAVIRAÍ', nome: 'ANTONIO REGINALDO BELO DOS SANTOS - NAVIRAÍ' },
-    { cpf: '33333333333', promax: '318', cidade: 'IVINHEMA', nome: 'DIEGO SOUZA' }
+    { cpf: '11111111111', promax: '571', cidade: 'PONTA PORÃ', nome: 'DANIEL DOS SANTOS - PONTA PORÃ', matricula: '784', pontosViagem: 54.52, combustivel: 250 },
+    { cpf: '22222222222', promax: '191', cidade: 'NAVIRAÍ', nome: 'ANTONIO REGINALDO BELO DOS SANTOS - NAVIRAÍ', matricula: '1076', pontosViagem: 53.48, combustivel: 250 },
+    { cpf: '33333333333', promax: '318', cidade: 'IVINHEMA', nome: 'DIEGO SOUZA', matricula: '', pontosViagem: 54.52, combustivel: 0 }
   ];
   function puxCpf(v) { var s = String(v == null ? '' : v).replace(/\D/g, ''); return s ? ('00000000000' + s).slice(-11) : ''; }
   function puxDemoPorCpf(cpf) {
@@ -334,13 +334,16 @@
       return { situacao: situacao, obs: obs, viagens: reg.viagens, enviado_em: reg.enviado_em };
     },
     puxadoresAdmin: function (comp) {
-      exigir(['ADMIN', 'GESTOR', 'VISUALIZADOR']);
+      var u = exigir(['ADMIN', 'GESTOR', 'VISUALIZADOR']), verValores = u.perfil !== 'VISUALIZADOR';
       var c = puxComp(comp), vs = puxViagensDemo(c.de, c.ate), nomes = PUX_DEMO.map(function (p) { return p.nome; });
       var fora = {}; vs.forEach(function (v) { if (nomes.indexOf(v.puxador) < 0) (fora[v.puxador] = fora[v.puxador] || []).push(puxSemNome(v)); });
       return { comp: c.comp, de: c.de, ate: c.ate, comps: c.comps, total: vs.length, repetidos: [],
         puxadores: PUX_DEMO.map(function (p) {
+          var minhas = vs.filter(function (v) { return v.puxador === p.nome; });
           return { nome: p.nome, promax: p.promax, cidade: p.cidade, temCpf: true, confirmacao: puxConfDe(c.comp, p.promax),
-            viagens: vs.filter(function (v) { return v.puxador === p.nome; }).map(puxSemNome) };
+            rem: verValores ? { matricula: p.matricula, pontosViagem: p.pontosViagem, pontos: Math.round(p.pontosViagem * minhas.length * 100) / 100,
+              combustivel: p.combustivel, valorFinal: Math.round((p.pontosViagem * minhas.length + p.combustivel) * 100) / 100 } : null,
+            viagens: minhas.map(puxSemNome) };
         }),
         semCadastro: Object.keys(fora).map(function (n) { return { nome: n, viagens: fora[n] }; }) };
     },

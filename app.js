@@ -2125,6 +2125,7 @@
   // PUXADORES: visão do administrador (quantas puxadas cada um tem no mês e
   // a confirmação que ele mandou pela Consulta dos Puxadores). Sem valores.
   // =====================================================================
+  function moeda(v) { return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function linkPuxadores() { return location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'puxadores.html'; }
   function telaPuxadores() {
     var comp = S.comp;
@@ -2145,17 +2146,21 @@
     var d = S.pux.dados, f = S.pxBusca || '', aberto = S.pxAberto || {};
     var conf = d.puxadores.filter(function (p) { return p.confirmacao && p.confirmacao.situacao === 'CONFIRMADO'; }).length;
     var dif = d.puxadores.filter(function (p) { return p.confirmacao && p.confirmacao.situacao === 'DIVERGENCIA'; }).length;
+    var comValores = d.puxadores.some(function (p) { return p.rem; });
     var kp = [[d.puxadores.length, 'Puxadores no PAINEL'], [d.total, 'Viagens no mês (formulário)'], [conf, 'Confirmaram'], [dif, 'Informaram diferença'], [d.puxadores.length - conf - dif, 'Ainda não confirmaram']];
+    if (comValores) kp.push([moeda(d.puxadores.reduce(function (a, p) { return a + (p.rem ? p.rem.valorFinal : 0); }, 0)), 'Total a pagar (só gestores)']);
     var lista = d.puxadores.filter(function (p) { return !f || R.norm([p.nome, p.promax, p.cidade].join(' ')).indexOf(R.norm(f)) >= 0; })
       .sort(function (a, b) { return b.viagens.length - a.viagens.length || (a.nome < b.nome ? -1 : 1); });
     var adm = perfil() === 'ADMIN';
     var linhas = lista.map(function (p) {
       var c = p.confirmacao, st = !c ? '<span class="px-st pend">Pendente</span>' : c.situacao === 'CONFIRMADO' ? '<span class="px-st ok">✔ Confirmou</span>' : '<span class="px-st dif">⚠ Diferença</span>';
       var h = '<tr class="px-linha" data-px="' + esc(p.promax) + '"><td><b>' + esc(p.promax || '—') + '</b></td><td>' + esc(p.cidade) + '</td><td>' + esc(p.nome) + (p.temCpf ? '' : ' <small class="px-semcpf">sem CPF no PAINEL</small>') + '</td>' +
-        '<td class="px-num">' + p.viagens.length + '</td><td>' + st + (c ? '<small class="px-quando">' + esc(String(c.enviado_em).slice(8, 10) + '/' + String(c.enviado_em).slice(5, 7) + ' ' + String(c.enviado_em).slice(11, 16)) + ' · ' + esc(c.viagens) + ' viag.</small>' : '') + '</td>' +
+        '<td class="px-num">' + p.viagens.length + '</td>' +
+        (comValores ? '<td class="px-r">' + (p.rem ? moeda(p.rem.pontosViagem) : '') + '</td><td class="px-r">' + (p.rem ? moeda(p.rem.pontos) : '') + '</td><td class="px-r">' + (p.rem && p.rem.combustivel ? moeda(p.rem.combustivel) : '—') + '</td><td class="px-r"><b>' + (p.rem ? moeda(p.rem.valorFinal) : '') + '</b></td>' : '') +
+        '<td>' + st + (c ? '<small class="px-quando">' + esc(String(c.enviado_em).slice(8, 10) + '/' + String(c.enviado_em).slice(5, 7) + ' ' + String(c.enviado_em).slice(11, 16)) + ' · ' + esc(c.viagens) + ' viag.</small>' : '') + '</td>' +
         '<td>' + esc(c && c.obs || '') + '</td><td style="white-space:nowrap">' + (c && adm ? '<button class="btn pequeno" data-liberar="' + esc(p.promax) + '" title="Apaga a confirmação para ele poder enviar de novo">Liberar</button> ' : '') +
         '<button class="btn pequeno" data-ver="' + esc(p.promax) + '">' + (aberto[p.promax] ? 'Fechar' : 'Ver viagens') + '</button></td></tr>';
-      if (aberto[p.promax]) h += '<tr class="px-det"><td colspan="7">' + tabelaViagensPux(p.viagens) + '</td></tr>';
+      if (aberto[p.promax]) h += '<tr class="px-det"><td colspan="' + (comValores ? 11 : 7) + '">' + tabelaViagensPux(p.viagens) + '</td></tr>';
       return h;
     }).join('');
     var alertas = '';
@@ -2163,11 +2168,11 @@
       d.semCadastro.map(function (x) { return esc(x.nome) + ' (' + x.viagens.length + ')'; }).join(', ') + '. Cadastre no PAINEL com CPF e PROMAX, usando o mesmo nome do formulário.</div>';
     if (d.repetidos.length) alertas += '<div class="px-alerta"><b>Mapas lançados mais de uma vez pelo mesmo puxador:</b> ' + d.repetidos.map(function (x) { return esc(x.mapa) + ' (' + x.vezes + 'x)'; }).join(', ') + '.</div>';
     $('#conteudo').innerHTML = '<div class="pagina">' + cab +
-      '<div class="conf-kpis px-kpis">' + kp.map(function (k) { return '<div class="conf-kpi tem"><b style="color:var(--verde-inst)">' + num(k[0]) + '</b><span>' + k[1] + '</span></div>'; }).join('') + '</div>' + alertas +
+      '<div class="conf-kpis px-kpis' + (comValores ? ' seis' : '') + '">' + kp.map(function (k) { return '<div class="conf-kpi tem"><b style="color:var(--verde-inst)">' + (typeof k[0] === 'number' ? num(k[0]) : k[0]) + '</b><span>' + k[1] + '</span></div>'; }).join('') + '</div>' + alertas +
       '<div class="conf-filtros"><label class="busca">' + icone('lupa') + '<input id="pxBusca" placeholder="Nome, PROMAX ou cidade…" value="' + esc(f) + '"></label>' +
       '<span class="conf-periodo">Competência ' + esc(R.nomeCompetencia(d.comp)) + ' · ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</span></div>' +
-      '<div class="tabela-wrap"><table class="lista conf-tabela px-tabela"><tr><th>PROMAX</th><th>Cidade</th><th>Puxador</th><th>Viagens</th><th>Confirmação</th><th>Observação do puxador</th><th></th></tr>' +
-      (linhas || '<tr><td colspan="7" class="conf-vazio">Nenhum puxador encontrado.</td></tr>') + '</table></div>' +
+      '<div class="tabela-wrap"><table class="lista conf-tabela px-tabela"><tr><th>PROMAX</th><th>Cidade</th><th>Puxador</th><th>Viagens</th>' + (comValores ? '<th>Pontos/viagem</th><th>Pontos</th><th>Combustível</th><th>Valor final</th>' : '') + '<th>Confirmação</th><th>Observação do puxador</th><th></th></tr>' +
+      (linhas || '<tr><td colspan="11" class="conf-vazio">Nenhum puxador encontrado.</td></tr>') + '</table></div>' +
       (d.semCadastro.length ? '<h3 class="px-sub">Viagens de quem não está no PAINEL</h3>' + d.semCadastro.map(function (x) { return '<p class="px-nome-fora"><b>' + esc(x.nome) + '</b></p>' + tabelaViagensPux(x.viagens); }).join('') : '') + '</div>';
     ligarTopoPux();
     $('#pxBusca').addEventListener('change', function () { S.pxBusca = this.value; telaPuxadores(); });
@@ -2196,11 +2201,14 @@
     });
     $('#pxExp').addEventListener('click', function () {
       var d = S.pux && S.pux.dados; if (!d) return;
-      var res = d.puxadores.map(function (p) { var c = p.confirmacao; return [p.promax, p.cidade, p.nome, p.viagens.length, c ? (c.situacao === 'CONFIRMADO' ? 'CONFIRMOU' : 'DIFERENÇA') : 'PENDENTE', c ? c.enviado_em : '', c ? c.obs : '']; });
+      var cv = d.puxadores.some(function (p) { return p.rem; });
+      var res = d.puxadores.map(function (p) { var c = p.confirmacao, r = p.rem;
+        return [p.promax, p.cidade, p.nome, p.viagens.length].concat(cv ? [r ? r.matricula : '', r ? r.pontosViagem : '', r ? r.pontos : '', r ? r.combustivel : '', r ? r.valorFinal : ''] : [])
+          .concat([c ? (c.situacao === 'CONFIRMADO' ? 'CONFIRMOU' : 'DIFERENÇA') : 'PENDENTE', c ? c.enviado_em : '', c ? c.obs : '']); });
       var vs = []; d.puxadores.forEach(function (p) { p.viagens.forEach(function (v) { vs.push([p.promax, p.nome, R.dataBR(v.data), v.motorista, v.mapa, v.placa, v.obs]); }); });
       d.semCadastro.forEach(function (x) { x.viagens.forEach(function (v) { vs.push(['', x.nome + ' (fora do PAINEL)', R.dataBR(v.data), v.motorista, v.mapa, v.placa, v.obs]); }); });
       exportar('Puxadores ' + d.comp + '.xlsx', [
-        { nome: 'Resumo', cabecalho: ['PROMAX', 'CIDADE', 'PUXADOR', 'VIAGENS', 'CONFIRMAÇÃO', 'ENVIADO EM', 'OBSERVAÇÃO'], linhas: res },
+        { nome: 'Resumo', cabecalho: ['PROMAX', 'CIDADE', 'PUXADOR', 'VIAGENS'].concat(cv ? ['MATRÍCULA', 'PONTOS POR VIAGEM', 'PONTOS', 'COMBUSTÍVEL', 'VALOR FINAL'] : []).concat(['CONFIRMAÇÃO', 'ENVIADO EM', 'OBSERVAÇÃO']), linhas: res },
         { nome: 'Viagens', cabecalho: ['PROMAX', 'PUXADOR', 'DATA', 'MOTORISTA ENTREGA', 'MAPA', 'PLACA', 'OBSERVAÇÃO'], linhas: vs }]);
     });
   }
