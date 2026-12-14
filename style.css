@@ -555,3 +555,22 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .pagina .ferr-simples .acoes .btn svg { display: inline-block; width: 16px; height: 16px; margin: 0; }
 .mini-btn.ocu.on, .mini-btn.ocu:hover { background: #f1ecff; border-color: #b9a6f0; color: #5b3cc4; }
 .motivo.oculto { color: #5b3cc4; }
+
+/* ---------- Puxadores (administrador) ---------- */
+.px-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.px-tabela td { vertical-align: top; }
+.px-num { font-weight: 800; font-size: 15px; text-align: center; }
+.px-st { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.px-st.ok { background: #e3f6e8; color: #157a39; }
+.px-st.dif { background: #fff1cc; color: #8a5a00; }
+.px-st.pend { background: #f1f3f5; color: #6b7280; }
+.px-quando { display: block; color: #6b7280; font-size: 11.5px; margin-top: 2px; }
+.px-semcpf { color: var(--vermelho); font-weight: 700; }
+.px-alerta { background: #fff8e6; border: 1px solid #f2d48a; color: #5c3d00; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-bottom: 10px; }
+.px-det td { background: #f9fafb; }
+.px-viagens { width: 100%; border-collapse: collapse; font-size: 12.5px; background: #fff; }
+.px-viagens th, .px-viagens td { border-bottom: 1px solid #eceff3; padding: 5px 8px; text-align: left; }
+.px-viagens th { color: #116b31; font-size: 11.5px; }
+.px-sub { font-size: 15px; margin: 18px 0 6px; }
+.px-nome-fora { margin: 10px 0 4px; font-size: 13px; }
+@media (max-width: 1100px) { .px-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

@@ -130,6 +130,39 @@
     return resumo;
   }
 
+  // ---------- puxadores no modo demonstração ----------
+  var PUX_DEMO = [
+    { cpf: '11111111111', promax: '571', cidade: 'PONTA PORÃ', nome: 'DANIEL DOS SANTOS - PONTA PORÃ' },
+    { cpf: '22222222222', promax: '191', cidade: 'NAVIRAÍ', nome: 'ANTONIO REGINALDO BELO DOS SANTOS - NAVIRAÍ' },
+    { cpf: '33333333333', promax: '318', cidade: 'IVINHEMA', nome: 'DIEGO SOUZA' }
+  ];
+  function puxCpf(v) { var s = String(v == null ? '' : v).replace(/\D/g, ''); return s ? ('00000000000' + s).slice(-11) : ''; }
+  function puxDemoPorCpf(cpf) {
+    cpf = puxCpf(cpf);
+    if (cpf.length !== 11 || /^0+$/.test(cpf)) throw new Error('Digite o CPF completo (11 números).');
+    var p = PUX_DEMO.filter(function (x) { return x.cpf === cpf; })[0];
+    if (!p) throw new Error('CPF não encontrado na lista de puxadores. Fale com o administrador.');
+    return p;
+  }
+  function puxComp(comp) {
+    var atual = R.competencia(R.hojeISO(), db().config.diaInicio), c = /^\d{4}-\d{2}$/.test(comp || '') && comp <= atual ? comp : atual, comps = [], k = atual;
+    for (var i = 0; i < 6; i++) { comps.push(k); var p = k.split('-').map(Number); p[1]--; if (p[1] < 1) { p[1] = 12; p[0]--; } k = p[0] + '-' + (p[1] < 10 ? '0' : '') + p[1]; }
+    var per = R.periodoDaCompetencia(c, db().config.diaInicio);
+    return { comp: c, de: per.de, ate: per.ate, comps: comps };
+  }
+  function puxViagensDemo(de, ate) {
+    var nomes = PUX_DEMO.map(function (p) { return p.nome; }).concat(['LUCAS MORAES']);
+    return db().registros.filter(function (r) { return !r.excluido && r.data >= de && r.data <= ate && r.mapa; })
+      .sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : (a.mapa < b.mapa ? -1 : 1); })
+      .filter(function (r, i) { return i % 4 === 0; })
+      .map(function (r, i) { return { data: r.data, puxador: nomes[i % nomes.length], motorista: r.mot_nome, mapa: r.mapa, placa: r.placa, obs: i % 9 === 4 ? 'caminhão ficou na revenda' : '' }; });
+  }
+  function puxSemNome(v) { return { data: v.data, motorista: v.motorista, mapa: v.mapa, placa: v.placa, obs: v.obs }; }
+  function puxConfDe(comp, promax) {
+    var x = (db().puxConf || []).filter(function (c) { return c.comp === comp && c.promax === promax; })[0];
+    return x ? { situacao: x.situacao, obs: x.obs, viagens: x.viagens, enviado_em: x.enviado_em } : null;
+  }
+
   var demo = {
     loginGoogle: function () { throw new Error('O login com Google só funciona com a planilha (modo planilha).'); },
     login: function (email, senha) {
@@ -282,6 +315,41 @@
       out.de = de; out.ate = ate; out.geradoEm = agora();
       return out;
     },
+    // ---- puxadores (demonstração: 3 puxadores de exemplo, viagens tiradas das linhas da rotina) ----
+    puxadorConsulta: function (cpf, comp) {
+      var p = puxDemoPorCpf(cpf), c = puxComp(comp), conf = puxConfDe(c.comp, p.promax);
+      return { puxador: { nome: p.nome, promax: p.promax, cidade: p.cidade }, comp: c.comp, de: c.de, ate: c.ate, comps: c.comps,
+        viagens: puxViagensDemo(c.de, c.ate).filter(function (v) { return v.puxador === p.nome; }).map(puxSemNome),
+        confirmacao: conf, podeConfirmar: !conf && !R.competenciaTravada(c.comp, db().config), prazo: R.prazoDaCompetencia(c.comp, db().config.diaPrazo) };
+    },
+    puxadorConfirmar: function (cpf, comp, situacao, obs) {
+      var p = puxDemoPorCpf(cpf), c = puxComp(comp);
+      obs = String(obs || '').trim().slice(0, 500);
+      if (['CONFIRMADO', 'DIVERGENCIA'].indexOf(situacao) < 0) throw new Error('Escolha se está tudo certo ou se tem diferença.');
+      if (situacao === 'DIVERGENCIA' && obs.length < 5) throw new Error('Escreva na observação o que está diferente.');
+      if (puxConfDe(c.comp, p.promax)) throw new Error('Você já enviou a confirmação de ' + R.nomeCompetencia(c.comp) + '. Só pode enviar 1 vez por mês.');
+      var n = puxViagensDemo(c.de, c.ate).filter(function (v) { return v.puxador === p.nome; }).length;
+      var reg = { comp: c.comp, promax: p.promax, nome: p.nome, situacao: situacao, obs: obs, viagens: String(n), enviado_em: agora() };
+      (db().puxConf = db().puxConf || []).push(reg); salvarDb();
+      return { situacao: situacao, obs: obs, viagens: reg.viagens, enviado_em: reg.enviado_em };
+    },
+    puxadoresAdmin: function (comp) {
+      exigir(['ADMIN', 'GESTOR', 'VISUALIZADOR']);
+      var c = puxComp(comp), vs = puxViagensDemo(c.de, c.ate), nomes = PUX_DEMO.map(function (p) { return p.nome; });
+      var fora = {}; vs.forEach(function (v) { if (nomes.indexOf(v.puxador) < 0) (fora[v.puxador] = fora[v.puxador] || []).push(puxSemNome(v)); });
+      return { comp: c.comp, de: c.de, ate: c.ate, comps: c.comps, total: vs.length, repetidos: [],
+        puxadores: PUX_DEMO.map(function (p) {
+          return { nome: p.nome, promax: p.promax, cidade: p.cidade, temCpf: true, confirmacao: puxConfDe(c.comp, p.promax),
+            viagens: vs.filter(function (v) { return v.puxador === p.nome; }).map(puxSemNome) };
+        }),
+        semCadastro: Object.keys(fora).map(function (n) { return { nome: n, viagens: fora[n] }; }) };
+    },
+    puxadorLimparConfirmacao: function (comp, promax) {
+      var u = exigir(['ADMIN']);
+      db().puxConf = (db().puxConf || []).filter(function (x) { return !(x.comp === comp && x.promax === promax); }); salvarDb();
+      auditar(u.nome, 'LIBERAR', 'Confirmação do puxador ' + promax + ' (' + comp + ')', 'apagada para ele enviar de novo');
+      return true;
+    },
     resetarDemo: function () { apagar(CHAVE_DB); cacheDb = null; return true; }
   };
 
@@ -402,6 +470,10 @@
     rotinaPublica: function (de, ate) { return chamar('rotinaPublica', { de: de, ate: ate }); },
     importarBase: function (tipo, arquivo, cab, linhas) { return chamar('importarBase', { tipo: tipo, arquivo: arquivo, cab: cab, linhas: linhas }); },
     basesConferencia: function (de, ate) { return chamar('basesConferencia', { de: de, ate: ate }); },
+    puxadorConsulta: function (cpf, comp) { return chamar('puxadorConsulta', { cpf: cpf, comp: comp }); },
+    puxadorConfirmar: function (cpf, comp, situacao, obs) { return chamar('puxadorConfirmar', { cpf: cpf, comp: comp, situacao: situacao, obs: obs }); },
+    puxadoresAdmin: function (comp) { return chamar('puxadoresAdmin', { comp: comp }); },
+    puxadorLimparConfirmacao: function (comp, promax) { return chamar('puxadorLimparConfirmacao', { comp: comp, promax: promax }); },
     resetarDemo: function () { return Promise.resolve(false); }
   };
 

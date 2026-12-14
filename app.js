@@ -547,7 +547,7 @@
     S.tela = tela;
     $$('#menu button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tela === tela); });
     fecharGaveta();
-    var f = { rotina: telaRotina, conferencia: telaConferencia, painel: telaPainel, xadrez: telaXadrez, colaboradores: telaColaboradores, historico: telaHistorico, usuarios: telaUsuarios }[tela];
+    var f = { rotina: telaRotina, conferencia: telaConferencia, puxadores: telaPuxadores, painel: telaPainel, xadrez: telaXadrez, colaboradores: telaColaboradores, historico: telaHistorico, usuarios: telaUsuarios }[tela];
     if ((tela === 'historico' || tela === 'usuarios') && S.recarregar) {
       S.recarregar = false;
       carregar().then(f);
@@ -2118,6 +2118,90 @@
         carregarConferencia(true);
         if (S.tela === 'conferencia') telaConferencia();
       });
+    });
+  }
+
+  // =====================================================================
+  // PUXADORES: visão do administrador (quantas puxadas cada um tem no mês e
+  // a confirmação que ele mandou pela Consulta dos Puxadores). Sem valores.
+  // =====================================================================
+  function linkPuxadores() { return location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'puxadores.html'; }
+  function telaPuxadores() {
+    var comp = S.comp;
+    if (!S.pux || S.pux.comp !== comp) {
+      S.pux = { comp: comp, carregando: true };
+      Api.puxadoresAdmin(comp).then(function (d) { S.pux = { comp: comp, dados: d }; })
+        .catch(function (e) { S.pux = { comp: comp, erro: e.message }; })
+        .then(function () { if (S.tela === 'puxadores') telaPuxadores(); });
+    }
+    var cab = '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Puxadores</h2>' +
+      '<p class="conf-ajuda">Puxadas lançadas no formulário dos puxadores no mês de pagamento, e a confirmação que cada um enviou. Os puxadores entram com o CPF e não veem valores.</p></div>' +
+      '<div class="acoes"><a class="btn principal" href="' + esc(linkPuxadores()) + '" target="_blank" rel="noopener">Abrir Consulta dos Puxadores ↗</a>' +
+      '<button class="btn" id="pxCopiar">Copiar link</button><button class="btn" id="pxExp">' + icone('baixar') + 'Exportar Excel</button><button class="btn" id="pxAtu">Atualizar</button></div></div>';
+    if (S.pux.carregando || S.pux.erro) {
+      $('#conteudo').innerHTML = '<div class="pagina">' + cab + (S.pux.erro ? '<div class="conf-erro"><b>Não consegui ler a planilha dos puxadores.</b><br>' + esc(S.pux.erro) + '</div>' : '<div class="carregando">Lendo a planilha dos puxadores…</div>') + '</div>';
+      ligarTopoPux(); return;
+    }
+    var d = S.pux.dados, f = S.pxBusca || '', aberto = S.pxAberto || {};
+    var conf = d.puxadores.filter(function (p) { return p.confirmacao && p.confirmacao.situacao === 'CONFIRMADO'; }).length;
+    var dif = d.puxadores.filter(function (p) { return p.confirmacao && p.confirmacao.situacao === 'DIVERGENCIA'; }).length;
+    var kp = [[d.puxadores.length, 'Puxadores no PAINEL'], [d.total, 'Viagens no mês (formulário)'], [conf, 'Confirmaram'], [dif, 'Informaram diferença'], [d.puxadores.length - conf - dif, 'Ainda não confirmaram']];
+    var lista = d.puxadores.filter(function (p) { return !f || R.norm([p.nome, p.promax, p.cidade].join(' ')).indexOf(R.norm(f)) >= 0; })
+      .sort(function (a, b) { return b.viagens.length - a.viagens.length || (a.nome < b.nome ? -1 : 1); });
+    var adm = perfil() === 'ADMIN';
+    var linhas = lista.map(function (p) {
+      var c = p.confirmacao, st = !c ? '<span class="px-st pend">Pendente</span>' : c.situacao === 'CONFIRMADO' ? '<span class="px-st ok">✔ Confirmou</span>' : '<span class="px-st dif">⚠ Diferença</span>';
+      var h = '<tr class="px-linha" data-px="' + esc(p.promax) + '"><td><b>' + esc(p.promax || '—') + '</b></td><td>' + esc(p.cidade) + '</td><td>' + esc(p.nome) + (p.temCpf ? '' : ' <small class="px-semcpf">sem CPF no PAINEL</small>') + '</td>' +
+        '<td class="px-num">' + p.viagens.length + '</td><td>' + st + (c ? '<small class="px-quando">' + esc(String(c.enviado_em).slice(8, 10) + '/' + String(c.enviado_em).slice(5, 7) + ' ' + String(c.enviado_em).slice(11, 16)) + ' · ' + esc(c.viagens) + ' viag.</small>' : '') + '</td>' +
+        '<td>' + esc(c && c.obs || '') + '</td><td style="white-space:nowrap">' + (c && adm ? '<button class="btn pequeno" data-liberar="' + esc(p.promax) + '" title="Apaga a confirmação para ele poder enviar de novo">Liberar</button> ' : '') +
+        '<button class="btn pequeno" data-ver="' + esc(p.promax) + '">' + (aberto[p.promax] ? 'Fechar' : 'Ver viagens') + '</button></td></tr>';
+      if (aberto[p.promax]) h += '<tr class="px-det"><td colspan="7">' + tabelaViagensPux(p.viagens) + '</td></tr>';
+      return h;
+    }).join('');
+    var alertas = '';
+    if (d.semCadastro.length) alertas += '<div class="px-alerta"><b>Puxadores do formulário que não estão no PAINEL</b> (não conseguem entrar na consulta e não entram na contagem do Excel): ' +
+      d.semCadastro.map(function (x) { return esc(x.nome) + ' (' + x.viagens.length + ')'; }).join(', ') + '. Cadastre no PAINEL com CPF e PROMAX, usando o mesmo nome do formulário.</div>';
+    if (d.repetidos.length) alertas += '<div class="px-alerta"><b>Mapas lançados mais de uma vez pelo mesmo puxador:</b> ' + d.repetidos.map(function (x) { return esc(x.mapa) + ' (' + x.vezes + 'x)'; }).join(', ') + '.</div>';
+    $('#conteudo').innerHTML = '<div class="pagina">' + cab +
+      '<div class="conf-kpis px-kpis">' + kp.map(function (k) { return '<div class="conf-kpi tem"><b style="color:var(--verde-inst)">' + num(k[0]) + '</b><span>' + k[1] + '</span></div>'; }).join('') + '</div>' + alertas +
+      '<div class="conf-filtros"><label class="busca">' + icone('lupa') + '<input id="pxBusca" placeholder="Nome, PROMAX ou cidade…" value="' + esc(f) + '"></label>' +
+      '<span class="conf-periodo">Competência ' + esc(R.nomeCompetencia(d.comp)) + ' · ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</span></div>' +
+      '<div class="tabela-wrap"><table class="lista conf-tabela px-tabela"><tr><th>PROMAX</th><th>Cidade</th><th>Puxador</th><th>Viagens</th><th>Confirmação</th><th>Observação do puxador</th><th></th></tr>' +
+      (linhas || '<tr><td colspan="7" class="conf-vazio">Nenhum puxador encontrado.</td></tr>') + '</table></div>' +
+      (d.semCadastro.length ? '<h3 class="px-sub">Viagens de quem não está no PAINEL</h3>' + d.semCadastro.map(function (x) { return '<p class="px-nome-fora"><b>' + esc(x.nome) + '</b></p>' + tabelaViagensPux(x.viagens); }).join('') : '') + '</div>';
+    ligarTopoPux();
+    $('#pxBusca').addEventListener('change', function () { S.pxBusca = this.value; telaPuxadores(); });
+    $$('[data-ver]').forEach(function (b) { b.addEventListener('click', function () { S.pxAberto = S.pxAberto || {}; S.pxAberto[b.dataset.ver] = !S.pxAberto[b.dataset.ver]; telaPuxadores(); }); });
+    $$('[data-liberar]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = d.puxadores.filter(function (x) { return x.promax === b.dataset.liberar; })[0];
+        abrirModal('Liberar nova confirmação', '<p>A confirmação de <b>' + esc(p.nome) + '</b> em ' + esc(R.nomeCompetencia(d.comp)) + ' será apagada e ele poderá enviar de novo.</p>',
+          '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="pxSim">Liberar</button>');
+        $('#pxSim').addEventListener('click', function () {
+          Api.puxadorLimparConfirmacao(d.comp, p.promax).then(function () { fecharModal(); aviso('Liberado: ' + p.nome + ' pode confirmar de novo.', 'ok'); S.pux = null; telaPuxadores(); }).catch(falhou);
+        });
+      });
+    });
+  }
+  function tabelaViagensPux(vs) {
+    if (!vs.length) return '<p class="conf-ajuda">Nenhuma viagem neste mês.</p>';
+    return '<table class="px-viagens"><tr><th>Data</th><th>Motorista da entrega</th><th>Mapa</th><th>Placa</th><th>Observação</th></tr>' +
+      vs.map(function (v) { return '<tr><td>' + R.dataBR(v.data) + '</td><td>' + esc(v.motorista) + '</td><td>' + esc(v.mapa) + '</td><td>' + esc(v.placa) + '</td><td>' + esc(v.obs) + '</td></tr>'; }).join('') + '</table>';
+  }
+  function ligarTopoPux() {
+    $('#pxAtu').addEventListener('click', function () { S.pux = null; telaPuxadores(); });
+    $('#pxCopiar').addEventListener('click', function () {
+      var l = linkPuxadores();
+      (navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject()).then(function () { aviso('Link copiado: ' + l, 'ok'); }, function () { prompt('Copie o link:', l); });
+    });
+    $('#pxExp').addEventListener('click', function () {
+      var d = S.pux && S.pux.dados; if (!d) return;
+      var res = d.puxadores.map(function (p) { var c = p.confirmacao; return [p.promax, p.cidade, p.nome, p.viagens.length, c ? (c.situacao === 'CONFIRMADO' ? 'CONFIRMOU' : 'DIFERENÇA') : 'PENDENTE', c ? c.enviado_em : '', c ? c.obs : '']; });
+      var vs = []; d.puxadores.forEach(function (p) { p.viagens.forEach(function (v) { vs.push([p.promax, p.nome, R.dataBR(v.data), v.motorista, v.mapa, v.placa, v.obs]); }); });
+      d.semCadastro.forEach(function (x) { x.viagens.forEach(function (v) { vs.push(['', x.nome + ' (fora do PAINEL)', R.dataBR(v.data), v.motorista, v.mapa, v.placa, v.obs]); }); });
+      exportar('Puxadores ' + d.comp + '.xlsx', [
+        { nome: 'Resumo', cabecalho: ['PROMAX', 'CIDADE', 'PUXADOR', 'VIAGENS', 'CONFIRMAÇÃO', 'ENVIADO EM', 'OBSERVAÇÃO'], linhas: res },
+        { nome: 'Viagens', cabecalho: ['PROMAX', 'PUXADOR', 'DATA', 'MOTORISTA ENTREGA', 'MAPA', 'PLACA', 'OBSERVAÇÃO'], linhas: vs }]);
     });
   }
 

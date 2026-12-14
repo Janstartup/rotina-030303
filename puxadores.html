@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consulta dos Puxadores — ROTINA 03.03.03</title>
+  <link rel="stylesheet" href="style.css?v=10">
+  <style>
+    body { background: var(--fundo-app); }
+    .pux { max-width: 760px; margin: 16px auto; padding: 0 12px 48px; }
+    .card { background: #fff; border: 1px solid var(--linha-card); border-radius: 14px; padding: 18px; margin-bottom: 12px; box-shadow: var(--sombra); }
+    .card h2 { margin: 0 0 4px; font-size: 20px; color: var(--azul-noite); }
+    .card .sub { color: #5f6368; font-size: 15px; margin: 0 0 14px; }
+    .entrar label { display: block; font-size: 14px; font-weight: 700; color: #374151; margin-bottom: 6px; }
+    .entrar input { width: 100%; box-sizing: border-box; font-size: 22px; letter-spacing: 1px; padding: 12px 14px; border: 1px solid var(--linha-card); border-radius: 10px; }
+    .entrar input:focus { outline: 2px solid var(--verde-inst); border-color: transparent; }
+    .entrar .btn { width: 100%; margin-top: 12px; font-size: 17px; padding: 12px; justify-content: center; }
+    .erro-msg { color: #b91c1c; background: #fdecec; border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 15px; }
+    .quem { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+    .quem h2 { font-size: 21px; }
+    .etiquetas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .etq { background: #eef7f1; color: #116b31; border: 1px solid #cdebd7; border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 700; }
+    .sair { font-size: 14px; padding: 6px 12px; white-space: nowrap; }
+    .mes { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 700; color: #374151; margin-top: 14px; }
+    .mes select { font-size: 17px; padding: 10px 12px; border: 1px solid var(--linha-card); border-radius: 10px; background: #fff; }
+    .total { display: flex; align-items: baseline; gap: 10px; margin: 16px 0 4px; }
+    .total b { font-size: 52px; line-height: 1; color: var(--verde-inst); }
+    .total span { font-size: 18px; color: #374151; font-weight: 700; }
+    .periodo { font-size: 14px; color: #6b7280; }
+    .viagem { display: grid; grid-template-columns: 74px 1fr; gap: 4px 12px; padding: 12px 0; border-top: 1px solid #eef0f3; }
+    .viagem:first-child { border-top: 0; }
+    .v-data { grid-row: span 3; text-align: center; background: #f4fbf6; border: 1px solid #d5eedd; border-radius: 10px; padding: 6px 4px; align-self: start; }
+    .v-data b { display: block; font-size: 22px; color: #116b31; }
+    .v-data small { font-size: 12px; color: #4b5563; text-transform: uppercase; }
+    .v-mot { font-size: 16px; font-weight: 700; color: #111827; }
+    .v-info { font-size: 15px; color: #374151; }
+    .v-info .placa { font-family: Consolas, monospace; font-weight: 700; }
+    .v-obs { font-size: 14px; color: #6b4e00; background: #fff8e6; border-radius: 6px; padding: 3px 8px; justify-self: start; }
+    .nenhuma { text-align: center; color: #6b7280; padding: 18px 0; font-size: 16px; }
+    .conf h2 { font-size: 18px; }
+    .opcoes { display: grid; gap: 8px; margin: 10px 0; }
+    .opcao { display: flex; gap: 10px; align-items: center; border: 2px solid var(--linha-card); border-radius: 12px; padding: 12px 14px; font-size: 16px; cursor: pointer; }
+    .opcao input { width: 20px; height: 20px; }
+    .opcao.marcada.ok { border-color: var(--verde-inst); background: #f0faf3; }
+    .opcao.marcada.dif { border-color: #e0a100; background: #fff8e6; }
+    .conf textarea { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px 12px; border: 1px solid var(--linha-card); border-radius: 10px; min-height: 90px; font-family: inherit; }
+    .conf .btn { width: 100%; justify-content: center; font-size: 17px; padding: 12px; margin-top: 10px; }
+    .nota { font-size: 14px; color: #6b7280; margin: 8px 0 0; }
+    .enviado { border-radius: 12px; padding: 14px; font-size: 16px; }
+    .enviado.ok { background: #f0faf3; border: 1px solid #b9e2c6; color: #10582a; }
+    .enviado.dif { background: #fff8e6; border: 1px solid #f2d48a; color: #5c3d00; }
+    .enviado p { margin: 6px 0 0; font-size: 15px; }
+    .certeza { background: #fff8e6; border: 1px solid #f2d48a; border-radius: 10px; padding: 12px; margin-top: 10px; font-size: 15px; }
+    .certeza .linha-btn { display: flex; gap: 8px; margin-top: 10px; }
+    .certeza .linha-btn .btn { margin: 0; }
+  </style>
+</head>
+<body>
+  <header class="faixa">
+    <div class="faixa-titulo">
+      <h1>Consulta dos Puxadores</h1>
+      <p>GRANDOURADOS · PUXADAS DO MÊS</p>
+    </div>
+  </header>
+
+  <main class="pux" id="app">
+    <p style="text-align:center;color:#5f6368">Carregando…</p>
+  </main>
+
+  <div class="aviso" id="aviso" hidden></div>
+
+  <script src="config.js?v=10"></script>
+  <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="demo-data.js"><\/script>');</script>
+  <script src="regras.js?v=10"></script>
+  <script src="api.js?v=10"></script>
+  <script src="puxadores.js?v=10"></script>
+</body>
+</html>
