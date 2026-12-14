@@ -510,3 +510,48 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
   .modal-caixa { border-radius: 0; max-height: 100vh; height: 100vh; }
   .barra-h { grid-template-columns: 110px 1fr 32px; }
 }
+
+/* ---------- Conferência das bases ---------- */
+.conf-ajuda { margin: 4px 0 0; font-size: 13px; color: #555; max-width: 760px; }
+.conf-bases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.conf-base { border: 1px solid var(--linha-card); border-left: 4px solid var(--verde-inst); border-radius: 10px; padding: 10px 12px; background: #fff; display: flex; flex-direction: column; gap: 3px; }
+.conf-base b { font-size: 14px; }
+.conf-base span { font-size: 13px; color: #333; }
+.conf-base small { font-size: 12px; color: #6b7280; }
+.conf-base.vazia { border-left-color: #d1d5db; background: #fafafa; }
+.conf-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.conf-kpi { border: 1px solid var(--linha-card); background: #fff; border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.conf-kpi b { font-size: 22px; color: #9ca3af; }
+.conf-kpi span { font-size: 12px; color: #444; line-height: 1.25; }
+.conf-kpi.tem b { color: var(--vermelho); }
+.conf-kpi:hover { background: #f9fafb; }
+.conf-kpi.ativo { border-color: var(--verde-inst); box-shadow: 0 0 0 2px #cdebd7 inset; background: #f4fbf6; }
+.conf-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.conf-filtros .busca { border: 1px solid var(--linha-card); border-radius: 8px; padding: 0 8px; background: #fff; }
+.conf-ok { font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.conf-periodo { margin-left: auto; font-size: 12px; color: #6b7280; }
+.conf-tabela td { font-size: 12.5px; }
+.conf-tabela tr.conferido td { opacity: .55; }
+.conf-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: #fff4e5; color: #9a5b00; white-space: nowrap; }
+.conf-tag.t-FALTA, .conf-tag.t-NAO_GERA { background: #fde8e8; color: #9b1c1c; }
+.conf-tag.t-SEM_BASE { background: #eef2ff; color: #3730a3; }
+.conf-tag.t-MOTORISTA { background: #fdf2f8; color: #9d174d; }
+.conf-vazio { text-align: center; padding: 24px !important; color: #6b7280; }
+.conf-erro { background: #fff4f4; border: 1px solid #f5b5b5; color: #9b1c1c; border-radius: 8px; padding: 12px; font-size: 13px; }
+.conf-erro-txt { color: var(--vermelho); }
+.conf-ok-txt { color: #17803a; }
+.conf-regras { font-size: 12.5px; color: #444; margin: 0 0 10px; padding-left: 18px; }
+.conf-zona { display: block; border: 2px dashed #b6c2d9; border-radius: 12px; padding: 22px; text-align: center; cursor: pointer; background: #f8fafc; }
+.conf-zona.sobre { border-color: var(--verde-inst); background: #f0faf3; }
+.conf-zona input { display: none; }
+.conf-zona span { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: #374151; }
+.conf-zona svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+.conf-previa { margin-top: 12px; }
+.conf-previa td.st { font-size: 12px; }
+@media (max-width: 1100px) { .conf-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .conf-bases { grid-template-columns: 1fr; } .conf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .conf-periodo { margin-left: 0; } }
+.pagina .ferr-simples .acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pagina .ferr-simples .acoes .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.pagina .ferr-simples .acoes .btn svg { display: inline-block; width: 16px; height: 16px; margin: 0; }
+.mini-btn.ocu.on, .mini-btn.ocu:hover { background: #f1ecff; border-color: #b9a6f0; color: #5b3cc4; }
+.motivo.oculto { color: #5b3cc4; }

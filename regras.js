@@ -185,12 +185,12 @@
   }
 
   // ---------- registro ----------
-  var CAMPOS_PESSOA = ['mot', 'mot2', 'aj1', 'aj2', 'aj3'];
+  var CAMPOS_PESSOA = ['mot', 'mot2', 'aj1', 'aj2', 'aj3', 'aj4'];
   function registroVazio() {
     return {
       id: '', data: '', mapa: '', placa: '',
       mot_cod: null, mot_nome: '', mot2_cod: null, mot2_nome: '',
-      aj1_cod: null, aj1_nome: '', aj2_cod: null, aj2_nome: '', aj3_cod: null, aj3_nome: '',
+      aj1_cod: null, aj1_nome: '', aj2_cod: null, aj2_nome: '', aj3_cod: null, aj3_nome: '', aj4_cod: null, aj4_nome: '',
       promax: '', obs: '', origem: 'MANUAL', online: null, online_conferido: false, form_hora: '',
       editado_no_site: false, excluido: false,
       criado_por: '', criado_em: '', alterado_por: '', alterado_em: ''
@@ -224,7 +224,7 @@
     }
     var c = {
       mot: col('MOTORISTA'), mot2: col('MOTORISTA 2'), data: col('DATA'), mapa: col('MAPA'),
-      placa: col('PLACA'), aj1: col('AJUDANTE 1'), aj2: col('AJUDANTE 2'), aj3: col('AJUDANTE 3'),
+      placa: col('PLACA'), aj1: col('AJUDANTE 1'), aj2: col('AJUDANTE 2'), aj3: col('AJUDANTE 3'), aj4: col('AJUDANTE 4'),
       promax: col('PROMAX'), obs: col('OBS')
     };
     var dataAba = '';
@@ -246,6 +246,7 @@
       r.aj1_nome = norm(v(c.aj1)); r.aj1_cod = cod(c.aj1);
       r.aj2_nome = norm(v(c.aj2)); r.aj2_cod = cod(c.aj2);
       r.aj3_nome = norm(v(c.aj3)); r.aj3_cod = cod(c.aj3);
+      r.aj4_nome = norm(v(c.aj4)); r.aj4_cod = cod(c.aj4);
       var pm = norm(v(c.promax));
       r.promax = pm.indexOf('OK') === 0 ? 'OK' : '';
       r.obs = norm(v(c.obs));
@@ -321,14 +322,14 @@
       } else avisos.push(linhaTxt + ': sem motorista.');
 
       var pessoas = lerCampoPessoas(L[c.aj1]).concat(c.aj2 >= 0 ? lerCampoPessoas(L[c.aj2]) : []);
-      var slots = ['aj1', 'aj2', 'aj3'], s = 0;
+      var slots = ['aj1', 'aj2', 'aj3', 'aj4'], s = 0;
       pessoas.forEach(function (p) {
         var res = resolver(cad, p, 'AJ');
         if (!res.achou) avisos.push(linhaTxt + ': ajudante "' + (p.cod || '') + ' ' + (p.texto || '') + '" não encontrado no cadastro.');
         if (res.funcao === 'MOTORISTA' && !r.mot2_nome) { r.mot2_cod = res.cod; r.mot2_nome = res.nome; return; }
         if (r.mot_cod != null && res.cod === r.mot_cod && res.funcao === 'MOTORISTA') return; // repetiu o motorista
         if (s < slots.length) { r[slots[s] + '_cod'] = res.cod; r[slots[s] + '_nome'] = res.nome; s++; }
-        else avisos.push(linhaTxt + ': mais de 3 ajudantes, sobrou ' + res.nome);
+        else avisos.push(linhaTxt + ': mais de 4 ajudantes, sobrou ' + res.nome);
       });
       var chave = mapaValido(r.mapa) ? r.mapa : 'X' + r.data + '|' + r.mot_cod + '|' + r.placa;
       if (porMapa[chave]) ignoradas.duplicadas++; // fica a resposta mais recente

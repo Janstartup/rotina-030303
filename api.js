@@ -28,7 +28,7 @@
   var ROTULOS = {
     data: 'Data', mapa: 'Mapa', placa: 'Placa', mot_cod: 'Cód. motorista', mot_nome: 'Motorista',
     mot2_cod: 'Cód. motorista 2', mot2_nome: 'Motorista 2', aj1_cod: 'Cód. ajud. 1', aj1_nome: 'Ajudante 1',
-    aj2_cod: 'Cód. ajud. 2', aj2_nome: 'Ajudante 2', aj3_cod: 'Cód. ajud. 3', aj3_nome: 'Ajudante 3',
+    aj2_cod: 'Cód. ajud. 2', aj2_nome: 'Ajudante 2', aj3_cod: 'Cód. ajud. 3', aj3_nome: 'Ajudante 3', aj4_cod: 'Cód. ajud. 4', aj4_nome: 'Ajudante 4',
     promax: 'PROMAX', obs: 'OBS', origem: 'Origem', excluido: 'Excluído'
   };
   function diferencas(a, b) {
@@ -88,7 +88,7 @@
     if (!cacheDb) cacheDb = ler(CHAVE_DB) || semear();
     return cacheDb;
   }
-  function salvarDb() { gravar(CHAVE_DB, cacheDb); }
+  function salvarDb() { return gravar(CHAVE_DB, cacheDb); }
   function auditar(usuario, acao, alvoTxt, detalhe) {
     db().auditoria.push({ quando: agora(), usuario: usuario, acao: acao, alvo: alvoTxt, detalhe: detalhe });
   }
@@ -263,6 +263,25 @@
       return consultaLocal(db(), termo, de, ate);
     },
     rotinaPublica: function (de, ate) { return rotinaPublicaLocal(db().registros, de, ate); },
+    // bases da conferência (no modo planilha ficam na planilha do chat)
+    importarBase: function (tipo, arquivo, cab, linhas) {
+      var u = exigir(['ADMIN', 'GESTOR']), C = window.Conferencia, t = C.TIPOS[tipo];
+      if (!t) throw new Error('Tipo de base desconhecido.');
+      var b = db().bases = db().bases || {};
+      b[tipo] = C.mesclarTabela(b[tipo], tipo, cab, linhas);
+      var detalhe = linhas.length + ' linhas no arquivo · ' + b[tipo].linhas.length + ' na aba ' + t.aba;
+      (db().importacoes = db().importacoes || []).unshift({ quando: agora().slice(0, 16), pasta: 'site · ' + t.nome + ' (' + u.nome + ')', arquivo: arquivo, resultado: 'OK', detalhe: detalhe });
+      auditar(u.nome, 'IMPORTAR', 'Base ' + t.nome + ': ' + arquivo, detalhe);
+      if (!salvarDb()) throw new Error('O navegador não tem espaço para guardar essa base no modo demonstração.');
+      return { aba: t.aba, linhasArquivo: linhas.length, linhasAba: b[tipo].linhas.length, detalhe: detalhe };
+    },
+    basesConferencia: function (de, ate) {
+      exigir(['ADMIN', 'GESTOR', 'VISUALIZADOR']);
+      var out = window.Conferencia.extrairDeTabelas(db().bases || {}, de, ate);
+      out.importacoes = copia(db().importacoes || []);
+      out.de = de; out.ate = ate; out.geradoEm = agora();
+      return out;
+    },
     resetarDemo: function () { apagar(CHAVE_DB); cacheDb = null; return true; }
   };
 
@@ -276,6 +295,7 @@
     registros.forEach(function (r) {
       if (r.excluido || !r.data || r.data < de || r.data > ate) return;
       var os = String(r.obs || '').trim().toUpperCase(), okGestor = /^OK\b/.test(os); // "OK" do gestor = conferido
+      if (/^OCULTO\b/.test(os)) return; // em confirmação: não aparece para os colaboradores
     var div = !okGestor && R.divergeDoFormulario(r);
       linhas.push({
         data: r.data, mapa: r.mapa, placa: r.placa, origem: r.origem,
@@ -380,6 +400,8 @@
     salvarUsuario: function (u) { return chamar('salvarUsuario', { usuario: u }); },
     consultaPublica: function (termo, de, ate) { return chamar('consultaPublica', { termo: termo, de: de, ate: ate }); },
     rotinaPublica: function (de, ate) { return chamar('rotinaPublica', { de: de, ate: ate }); },
+    importarBase: function (tipo, arquivo, cab, linhas) { return chamar('importarBase', { tipo: tipo, arquivo: arquivo, cab: cab, linhas: linhas }); },
+    basesConferencia: function (de, ate) { return chamar('basesConferencia', { de: de, ate: ate }); },
     resetarDemo: function () { return Promise.resolve(false); }
   };
 
