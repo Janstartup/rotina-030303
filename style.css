@@ -599,3 +599,16 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .lanc-tabela .lc-av { min-width: 120px; }
 .lanc-tabela .lc-av .conf-tag { white-space: normal; margin-bottom: 2px; }
 .conf-tag.t-OK { background: #e3f6e8; color: #157a39; }
+
+/* matriz por imagem: conferir antes de importar */
+.img-conf { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+.img-topo { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13px; }
+.img-topo small { color: #6b7280; }
+.img-rol { overflow: auto; max-height: 46vh; margin-top: 8px; }
+.img-conf td { padding: 2px 4px; }
+.img-conf input, .img-conf select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; }
+.img-conf .duv { background: #fff3bf; border-color: #d9a400; }
+/* lançamento rápido: caixinha com a emissão do mapa */
+.lanc-emissao { min-width: 118px; text-align: center; font: 700 20px var(--fonte); padding: 7px 10px; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #f8fafc; color: #6b7280; }
+.lanc-emissao.ok { background: #ecfdf3; border-color: #86c99b; color: #14532d; }
+.lanc-emissao.alerta { background: #fff3bf; border-color: #d9a400; color: #713f12; }

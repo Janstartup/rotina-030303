@@ -2071,17 +2071,28 @@
     var prontos = [];
     abrirModal('Importar bases da conferência',
       '<p class="conf-ajuda" style="margin-top:0">Escolha um ou mais arquivos: <b>matriz do dia</b> (CSV), <b>03.11.20</b> e <b>03.11.29</b> (CSV/Excel do Promax), ' +
-      '<b>rotas do BEES</b> (routes-data…csv) ou <b>planificador BEES</b>. O site reconhece o tipo sozinho.</p>' +
+      '<b>rotas do BEES</b> (routes-data…csv) ou <b>planificador BEES</b>. O site reconhece o tipo sozinho. A <b>matriz</b> também pode ser <b>imagem</b> (JPG ou PNG): o site lê e você confere antes de importar.</p>' +
       '<ul class="conf-regras"><li>Matriz e 03.11.29: substituem os dias que vierem no arquivo.</li><li>03.11.20: atualiza cada mapa do arquivo (fase, placa, motorista).</li>' +
       '<li>Rotas do BEES: atualiza cada rota (mapa) do arquivo.</li><li>Planificador: substitui a aba inteira.</li></ul>' +
-      '<label class="conf-zona" id="cfZona"><input type="file" id="cfArquivos" multiple accept=".csv,.txt,.xlsx,.xls,.xlsb,.xlsm"><span>' + icone('subir') +
+      '<label class="conf-zona" id="cfZona"><input type="file" id="cfArquivos" multiple accept=".csv,.txt,.xlsx,.xls,.xlsb,.xlsm,.jpg,.jpeg,.png,.webp"><span>' + icone('subir') +
       '<b>Clique para escolher</b> ou arraste os arquivos aqui</span></label><div id="cfPrevia"></div>',
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="cfEnviar" disabled>Importar</button>');
     $('#modal .modal-caixa').classList.add('larga');
     function preparar(files) {
       $('#cfPrevia').innerHTML = '<div class="carregando">Lendo os arquivos…</div>';
-      Promise.all(Array.prototype.map.call(files, CF.prepararArquivo)).then(function (grupos) {
+      var todos = Array.prototype.slice.call(files), fotos = todos.filter(MI.ehImagem);
+      Promise.all(todos.filter(function (f) { return !MI.ehImagem(f); }).map(CF.prepararArquivo)).then(function (grupos) {
         prontos = [].concat.apply([], grupos);
+        var ctx = contextoImagem(prontos);
+        // uma imagem por vez: o leitor é um só
+        return fotos.reduce(function (pr, f, i) {
+          return pr.then(function () {
+            return MI.preparar(f, ctx, function (t) {
+              var el = $('#cfPrevia .carregando'); if (el) el.textContent = 'Imagem ' + (i + 1) + ' de ' + fotos.length + ': ' + t;
+            });
+          }).then(function (g) { prontos = prontos.concat(g); });
+        }, Promise.resolve());
+      }).then(function () {
         desenhar();
       }).catch(function (e) { $('#cfPrevia').innerHTML = '<div class="conf-erro">' + esc(e.message) + '</div>'; });
     }
@@ -2090,11 +2101,12 @@
       $('#cfPrevia').innerHTML = '<table class="lista conf-previa"><tr><th>Arquivo</th><th>Tipo</th><th>Linhas</th><th>Datas</th><th>Situação</th></tr>' +
         prontos.map(function (a, i) {
           return '<tr><td>' + esc(a.arquivo) + (a.aba ? ' <small>(' + esc(a.aba) + ')</small>' : '') + '</td><td>' +
-            (a.erro ? '—' : '<select data-i="' + i + '">' + ops.map(function (t) { return '<option value="' + t + '"' + (t === a.tipo ? ' selected' : '') + '>' + esc(CF.TIPOS[t].nome) + '</option>'; }).join('') + '</select>' + (a.palpite ? ' <small>(pelo nome)</small>' : '')) +
-            '</td><td>' + (a.erro ? '' : num(a.linhas.length)) + '</td><td>' + (a.de ? R.dataBR(a.de) + (a.ate !== a.de ? ' a ' + R.dataBR(a.ate) : '') : '') + '</td>' +
-            '<td class="st" data-st="' + i + '">' + (a.erro ? '<span class="conf-erro-txt">' + esc(a.erro) + '</span>' : a.feito ? a.feito : 'Pronto') + '</td></tr>';
-        }).join('') + '</table>';
-      $$('#cfPrevia select').forEach(function (s) { s.addEventListener('change', function () { prontos[Number(s.dataset.i)].tipo = s.value; }); });
+            (a.erro ? '—' : a.imagem ? 'Matriz do dia (imagem)' : '<select data-i="' + i + '">' + ops.map(function (t) { return '<option value="' + t + '"' + (t === a.tipo ? ' selected' : '') + '>' + esc(CF.TIPOS[t].nome) + '</option>'; }).join('') + '</select>' + (a.palpite ? ' <small>(pelo nome)</small>' : '')) +
+            '</td><td>' + (a.erro ? '' : num(a.imagem ? a.imagem.linhas.length : a.linhas.length)) + '</td><td>' + (a.de ? R.dataBR(a.de) + (a.ate !== a.de ? ' a ' + R.dataBR(a.ate) : '') : '') + '</td>' +
+            '<td class="st" data-st="' + i + '">' + (a.erro ? '<span class="conf-erro-txt">' + esc(a.erro) + '</span>' : a.feito ? a.feito : a.imagem ? 'Confira abaixo' : 'Pronto') + '</td></tr>';
+        }).join('') + '</table>' + prontos.map(function (a, i) { return a.imagem && !a.feito ? conferirImagem(a, i) : ''; }).join('');
+      ligarImagens(prontos, desenhar);
+      $$('#cfPrevia select[data-i]').forEach(function (s) { s.addEventListener('change', function () { prontos[Number(s.dataset.i)].tipo = s.value; }); });
       $('#cfEnviar').disabled = !prontos.some(function (a) { return !a.erro && !a.feito; });
     }
     $('#cfArquivos').addEventListener('change', function () { if (this.files.length) preparar(this.files); });
@@ -2103,7 +2115,11 @@
     ['dragleave', 'drop'].forEach(function (ev) { zona.addEventListener(ev, function () { zona.classList.remove('sobre'); }); });
     zona.addEventListener('drop', function (e) { e.preventDefault(); if (e.dataTransfer.files.length) preparar(e.dataTransfer.files); });
     $('#cfEnviar').addEventListener('click', function () {
-      var btn = this; btn.disabled = true;
+      var btn = this;
+      var ruim = prontos.filter(function (a) { return a.imagem && !a.feito && MI.pendencia(a.imagem); })[0];
+      if (ruim) { aviso(ruim.arquivo + ': ' + MI.pendencia(ruim.imagem), 'erro'); return; }
+      prontos.forEach(function (a) { if (a.imagem && !a.feito) { a.cab = MI.CAB; a.linhas = MI.paraLinhas(a.imagem); } });
+      btn.disabled = true; $$('#cfPrevia .img-conf').forEach(function (e) { e.remove(); });
       var fila = prontos.filter(function (a) { return !a.erro && !a.feito; }), erros = 0;
       fila.reduce(function (pr, a) {
         return pr.then(function () {
@@ -2123,6 +2139,69 @@
         if (S.tela === 'conferencia') telaConferencia();
         if (S.tela === 'lancamento') lancAtualizar();
       });
+    });
+  }
+
+  // ---------- matriz por imagem: o que ajuda a corrigir a leitura, e a tela de conferência ----------
+  var MI = window.MatrizImagem;
+  function contextoImagem(arquivos) {
+    var c = { mapas: {}, dias: {}, placas: {}, motoristas: S.cad.lista.filter(function (x) { return x.funcao === 'MOTORISTA'; }).map(function (x) { return x.nome; }) };
+    function placa(p) { p = R.normPlaca(p); if (p) c.placas[p] = 1; return p; }
+    function mapa(m, data, pl, frota) {
+      m = CF.chaveMapa(m); pl = placa(pl); if (!m) return;
+      var o = c.mapas[m] = c.mapas[m] || { data: '', placa: '', frota: '' };
+      if (data && (!o.data || data < o.data)) o.data = data;
+      if (pl) o.placa = pl;
+      if (frota) o.frota = frota;
+      if (data) c.dias[data] = 1;
+    }
+    function base(b) { return function (nome) { var i = b.cols.indexOf(nome); return function (l) { return i < 0 ? '' : l[i]; }; }; }
+    var d = (S.conf && S.conf.dados) || {}, f;
+    if (d.m031120) { f = base(d.m031120); var a = f('mapa'), b = f('data'), e = f('placa'), g = f('frota'); d.m031120.linhas.forEach(function (l) { mapa(a(l), b(l), e(l), g(l)); }); }
+    if (d.matriz) { f = base(d.matriz)('placa'); d.matriz.linhas.forEach(function (l) { placa(f(l)); }); }
+    ((S.dados && S.dados.xadrez) || []).forEach(function (x) { placa(x.placa); });
+    // arquivos escolhidos junto com a imagem também contam
+    arquivos.forEach(function (q) {
+      if (q.erro || (q.tipo !== '031120' && q.tipo !== 'matriz')) return;
+      var h = q.cab.map(R.norm), i = function (n) { return h.indexOf(n); };
+      q.linhas.forEach(function (l) {
+        if (q.tipo === 'matriz') placa(l[i('CARRO')]);
+        else mapa(l[i('MAPA')], CF.dataISO(l[i('EMISSAO')]), l[i('PLACA')], l[i('FROTA CADASTRO')]);
+      });
+    });
+    return c;
+  }
+  function conferirImagem(a, i) {
+    var im = a.imagem, n = im.linhas.filter(function (o) { return Object.keys(o.duv).length; }).length;
+    function campo(o, j, k, tam) {
+      return '<td><input data-img="' + i + '" data-l="' + j + '" data-k="' + k + '" value="' + esc(o[k]) + '" size="' + tam + '"' + (o.duv[k] ? ' class="duv" title="' + esc(o.duv[k]) + '"' : '') + '></td>';
+    }
+    var tem = ((S.conf && S.conf.dados && S.conf.dados.matriz) || { linhas: [] }).linhas.filter(function (l) { return im.data && l[0] === im.data; }).length;
+    return '<div class="img-conf"><div class="img-topo"><b>' + esc(a.arquivo) + '</b> <label>Data da matriz <input type="date" data-img="' + i + '" data-data value="' + esc(im.data) + '"></label>' +
+      (im.origemData && im.origemData !== 'título' ? '<small>data tirada: ' + esc(im.origemData) + '</small>' : '') + '</div>' +
+      '<p class="conf-ajuda">' + (n ? '<b>' + n + ' linha(s) com dúvida</b>, em amarelo. Passe o mouse para ver o motivo.' : 'Nenhuma dúvida na leitura.') + ' Compare com a imagem e corrija direto na tabela.' +
+      (im.cobre ? '' : ' A 03.11.20 deste dia ainda não foi importada, então confira os números dos mapas (ou escolha ela junto com a imagem).') +
+      (tem ? ' <b>Atenção:</b> já existe matriz deste dia (' + tem + ' mapas) e ela será substituída por esta.' : '') + '</p>' +
+      '<div class="img-rol"><table class="lista"><tr><th>Mapa</th><th>Placa</th><th>Motorista</th><th>Frota</th><th>Ordem</th><th>Cidade</th><th></th></tr>' +
+      im.linhas.map(function (o, j) {
+        return '<tr>' + campo(o, j, 'mapa', 6) + campo(o, j, 'placa', 7) + campo(o, j, 'motorista', 34) +
+          '<td><select data-img="' + i + '" data-l="' + j + '" data-k="frota"' + (o.duv.frota ? ' class="duv" title="' + esc(o.duv.frota) + '"' : '') + '>' + ['', 'FF', 'SPOT'].map(function (f) { return '<option' + (f === o.frota ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></td>' +
+          campo(o, j, 'ordem', 22) + campo(o, j, 'cidade', 20) + '<td><button type="button" class="btn pequeno" data-tirar="' + i + ',' + j + '" title="Tirar esta linha">×</button></td></tr>';
+      }).join('') + '</table></div></div>';
+  }
+  function ligarImagens(lista, desenhar) {
+    $$('#cfPrevia [data-k]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var o = lista[Number(el.dataset.img)].imagem.linhas[Number(el.dataset.l)], k = el.dataset.k;
+        o[k] = k === 'mapa' ? el.value.replace(/\D/g, '') : k === 'placa' ? R.normPlaca(el.value) : R.norm(el.value);
+        el.value = o[k]; delete o.duv[k]; el.classList.remove('duv'); el.title = '';
+      });
+    });
+    $$('#cfPrevia [data-data]').forEach(function (el) {
+      el.addEventListener('change', function () { var a = lista[Number(el.dataset.img)]; a.imagem.data = a.de = a.ate = el.value; a.imagem.origemData = ''; desenhar(); });
+    });
+    $$('#cfPrevia [data-tirar]').forEach(function (el) {
+      el.addEventListener('click', function () { var p = el.dataset.tirar.split(','); lista[Number(p[0])].imagem.linhas.splice(Number(p[1]), 1); desenhar(); });
     });
   }
 
@@ -2182,12 +2261,22 @@
       '<form class="lanc-barra" id="lcForm" autocomplete="off">' +
       '<label>Mapa<input id="lcMapa" inputmode="numeric" maxlength="6" placeholder="000000"></label>' +
       '<label>Cód. motorista<input id="lcMot" inputmode="numeric" maxlength="5"></label>' +
+      '<label>Emissão<output id="lcEmissao" class="lanc-emissao" for="lcMapa">—</output></label>' +
       '<button class="btn principal" type="submit">Adicionar</button>' +
       '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div></form>' +
       '<div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
     var iM = $('#lcMapa'), iC = $('#lcMot'), forcar = '';
+    // data de emissão do mapa (03.11.20); sem ela, diz de onde veio a data
+    function emissao(m) {
+      var el = $('#lcEmissao'), b = m.length === 6 && S.conf && !S.conf.carregando ? LC.buscar(lancIndice(), m) : null;
+      var pronto = m.length === 6 && S.conf && !S.conf.carregando;
+      el.textContent = b && b.data ? R.dataBR(b.data) : pronto ? 'não achei' : '—';
+      el.className = 'lanc-emissao' + (b && b.emissao ? ' ok' : pronto ? ' alerta' : '');
+      el.title = b && b.emissao ? 'Emissão na 03.11.20' : b && b.data ? 'O mapa não está na 03.11.20. Esta data é da ' + (b.dataMatriz ? 'matriz' : '03.11.29') + '.' : pronto ? 'Mapa sem data nas bases importadas' : '';
+    }
     function previa() {
+      emissao(R.normMapa(iM.value));
       var m = R.normMapa(iM.value), el = $('#lcPrevia'), n = iC.value.replace(/\D/g, '');
       if (m.length < 6) { el.innerHTML = ''; iC.placeholder = ''; return; }
       if (!S.conf || S.conf.carregando) { el.textContent = 'Lendo as bases…'; return; }

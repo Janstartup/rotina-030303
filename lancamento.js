@@ -50,7 +50,7 @@
     if (!g) return null;
     var z = g.matriz || {}, p = g.m031 || {}, x = g.px || {};
     var fora = CF.foraDaRotina(z.frota, p.frota, x.sup);
-    return { mapa: g.mapa, data: p.data || z.data || x.data || '', placa: z.placa || p.placa || x.placa || '', cidade: z.cidade || '',
+    return { mapa: g.mapa, emissao: p.data || '', data: p.data || z.data || x.data || '', placa: z.placa || p.placa || x.placa || '', cidade: z.cidade || '',
       motNome: z.mot || '', motCod: p.motCod || x.motCod || null, recarga: !!(z.recarga || p.recarga), fora: fora,
       naoGera: g.fases.indexOf('NAO GERA CARREGAMENTO') >= 0, temMatriz: !!g.matriz, tem031: !!g.m031,
       dataMatriz: z.data || '', placa031: p.placa || '' };
