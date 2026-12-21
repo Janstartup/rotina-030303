@@ -597,6 +597,8 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .lanc-tabela .lc-obs { width: 92px; }
 .lanc-tabela .lc-pes small { display: block; max-width: 124px; margin-top: 2px; font-size: 11.5px; line-height: 1.25; color: #374151; }
 .lanc-tabela .lc-av { min-width: 120px; }
+.lanc-tabela .lc-copiar { white-space: nowrap; }
+.lanc-tabela .lc-copiar.feito { background: #e3f6e8; border-color: #86c99b; color: #157a39; }
 .lanc-tabela .lc-av .conf-tag { white-space: normal; margin-bottom: 2px; }
 .conf-tag.t-OK { background: #e3f6e8; color: #157a39; }
 

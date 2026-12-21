@@ -2383,13 +2383,27 @@
       '<div class="acoes"><button class="btn verde" id="lcCopiar"' + (L.linhas.length ? '' : ' disabled') + '>' + icone('doc') + 'Copiar para colar na ROTINA</button>' +
       '<button class="btn" id="lcExcel"' + (L.linhas.length ? '' : ' disabled') + '>' + icone('baixar') + 'Exportar Excel</button>' +
       '<button class="btn perigo" id="lcLimpar"' + (L.linhas.length || L.fora.length ? '' : ' disabled') + '>Limpar lista</button></div></div>' +
-      (L.linhas.length ? '<div class="tabela-wrap"><table class="lista lanc-tabela"><tr><th>Motorista</th><th>Motorista 2</th><th>Data</th><th>Mapa</th><th>Placa</th><th>Ajudante 1</th><th>Ajudante 2</th><th>Ajudante 3</th><th>OBS</th><th>Avisos</th><th></th></tr>' +
+      (L.linhas.length ? '<div class="tabela-wrap"><table class="lista lanc-tabela"><tr><th>Motorista</th><th>Motorista 2</th><th>Data</th><th>Mapa</th><th>Placa</th><th>Ajudante 1</th><th>Ajudante 2</th><th>Ajudante 3</th><th>OBS</th><th>Avisos</th><th>Copiar</th><th></th></tr>' +
         L.linhas.map(function (r, i) {
           return '<tr>' + pessoa(r, i, 'mot', 'do motorista') + pessoa(r, i, 'mot2', 'do motorista 2') + campo(r, i, 'data', 'date', 'Data') + '<td><b>' + esc(r.mapa) + '</b></td>' + campo(r, i, 'placa', 'text', 'Placa') +
             pessoa(r, i, 'aj1', 'do ajudante 1') + pessoa(r, i, 'aj2', 'do ajudante 2') + pessoa(r, i, 'aj3', 'do ajudante 3') + campo(r, i, 'obs', 'text', 'OBS') +
             '<td class="lc-av">' + lancAvisos(r).map(function (a) { return '<span class="conf-tag ' + a[0] + '">' + esc(a[1]) + '</span>'; }).join(' ') + '</td>' +
+            '<td><button class="btn pequeno lc-copiar' + (r.copiado ? ' feito' : '') + '" data-copiar="' + i + '" aria-label="Copiar o mapa ' + esc(r.mapa) + '" title="Copia só esta linha, para colar na ROTINA">' + (r.copiado ? '✓ Copiado' : 'Copiar') + '</button></td>' +
             '<td><button class="btn pequeno perigo" data-tirar="' + i + '" aria-label="Tirar o mapa ' + esc(r.mapa) + '">×</button></td></tr>';
         }).join('') + '</table></div>' : '<p class="conf-vazio">A lista está vazia. Digite o primeiro mapa acima.</p>');
+    // com o mouse apertado, não redesenha: senão o clique num botão da linha se perderia
+    el.onmousedown = function () { S.lancMouse = true; window.addEventListener('mouseup', function () { setTimeout(function () { S.lancMouse = false; }, 0); }, { once: true }); };
+    function copiar(linhas, msg) {
+      navigator.clipboard.writeText(LC.paraColar(linhas.map(function (r) { return LC.saida(r, lancIndice()); }))).then(function () {
+        linhas.forEach(function (r) { r.copiado = true; }); guardarLanc(); lancLista(); msg();
+      }).catch(function () { aviso('O navegador não deixou copiar. Use Exportar Excel.', 'erro'); });
+    }
+    $$('[data-copiar]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var r = L.linhas[+b.dataset.copiar], f = LC.faltando(r);
+        copiar([r], function () { aviso('Mapa ' + r.mapa + ' copiado. Na ROTINA, clique na coluna A da linha vazia e aperte Ctrl+V.' + (f.length ? ' Atenção: falta ' + f.join(', ') + '.' : ''), f.length ? 'erro' : 'ok'); });
+      });
+    });
     $$('[data-tirar]', el).forEach(function (b) { b.addEventListener('click', function () { L.linhas.splice(+b.dataset.tirar, 1); guardarLanc(); lancLista(); $('#lcMapa').focus(); }); });
     $$('input[data-k]', el).forEach(function (inp) {
       inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
@@ -2405,9 +2419,11 @@
         } else if (k === 'placa') r.placa = R.normPlaca(inp.value);
         else if (k === 'obs') { r.obs = R.norm(inp.value); r.obsMexida = true; }
         else r[k] = inp.value;
+        r.copiado = false; // mudou depois de copiar: precisa copiar de novo
         guardarLanc();
         // espera o foco ir para o próximo campo antes de redesenhar, para o Tab continuar funcionando
-        setTimeout(function () {
+        setTimeout(function redesenhar() {
+          if (S.lancMouse) { setTimeout(redesenhar, 30); return; }
           var a = document.activeElement, q = a && a.dataset && a.dataset.k && el.contains(a) ? 'input[data-i="' + a.dataset.i + '"][data-k="' + a.dataset.k + '"]' : '';
           lancLista(); if (q && $(q, el)) { $(q, el).focus(); if ($(q, el).type === 'text') $(q, el).select(); }
         }, 0);
@@ -2415,9 +2431,7 @@
     });
     function avisarFalta(ok) { aviso(ok + (pend ? ' Atenção: ' + pend + ' com campo faltando.' : ''), pend ? 'erro' : 'ok'); }
     $('#lcCopiar').addEventListener('click', function () {
-      var t = LC.paraColar(L.linhas.map(function (r) { return LC.saida(r, lancIndice()); })), n = L.linhas.length;
-      navigator.clipboard.writeText(t).then(function () { avisarFalta(n + ' linha(s) copiada(s). Na ROTINA, clique na coluna A da primeira linha vazia e aperte Ctrl+V.'); })
-        .catch(function () { aviso('O navegador não deixou copiar. Use Exportar Excel.', 'erro'); });
+      copiar(L.linhas, function () { avisarFalta(L.linhas.length + ' linha(s) copiada(s). Na ROTINA, clique na coluna A da primeira linha vazia e aperte Ctrl+V.'); });
     });
     $('#lcExcel').addEventListener('click', function () {
       if (L.linhas.some(function (r) { return !r.data; })) { aviso('Preencha a data de todas as linhas antes de exportar.', 'erro'); return; }
