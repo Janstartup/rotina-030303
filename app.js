@@ -187,6 +187,7 @@
     $('#usuarioPerfil').textContent = PERFIL_NOME[perfil()] || perfil();
     $('#avatar').textContent = (S.sessao.usuario.nome || '?').replace(/[^A-Za-zÀ-ú\s]/g, '').trim().split(/\s+/).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase();
     $$('[data-so-admin]').forEach(function (e) { e.hidden = perfil() !== 'ADMIN'; });
+    $$('[data-so-gestao]').forEach(function (e) { e.hidden = perfil() !== 'ADMIN' && perfil() !== 'GESTOR'; });
     S.comp = R.competencia(R.hojeISO(), C.DIA_INICIO || 26);
     carregar().then(function () { irPara('rotina'); });
   }
@@ -547,7 +548,7 @@
     S.tela = tela;
     $$('#menu button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tela === tela); });
     fecharGaveta();
-    var f = { rotina: telaRotina, conferencia: telaConferencia, puxadores: telaPuxadores, painel: telaPainel, xadrez: telaXadrez, colaboradores: telaColaboradores, historico: telaHistorico, usuarios: telaUsuarios }[tela];
+    var f = { rotina: telaRotina, conferencia: telaConferencia, lancamento: telaLancamento, puxadores: telaPuxadores, painel: telaPainel, xadrez: telaXadrez, colaboradores: telaColaboradores, historico: telaHistorico, usuarios: telaUsuarios }[tela];
     if ((tela === 'historico' || tela === 'usuarios') && S.recarregar) {
       S.recarregar = false;
       carregar().then(f);
@@ -1556,9 +1557,15 @@
   // mesclado em A1:O2, cabeçalho na linha 3 com filtro, códigos em verde, PROMAX OK
   // em verde forte e VERIFICAR em vermelho, bordas tracejadas.
   function exportarRotina() {
-    var todos = registrosDoPeriodo();
     var datas = S.aba ? [S.aba] : datasDoPeriodo();
     if (!datas.length) { aviso('Não há linhas para exportar.', 'erro'); return; }
+    var MESES = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
+    var nome = S.aba ? 'ROTINA 03.03.03 ' + R.dataBR(S.aba).replace(/\//g, '-') + '.xlsx'
+      : S.comp.slice(5, 7) + '- ROTINA 03.03.03 ' + MESES[+S.comp.slice(5, 7) - 1] + '.xlsx';
+    gerarExcelRotina(registrosDoPeriodo(), datas, nome, function (r) { return valorTexto(r, colPorK('obs')); });
+  }
+  // todos: linhas; datas: um dia por aba; obsDe(r): texto da coluna OBS
+  function gerarExcelRotina(todos, datas, nome, obsDe) {
     aviso('Gerando o Excel…');
     carregarExcelJS().then(function (ExcelJS) {
       var wb = new ExcelJS.Workbook();
@@ -1599,7 +1606,7 @@
         });
         ws.autoFilter = temAj4 ? 'A3:Q3' : 'A3:O3';
         linhas.forEach(function (r, i) {
-          var obs = valorTexto(r, colPorK('obs'));
+          var obs = obsDe(r);
           var vals = [r.mot_nome || '', num(r.mot_cod), r.mot2_nome || '', num(r.mot2_cod), new Date(Date.UTC(+r.data.slice(0, 4), +r.data.slice(5, 7) - 1, +r.data.slice(8, 10))), num(r.mapa), r.placa || '',
             r.aj1_nome || '', num(r.aj1_cod), r.aj2_nome || '', num(r.aj2_cod), r.aj3_nome || '', num(r.aj3_cod), r.promax === 'OK' ? 'OK' : '', obs || ''];
           if (temAj4) vals.push(r.aj4_nome || '', num(r.aj4_cod));
@@ -1614,14 +1621,11 @@
             if (col === 5) c.numFmt = 'mm-dd-yy';
             if (col === 6) c.alignment = { horizontal: 'center' };
             if (col === 14) { c.alignment = { horizontal: 'center' }; if (v === 'OK') c.fill = fill(VERDE_OK); }
-            if (col === 15) { c.alignment = { horizontal: 'center' }; c.fill = fill(v === 'VERIFICAR' ? VERMELHO : (v === 'RECARGA' ? 'FFFFE699' : 'FFFFFFFF')); }
+            if (col === 15) { c.alignment = { horizontal: 'center' }; c.fill = fill(/VERIFICAR$/.test(v || '') ? VERMELHO : (v === 'RECARGA' ? 'FFFFE699' : 'FFFFFFFF')); }
           });
         });
       });
       return wb.xlsx.writeBuffer().then(function (buf) {
-        var MESES = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
-        var nome = S.aba ? 'ROTINA 03.03.03 ' + R.dataBR(S.aba).replace(/\//g, '-') + '.xlsx'
-          : S.comp.slice(5, 7) + '- ROTINA 03.03.03 ' + MESES[+S.comp.slice(5, 7) - 1] + '.xlsx';
         var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         var a = document.createElement('a');
         a.href = URL.createObjectURL(blob); a.download = nome;
@@ -1959,7 +1963,7 @@
     S.conf.promessa = Api.basesConferencia(p.de, p.ate).then(function (d) {
       S.conf.dados = d; S.conf.erro = ''; recalcularConferencia();
     }).catch(function (e) { S.conf.erro = e.message; S.confRes = null; })
-      .then(function () { S.conf.carregando = false; if (S.tela === 'conferencia') telaConferencia(); });
+      .then(function () { S.conf.carregando = false; if (S.tela === 'conferencia') telaConferencia(); if (S.tela === 'lancamento') lancAtualizar(); });
     return S.conf.promessa;
   }
   function recalcularConferencia() {
@@ -1971,7 +1975,7 @@
   }
   function ultimaImportacao(tipo) {
     var nome = R.norm(CF.TIPOS[tipo].nome), aba = CF.TIPOS[tipo].aba;
-    var pistas = { matriz: /MATRIZ/, '031120': /03\.?11\.?20|MAPAS/, router: /ROUTER|ROTAS|ROUTES/, planificador: /PLANIFICADOR/ }[tipo];
+    var pistas = { matriz: /MATRIZ/, '031120': /03\.?11\.?20|MAPAS/, '031129': /03\.?11\.?29|ROTINA_PROMAX/, router: /ROUTER|ROTAS|ROUTES/, planificador: /PLANIFICADOR/ }[tipo];
     return ((S.conf.dados && S.conf.dados.importacoes) || []).filter(function (i) {
       var t = R.norm(i.pasta + ' ' + i.arquivo + ' ' + i.detalhe);
       return t.indexOf(nome) >= 0 || t.indexOf('ABA ' + aba) >= 0 || pistas.test(t);
@@ -1981,7 +1985,7 @@
     var ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
     S.confF = S.confF || { tipo: '', data: '', busca: '', ok: false };
     var cab = '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Conferência das bases</h2>' +
-      '<p class="conf-ajuda">Compara a ROTINA (manual + online) com a <b>matriz do dia</b>, o <b>03.11.20</b> e as <b>rotas do BEES</b>. ' +
+      '<p class="conf-ajuda">Compara a ROTINA (manual + online) com a <b>matriz do dia</b>, o <b>03.11.20</b>, a <b>03.11.29</b> (rotina 030303 do Promax) e as <b>rotas do BEES</b>. ' +
       'O que você importa aqui também vira a base do chat da Central de Mapas.</p></div>' +
       '<div class="acoes">' + (ed ? '<button class="btn principal" id="cfImportar">' + icone('subir') + 'Importar arquivos</button>' : '') +
       '<button class="btn" id="cfAtualizar">Atualizar</button><button class="btn" id="cfExp">' + icone('baixar') + 'Exportar Excel</button></div></div>';
@@ -1996,7 +2000,7 @@
     }
     recalcularConferencia();
     var res = S.confRes, f = S.confF, p = periodo();
-    var cards = ['matriz', '031120', 'router'].map(function (t) {
+    var cards = ['matriz', '031120', '031129', 'router'].map(function (t) {
       var u = ultimaImportacao(t), dias = res.cobertura[t] || [];
       return '<div class="conf-base' + (dias.length ? '' : ' vazia') + '"><b>' + esc(CF.TIPOS[t].nome) + '</b>' +
         '<span>' + (dias.length ? dias.length + ' dia(s) com dados na competência · último ' + R.dataBR(dias[dias.length - 1]) : 'Sem dados nesta competência') + '</span>' +
@@ -2066,9 +2070,9 @@
   function abrirImportarBases() {
     var prontos = [];
     abrirModal('Importar bases da conferência',
-      '<p class="conf-ajuda" style="margin-top:0">Escolha um ou mais arquivos: <b>matriz do dia</b> (CSV), <b>03.11.20</b> (CSV/Excel do Promax), ' +
+      '<p class="conf-ajuda" style="margin-top:0">Escolha um ou mais arquivos: <b>matriz do dia</b> (CSV), <b>03.11.20</b> e <b>03.11.29</b> (CSV/Excel do Promax), ' +
       '<b>rotas do BEES</b> (routes-data…csv) ou <b>planificador BEES</b>. O site reconhece o tipo sozinho.</p>' +
-      '<ul class="conf-regras"><li>Matriz: substitui os dias que vierem no arquivo.</li><li>03.11.20: atualiza cada mapa do arquivo (fase, placa, motorista).</li>' +
+      '<ul class="conf-regras"><li>Matriz e 03.11.29: substituem os dias que vierem no arquivo.</li><li>03.11.20: atualiza cada mapa do arquivo (fase, placa, motorista).</li>' +
       '<li>Rotas do BEES: atualiza cada rota (mapa) do arquivo.</li><li>Planificador: substitui a aba inteira.</li></ul>' +
       '<label class="conf-zona" id="cfZona"><input type="file" id="cfArquivos" multiple accept=".csv,.txt,.xlsx,.xls,.xlsb,.xlsm"><span>' + icone('subir') +
       '<b>Clique para escolher</b> ou arraste os arquivos aqui</span></label><div id="cfPrevia"></div>',
@@ -2117,7 +2121,222 @@
         aviso(erros ? erros + ' arquivo(s) com erro. Veja na lista.' : 'Bases importadas. A conferência foi atualizada.', erros ? 'erro' : 'ok');
         carregarConferencia(true);
         if (S.tela === 'conferencia') telaConferencia();
+        if (S.tela === 'lancamento') lancAtualizar();
       });
+    });
+  }
+
+  // =====================================================================
+  // LANÇAMENTO RÁPIDO: mapa + código do motorista → linha pronta da ROTINA
+  // A lista é um rascunho deste navegador; sai por "Copiar" ou Excel.
+  // =====================================================================
+  var LC = window.Lancamento;
+  function chaveLanc() { return 'rotina030303_lancamento_' + ((S.sessao && S.sessao.usuario.email) || ''); }
+  function lanc() {
+    if (!S.lanc) {
+      try { S.lanc = JSON.parse(localStorage.getItem(chaveLanc()) || 'null'); } catch (e) { S.lanc = null; }
+      if (!S.lanc || !S.lanc.linhas) S.lanc = { linhas: [], fora: [] };
+    }
+    return S.lanc;
+  }
+  function guardarLanc() {
+    try { localStorage.setItem(chaveLanc(), JSON.stringify(S.lanc)); }
+    catch (e) { aviso('O navegador não conseguiu guardar o rascunho. Copie ou exporte antes de fechar.', 'erro'); }
+  }
+  function lancIndice() {
+    var d = S.conf && S.conf.dados;
+    if (!d) return {};
+    if (S.lancIxDe !== d) { S.lancIx = LC.indice(d); S.lancIxDe = d; }
+    return S.lancIx;
+  }
+  // motorista que está nas bases para o mapa (matriz pelo nome; senão 03.11.20 pelo código)
+  function lancSugestao(b) {
+    if (!b) return null;
+    if (b.motNome) {
+      var c = S.cad.lista.filter(function (x) { return x.funcao === 'MOTORISTA' && R.norm(x.nome) === b.motNome; });
+      if (!c.length) c = S.cad.lista.filter(function (x) { return x.funcao === 'MOTORISTA' && CF.mesmaPessoa(x.nome, b.motNome); });
+      if (c.length === 1) return c[0];
+    }
+    return b.motCod ? R.porCodigo(S.cad, b.motCod, 'MOT') : null;
+  }
+  function lancEquipe(r) {
+    var x = LC.equipe(S.dados.xadrez, r.mot_cod, r.data);
+    r.aj1_cod = x && x.aj1_cod != null ? x.aj1_cod : null; r.aj1_nome = (x && x.aj1_nome) || '';
+    r.aj2_cod = x && x.aj2_cod != null ? x.aj2_cod : null; r.aj2_nome = (x && x.aj2_nome) || '';
+    r.semXadrez = !x; r.auto = true;
+  }
+  function lancDasBases(r, b) { // só completa o que está vazio
+    if (!b) return;
+    if (!r.data) r.data = b.data;
+    if (!r.placa) r.placa = b.placa;
+    if (b.recarga && !r.obs && !r.obsMexida) r.obs = 'RECARGA';
+  }
+  function telaLancamento() {
+    var L = lanc();
+    carregarConferencia(); // só lê de novo se mudou a competência
+    $('#conteudo').innerHTML = '<div class="pagina lanc">' +
+      '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Lançamento rápido</h2>' +
+      '<p class="conf-ajuda">Digite o <b>mapa</b> e o <b>código do motorista</b>. A data, a placa e a recarga vêm das bases, e os ajudantes vêm do Xadrez. A <b>03.11.29</b> mostra se o mapa já está na rotina 030303 do Promax.</p></div>' +
+      '<div class="acoes"><button class="btn" id="lcImportar">' + icone('subir') + 'Importar arquivos</button></div></div>' +
+      '<div class="lanc-bases" id="lcBases"></div>' +
+      '<form class="lanc-barra" id="lcForm" autocomplete="off">' +
+      '<label>Mapa<input id="lcMapa" inputmode="numeric" maxlength="6" placeholder="000000"></label>' +
+      '<label>Cód. motorista<input id="lcMot" inputmode="numeric" maxlength="5"></label>' +
+      '<button class="btn principal" type="submit">Adicionar</button>' +
+      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div></form>' +
+      '<div id="lcLista"></div></div>';
+    $('#lcImportar').addEventListener('click', abrirImportarBases);
+    var iM = $('#lcMapa'), iC = $('#lcMot'), forcar = '';
+    function previa() {
+      var m = R.normMapa(iM.value), el = $('#lcPrevia'), n = iC.value.replace(/\D/g, '');
+      if (m.length < 6) { el.innerHTML = ''; iC.placeholder = ''; return; }
+      if (!S.conf || S.conf.carregando) { el.textContent = 'Lendo as bases…'; return; }
+      var b = LC.buscar(lancIndice(), m), sug = lancSugestao(b), ja = L.linhas.some(function (r) { return r.mapa === m; });
+      iC.placeholder = sug ? String(sug.cod) : '';
+      if (ja) { el.innerHTML = '<span class="conf-tag t-FALTA">Já está na lista</span>'; return; }
+      if (!b) { el.innerHTML = '<span class="conf-tag">Não achei nas bases</span> A linha entra sem data e sem placa.'; return; }
+      if (b.fora && forcar !== m) {
+        el.innerHTML = '<span class="conf-tag t-FALTA">' + esc(b.fora) + ' · não entra na ROTINA</span> ' + esc([b.placa, b.motNome].filter(Boolean).join(' · ')) +
+          ' <button type="button" class="btn pequeno" id="lcForcar">Incluir mesmo assim</button>';
+        $('#lcForcar').addEventListener('click', function () { forcar = m; previa(); iC.focus(); });
+        return;
+      }
+      var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sug;
+      el.innerHTML = '<b>' + (b.data ? R.dataBR(b.data) : 'sem data') + '</b> · <b>' + esc(b.placa || 'sem placa') + '</b>' + (b.cidade ? ' · ' + esc(b.cidade) : '') +
+        (b.recarga ? ' <span class="conf-tag">RECARGA</span>' : '') + (b.naoGera ? ' <span class="conf-tag t-FALTA">Não gera carregamento</span>' : '') +
+        '<br>' + (n ? (c ? esc(c.nome) : 'Código ' + esc(n) + ' não está no cadastro') : (c ? 'Na base: ' + esc(c.cod + ' ' + c.nome) + ' (Enter usa este)' : (b.motNome ? 'Na base: ' + esc(b.motNome) : '')));
+    }
+    S.lancPrevia = previa;
+    iM.addEventListener('input', previa); iC.addEventListener('input', previa);
+    $('#lcForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var m = R.normMapa(iM.value);
+      if (m.length !== 6) { aviso('O mapa precisa ter 6 números.', 'erro'); iM.focus(); return; }
+      if (!S.conf || S.conf.carregando) { aviso('Espere um instante: ainda estou lendo as bases.'); return; }
+      if (L.linhas.some(function (r) { return r.mapa === m; })) { aviso('O mapa ' + m + ' já está na lista.', 'erro'); iM.select(); return; }
+      var b = LC.buscar(lancIndice(), m);
+      if (b && b.fora && forcar !== m) { // spot e freteiro não entram: anota e segue para o próximo
+        if (!L.fora.some(function (x) { return x.mapa === m; })) L.fora.push({ mapa: m, tipo: b.fora });
+        guardarLanc(); lancLista(); previa(); iM.focus(); iM.select();
+        aviso('Mapa ' + m + ' é ' + b.fora + ' e não entra na ROTINA.', 'erro'); return;
+      }
+      var n = iC.value.replace(/\D/g, ''), sug = lancSugestao(b);
+      if (!n && document.activeElement === iM) { previa(); iC.focus(); return; }
+      if (!n && !sug) { aviso('Digite o código do motorista.', 'erro'); iC.focus(); return; }
+      var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sug;
+      if (!c) { aviso('Código ' + n + ' não está no cadastro.', 'erro'); iC.focus(); iC.select(); return; }
+      var r = { mapa: m, data: '', placa: '', mot_cod: c.cod, mot_nome: c.nome, mot2_cod: null, mot2_nome: '', aj3_cod: null, aj3_nome: '', promax: '', obs: '' };
+      lancDasBases(r, b); lancEquipe(r);
+      L.linhas.unshift(r);
+      L.fora = L.fora.filter(function (x) { return x.mapa !== m; });
+      forcar = ''; guardarLanc(); lancLista();
+      iM.value = ''; iC.value = ''; previa(); iM.focus();
+    });
+    lancAtualizar();
+    iM.focus();
+  }
+  // chamado quando as bases terminam de carregar: não mexe no que está sendo digitado
+  function lancAtualizar() {
+    var el = $('#lcBases'); if (!el) return;
+    if (!S.conf || S.conf.carregando) el.innerHTML = '<span>Lendo as bases…</span>';
+    else if (S.conf.erro) el.innerHTML = '<div class="conf-erro"><b>Não consegui ler as bases.</b> ' + esc(S.conf.erro) + '</div>';
+    else {
+      var p = periodo(), d = S.conf.dados;
+      el.innerHTML = [['m031120', '03.11.20 (data)'], ['matriz', 'Matriz (placa, recarga, spot)'], ['m031129', '03.11.29 (Promax)']].map(function (t) {
+        var b = d[t[0]] || { cols: ['data'], linhas: [] }, i = b.cols.indexOf('data'), max = '';
+        b.linhas.forEach(function (l) { if (l[i] >= p.de && l[i] <= p.ate && l[i] > max) max = l[i]; });
+        return '<span class="' + (max ? '' : 'vazia') + '"><b>' + t[1] + ':</b> ' + (max ? 'até ' + R.dataBR(max) : 'sem dados de ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ', importe o arquivo') + '</span>';
+      }).join('') + (d.matriz.cols.indexOf('frota') < 0 ? '<span class="vazia"><b>Atenção:</b> o servidor ainda não informa a frota, então spot e freteiro não são barrados.</span>' : '');
+      lanc().linhas.forEach(function (r) {
+        var antes = r.data; lancDasBases(r, LC.buscar(lancIndice(), r.mapa));
+        if (!antes && r.data && r.auto) lancEquipe(r); // agora sabe o mês do Xadrez
+      });
+      guardarLanc();
+    }
+    lancLista();
+    if (S.lancPrevia) S.lancPrevia();
+  }
+  function lancAvisos(r) {
+    var L = lanc(), b = LC.buscar(lancIndice(), r.mapa), out = [], f = LC.faltando(r);
+    if (f.length) out.push(['t-FALTA', 'Falta ' + f.join(', ')]);
+    if (b && b.fora) out.push(['t-FALTA', b.fora]);
+    if (b && b.naoGera) out.push(['t-FALTA', 'Não gera carregamento']);
+    var px = lancIndice().promax, cp = px && CF.compararPromax(r, px);
+    if (cp && cp.st === 'FALTA') out.push(['t-FALTA', 'Não está na rotina 030303 Promax, verificar']);
+    if (cp && cp.st === 'DIF') out.push(['t-MOTORISTA', 'No Promax: ' + cp.txt]);
+    if (cp && cp.st === 'OK') out.push(['t-OK', 'Promax OK']);
+    if (r.semXadrez && r.auto) out.push(['', 'Motorista fora do Xadrez']);
+    if (b && b.motNome && r.mot_nome && !CF.mesmaPessoa(r.mot_nome, b.motNome)) out.push(['t-MOTORISTA', 'Matriz: ' + b.motNome]);
+    if (b && b.dataMatriz && r.data === b.data && b.dataMatriz !== b.data) out.push(['', 'Matriz: dia ' + R.dataBR(b.dataMatriz)]);
+    if (b && b.placa && r.placa && r.placa !== b.placa) out.push(['', 'Na base: ' + b.placa]);
+    var rec = /RECARGA/.test(r.obs);
+    if (!rec && r.data) {
+      var cods = ['mot', 'mot2', 'aj1', 'aj2', 'aj3'];
+      var rep = L.linhas.some(function (o) {
+        return o !== r && o.data === r.data && !/RECARGA/.test(o.obs) && cods.some(function (k) {
+          return r[k + '_cod'] != null && cods.some(function (q) { return (k.indexOf('mot') === 0) === (q.indexOf('mot') === 0) && o[q + '_cod'] === r[k + '_cod']; });
+        });
+      });
+      if (rep) out.push(['', 'Pessoa em 2 mapas no dia']);
+    }
+    return out;
+  }
+  function lancLista() {
+    var L = lanc(), el = $('#lcLista'); if (!el) return;
+    function pessoa(r, i, k, rot) {
+      return '<td class="lc-pes"><input class="lc-cod" data-i="' + i + '" data-k="' + k + '_cod" inputmode="numeric" maxlength="5" aria-label="Código ' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k + '_cod'] == null ? '' : r[k + '_cod']) + '">' +
+        '<small title="' + esc(r[k + '_nome']) + '">' + esc(r[k + '_nome']) + '</small></td>';
+    }
+    function campo(r, i, k, tipo, rot) { return '<td><input class="lc-' + k + '" data-i="' + i + '" data-k="' + k + '" type="' + tipo + '" aria-label="' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k]) + '"' + (k === 'obs' ? ' list="dlObs"' : '') + '></td>'; }
+    var pend = L.linhas.filter(function (r) { return LC.faltando(r).length; }).length;
+    el.innerHTML = '<div class="ferr-simples lanc-acoes"><div><b>' + L.linhas.length + (L.linhas.length === 1 ? ' mapa' : ' mapas') + ' na lista</b>' + (pend ? ' · <span class="conf-erro-txt">' + pend + ' com campo faltando</span>' : '') +
+      (L.fora.length ? '<br><small>Fora da ROTINA: ' + L.fora.map(function (x) { return esc(x.mapa + ' (' + x.tipo + ')'); }).join(', ') + '</small>' : '') + '</div>' +
+      '<div class="acoes"><button class="btn verde" id="lcCopiar"' + (L.linhas.length ? '' : ' disabled') + '>' + icone('doc') + 'Copiar para colar na ROTINA</button>' +
+      '<button class="btn" id="lcExcel"' + (L.linhas.length ? '' : ' disabled') + '>' + icone('baixar') + 'Exportar Excel</button>' +
+      '<button class="btn perigo" id="lcLimpar"' + (L.linhas.length || L.fora.length ? '' : ' disabled') + '>Limpar lista</button></div></div>' +
+      (L.linhas.length ? '<div class="tabela-wrap"><table class="lista lanc-tabela"><tr><th>Motorista</th><th>Motorista 2</th><th>Data</th><th>Mapa</th><th>Placa</th><th>Ajudante 1</th><th>Ajudante 2</th><th>Ajudante 3</th><th>OBS</th><th>Avisos</th><th></th></tr>' +
+        L.linhas.map(function (r, i) {
+          return '<tr>' + pessoa(r, i, 'mot', 'do motorista') + pessoa(r, i, 'mot2', 'do motorista 2') + campo(r, i, 'data', 'date', 'Data') + '<td><b>' + esc(r.mapa) + '</b></td>' + campo(r, i, 'placa', 'text', 'Placa') +
+            pessoa(r, i, 'aj1', 'do ajudante 1') + pessoa(r, i, 'aj2', 'do ajudante 2') + pessoa(r, i, 'aj3', 'do ajudante 3') + campo(r, i, 'obs', 'text', 'OBS') +
+            '<td class="lc-av">' + lancAvisos(r).map(function (a) { return '<span class="conf-tag ' + a[0] + '">' + esc(a[1]) + '</span>'; }).join(' ') + '</td>' +
+            '<td><button class="btn pequeno perigo" data-tirar="' + i + '" aria-label="Tirar o mapa ' + esc(r.mapa) + '">×</button></td></tr>';
+        }).join('') + '</table></div>' : '<p class="conf-vazio">A lista está vazia. Digite o primeiro mapa acima.</p>');
+    $$('[data-tirar]', el).forEach(function (b) { b.addEventListener('click', function () { L.linhas.splice(+b.dataset.tirar, 1); guardarLanc(); lancLista(); $('#lcMapa').focus(); }); });
+    $$('input[data-k]', el).forEach(function (inp) {
+      inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
+      inp.addEventListener('change', function () {
+        var r = L.linhas[+inp.dataset.i], k = inp.dataset.k;
+        if (/_cod$/.test(k)) {
+          var s = k.replace('_cod', ''), n = inp.value.replace(/\D/g, '');
+          var c = n ? R.porCodigo(S.cad, Number(n), s.indexOf('mot') === 0 ? 'MOT' : 'AJ') : null;
+          if (n && !c) { aviso('Código ' + n + ' não está no cadastro.', 'erro'); inp.value = r[k] == null ? '' : r[k]; return; }
+          r[k] = c ? c.cod : null; r[s + '_nome'] = c ? c.nome : '';
+          if (s === 'mot') { if (r.auto) { if (c) lancEquipe(r); } }
+          else if (s !== 'mot2') r.auto = false; // ajudante trocado à mão não é mais mexido
+        } else if (k === 'placa') r.placa = R.normPlaca(inp.value);
+        else if (k === 'obs') { r.obs = R.norm(inp.value); r.obsMexida = true; }
+        else r[k] = inp.value;
+        guardarLanc();
+        // espera o foco ir para o próximo campo antes de redesenhar, para o Tab continuar funcionando
+        setTimeout(function () {
+          var a = document.activeElement, q = a && a.dataset && a.dataset.k && el.contains(a) ? 'input[data-i="' + a.dataset.i + '"][data-k="' + a.dataset.k + '"]' : '';
+          lancLista(); if (q && $(q, el)) { $(q, el).focus(); if ($(q, el).type === 'text') $(q, el).select(); }
+        }, 0);
+      });
+    });
+    function avisarFalta(ok) { aviso(ok + (pend ? ' Atenção: ' + pend + ' com campo faltando.' : ''), pend ? 'erro' : 'ok'); }
+    $('#lcCopiar').addEventListener('click', function () {
+      var t = LC.paraColar(L.linhas.map(function (r) { return LC.saida(r, lancIndice()); })), n = L.linhas.length;
+      navigator.clipboard.writeText(t).then(function () { avisarFalta(n + ' linha(s) copiada(s). Na ROTINA, clique na coluna A da primeira linha vazia e aperte Ctrl+V.'); })
+        .catch(function () { aviso('O navegador não deixou copiar. Use Exportar Excel.', 'erro'); });
+    });
+    $('#lcExcel').addEventListener('click', function () {
+      if (L.linhas.some(function (r) { return !r.data; })) { aviso('Preencha a data de todas as linhas antes de exportar.', 'erro'); return; }
+      var ds = {}; L.linhas.forEach(function (r) { ds[r.data] = 1; }); ds = Object.keys(ds).sort();
+      gerarExcelRotina(L.linhas.map(function (r) { return LC.saida(r, lancIndice()); }), ds, 'LANCAMENTO ROTINA ' + R.dataBR(ds[0]).slice(0, 5).replace('/', '-') + (ds.length > 1 ? ' a ' + R.dataBR(ds[ds.length - 1]).slice(0, 5).replace('/', '-') : '') + '.xlsx', function (r) { return r.obs; });
+    });
+    $('#lcLimpar').addEventListener('click', function () {
+      confirmar('Limpar a lista inteira? Faça isso depois de colar na ROTINA, porque não dá para desfazer.', 'Limpar').then(function (ok) { if (ok) { S.lanc = { linhas: [], fora: [] }; guardarLanc(); telaLancamento(); } });
     });
   }
 

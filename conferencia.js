@@ -12,10 +12,13 @@
   var TIPOS = {
     matriz: { nome: 'Matriz do dia', aba: 'MATRIZ', curto: 'Matriz', colData: 'DATA' },
     '031120': { nome: '03.11.20', aba: 'MAPAS', curto: '03.11.20', colData: 'EMISSAO' },
+    '031129': { nome: '03.11.29 (rotina 030303 Promax)', aba: 'ROTINA_PROMAX', curto: '03.11.29', colData: 'DATA' },
     router: { nome: 'Rotas do BEES', aba: 'ROUTER', curto: 'BEES', colData: 'TOUR_DATE' },
     planificador: { nome: 'Planificador BEES', aba: 'PLANIFICADOR', curto: 'Planificador', colData: '' }
   };
   var PROBLEMAS = {
+    NAO_PROMAX: 'Não está na rotina 030303 Promax, verificar',
+    EQUIPE_PROMAX: 'Equipe diferente no 030303 Promax',
     FALTA: 'Mapa sem lançamento na ROTINA',
     SEM_BASE: 'Mapa da ROTINA não está na base',
     PLACA: 'Placa diferente',
@@ -90,12 +93,14 @@
       var tem = function () { for (var j = 0; j < arguments.length; j++) if (h.indexOf(arguments[j]) < 0) return false; return true; };
       if (tem('TOUR_DISPLAY_ID', 'DRIVER_NAME')) return { tipo: 'router', iCab: i };
       if (tem('CHAVE_MAPA')) return { tipo: 'planificador', iCab: i };
+      if (tem('DATA', 'MAPA', 'SUPERV. ROTA', 'MOTORISTA', 'AJUDANTE 1')) return { tipo: '031129', iCab: i };
       if (tem('MAPA', 'FASE') && (tem('EMISSAO') || tem('DTOPER'))) return { tipo: '031120', iCab: i };
       if (tem('MAPA', 'MOTORISTA') && (tem('CARRO') || tem('CX1/1') || tem('%OCUP.'))) return { tipo: 'matriz', iCab: i };
     }
     var n = R.norm(nomeArquivo);
     if (/ROUTES?-DATA|ROUTER/.test(n)) return { tipo: 'router', iCab: 0, palpite: true };
     if (/MATRIZ/.test(n)) return { tipo: 'matriz', iCab: 0, palpite: true };
+    if (/03\.?11\.?29/.test(n)) return { tipo: '031129', iCab: 0, palpite: true };
     if (/03\.?11\.?20/.test(n)) return { tipo: '031120', iCab: 0, palpite: true };
     return null;
   }
@@ -112,7 +117,7 @@
         }).filter(function (l) { return l.some(function (c) { return c !== ''; }); });
         out.push(Object.assign({ arquivo: arquivo.name, aba: a.aba, tipo: d.tipo, palpite: !!d.palpite, cab: cab, linhas: linhas }, faixaDatas(d.tipo, cab, linhas)));
       });
-      if (!out.length) out.push({ arquivo: arquivo.name, tipo: '', cab: [], linhas: [], erro: 'Não reconheci o arquivo (esperava matriz do dia, 03.11.20, rotas do BEES ou planificador).' });
+      if (!out.length) out.push({ arquivo: arquivo.name, tipo: '', cab: [], linhas: [], erro: 'Não reconheci o arquivo (esperava matriz do dia, 03.11.20, 03.11.29, rotas do BEES ou planificador).' });
       return out;
     });
   }
@@ -136,6 +141,42 @@
     return curto.slice(1).some(function (p) { return longo.indexOf(p) >= 0; });
   }
   function ehRecarga(s) { return /RECARGA/.test(R.norm(s)); }
+
+  // ---------- spot e freteiro não entram na ROTINA ----------
+  // frota do 03.11.20 que não é da casa (a da casa é "Padronizada"); a matriz manda quando informa a frota
+  var FORA = { SPOT: 'SPOT', FIXO: 'FRETEIRO FIXO', ESPECIAL: 'FROTA ESPECIAL' };
+  function foraDaRotina(frotaMatriz, frota031, supervisor) {
+    if (frotaMatriz) return R.norm(frotaMatriz) === 'SPOT' ? 'SPOT' : '';
+    if (frota031) return FORA[R.norm(frota031)] || '';
+    return /SPOT/.test(R.norm(supervisor)) ? 'SPOT' : '';
+  }
+
+  // ---------- 03.11.29: o que foi digitado na rotina 030303 do Promax ----------
+  // O relatório lista todos os mapas; o que ninguém digitou vem sem motorista
+  // ou com o motorista fictício (141).
+  function codN(v) { var n = Number(String(v == null ? '' : v).replace(/\D/g, '')); return n || null; }
+  function indicePromax(base) {
+    var ix = { mapas: {}, dias: {} };
+    objetos(base).forEach(function (b) {
+      if (!b.mapa) return;
+      var mot = codN(b.motCod);
+      ix.mapas[b.mapa] = { data: b.data, placa: R.normPlaca(b.placa), sup: R.norm(b.sup), motCod: mot === 141 ? null : mot, ajs: [codN(b.aj1), codN(b.aj2)].filter(Boolean) };
+      if (b.data) ix.dias[b.data] = 1;
+    });
+    return ix;
+  }
+  // → null (o relatório não cobre o dia) ou { st: 'FALTA' | 'DIF' | 'OK', txt }
+  function compararPromax(r, ix) {
+    var p = ix.mapas[chaveMapa(r.mapa)];
+    if (!p) return ix.dias[r.data] ? { st: 'FALTA', txt: 'mapa não aparece no relatório' } : null;
+    if (!p.motCod) return { st: 'FALTA', txt: 'mapa sem motorista no Promax' };
+    var dif = [], meus = ['aj1', 'aj2', 'aj3', 'aj4'].map(function (k) { return codN(r[k + '_cod']); }).filter(Boolean);
+    if (p.motCod !== codN(r.mot_cod) && p.motCod !== codN(r.mot2_cod)) dif.push('motorista ' + p.motCod);
+    // o Promax só guarda 2 ajudantes: com 3 ou 4 na linha, basta os 2 dele estarem nela
+    var igual = p.ajs.every(function (a) { return meus.indexOf(a) >= 0; }) && p.ajs.length === Math.min(2, meus.length);
+    if (!igual) dif.push(p.ajs.length ? 'ajudante ' + p.ajs.join(' e ') : 'sem ajudante');
+    return dif.length ? { st: 'DIF', txt: dif.join(', ') } : { st: 'OK', txt: '' };
+  }
 
   // ---------- a conferência ----------
   function objetos(base) {
@@ -182,13 +223,19 @@
     var temMapa = { matriz: {}, '031120': {}, router: {} };
     ['matriz', '031120', 'router'].forEach(function (t) { cobertura[t] = {}; });
 
+    // mapas de spot/freteiro: não contam como "sem lançamento na ROTINA"
+    var frotas = {}, px = indicePromax(bases.m031129);
+    objetos(bases.m031120).forEach(function (b) { if (b.frota) (frotas[b.mapa] = frotas[b.mapa] || {}).p = b.frota; });
+    objetos(bases.matriz).forEach(function (b) { if (b.frota) (frotas[b.mapa] = frotas[b.mapa] || {}).z = b.frota; });
+    function fora(k) { var f = frotas[k] || {}; return foraDaRotina(f.z, f.p, (px.mapas[k] || {}).sup); }
+
     // matriz do dia
     objetos(bases.matriz).forEach(function (b) {
       if (!b.mapa) return;
       temMapa.matriz[b.mapa] = 1;
       if (noPeriodo(b.data)) cobertura.matriz[b.data] = 1;
       var r = regDe(b.mapa, b.data);
-      if (!r) { if (noPeriodo(b.data)) add('FALTA', null, b.mapa, b.data, 'Matriz', '', [b.mot || 'sem motorista', b.placa, b.cidade].filter(Boolean).join(' · '), { placa: R.normPlaca(b.placa), mot_nome: ehRecarga(b.mot) ? '' : R.norm(b.mot) }); return; }
+      if (!r) { if (noPeriodo(b.data) && !fora(b.mapa)) add('FALTA', null, b.mapa, b.data, 'Matriz', '', [b.mot || 'sem motorista', b.placa, b.cidade].filter(Boolean).join(' · '), { placa: R.normPlaca(b.placa), mot_nome: ehRecarga(b.mot) ? '' : R.norm(b.mot) }); return; }
       if (r.data !== b.data) add('DATA', r, null, null, 'Matriz', b.data, 'dia ' + R.dataBR(b.data));
       comparar(r, 'Matriz', b.placa, b.mot, null);
     });
@@ -212,7 +259,7 @@
       var saiu = g.fases.some(function (f) { return FASES_SEM_SAIDA.indexOf(f) < 0; });
       var r = regDe(k, g.data);
       if (!r) {
-        if (saiu && noPeriodo(g.data)) {
+        if (saiu && noPeriodo(g.data) && !fora(k)) {
           var nm = g.motCod ? nomeDoCod(Number(g.motCod)) : '';
           add('FALTA', null, k, g.data, '03.11.20', '', ['fase ' + g.fases.join('/'), g.placa, g.motCod ? 'mot. ' + Number(g.motCod) + (nm ? ' ' + nm : '') : ''].filter(Boolean).join(' · '), { placa: R.normPlaca(g.placa), mot_cod: Number(g.motCod) || null, mot_nome: nm });
         }
@@ -223,13 +270,28 @@
       comparar(r, '03.11.20', g.placa, null, g.motCod);
     });
 
+    // 03.11.29 (rotina 030303 do Promax)
+    cobertura['031129'] = {};
+    Object.keys(px.dias).forEach(function (d) { if (noPeriodo(d)) cobertura['031129'][d] = 1; });
+    regs.forEach(function (r) {
+      if (!chaveMapa(r.mapa)) return;
+      var c = compararPromax(r, px);
+      if (c && c.st !== 'OK') add(c.st === 'FALTA' ? 'NAO_PROMAX' : 'EQUIPE_PROMAX', r, null, null, '03.11.29', c.st, c.txt + (c.st === 'DIF' ? ' (na ROTINA: ajudante ' + (['aj1', 'aj2', 'aj3', 'aj4'].map(function (q) { return codN(r[q + '_cod']); }).filter(Boolean).join(', ') || 'nenhum') + ')' : ''));
+    });
+    Object.keys(px.mapas).forEach(function (k) {
+      var p = px.mapas[k];
+      if (!p.motCod || !noPeriodo(p.data) || fora(k) || p.sup === 'PUXADA' || regDe(k, p.data)) return;
+      var nm = nomeDoCod(p.motCod);
+      add('FALTA', null, k, p.data, '03.11.29', '', ['mot. ' + p.motCod + (nm ? ' ' + nm : ''), p.placa].filter(Boolean).join(' · '), { placa: p.placa, mot_cod: p.motCod, mot_nome: nm });
+    });
+
     // rotas do BEES
     objetos(bases.router).forEach(function (b) {
       if (!b.mapa) return;
       temMapa.router[b.mapa] = 1;
       if (noPeriodo(b.data)) cobertura.router[b.data] = 1;
       var r = regDe(b.mapa, b.data);
-      if (!r) { if (noPeriodo(b.data)) add('FALTA', null, b.mapa, b.data, 'BEES', '', [b.mot, b.placa].filter(Boolean).join(' · '), { placa: R.normPlaca(b.placa), mot_nome: R.norm(b.mot) }); return; }
+      if (!r) { if (noPeriodo(b.data) && !fora(b.mapa)) add('FALTA', null, b.mapa, b.data, 'BEES', '', [b.mot, b.placa].filter(Boolean).join(' · '), { placa: R.normPlaca(b.placa), mot_nome: R.norm(b.mot) }); return; }
       comparar(r, 'BEES', b.placa, b.mot, null);
     });
 
@@ -243,7 +305,7 @@
     });
 
     var lista = Object.keys(itens).map(function (c) { return itens[c]; });
-    var ORDEM = ['FALTA', 'NAO_GERA', 'MOTORISTA', 'PLACA', 'DATA', 'SEM_BASE'];
+    var ORDEM = ['NAO_PROMAX', 'EQUIPE_PROMAX', 'FALTA', 'NAO_GERA', 'MOTORISTA', 'PLACA', 'DATA', 'SEM_BASE'];
     lista.sort(function (a, b) {
       if (a.data !== b.data) return a.data < b.data ? 1 : -1;
       var x = ORDEM.indexOf(a.tipo), y = ORDEM.indexOf(b.tipo);
@@ -262,13 +324,13 @@
 
   // ---------- modo demonstração: guarda as bases no navegador ----------
   function mesclarTabela(atual, tipo, cab, linhas) {
-    var chave = { matriz: 'DATA', '031120': 'MAPA', router: 'TOUR_DISPLAY_ID' }[tipo];
+    var chave = { matriz: 'DATA', '031129': 'DATA', '031120': 'MAPA', router: 'TOUR_DISPLAY_ID' }[tipo];
     if (!atual || !atual.cab || tipo === 'planificador') return { cab: cab.slice(), linhas: linhas.slice() };
     var pos = {}; atual.cab.forEach(function (h, i) { pos[R.norm(h)] = i; });
     var c2 = atual.cab.slice();
     var map = cab.map(function (h) { var k = R.norm(h); if (pos[k] == null) { pos[k] = c2.length; c2.push(h); } return pos[k]; });
     var novas = linhas.map(function (l) { var o = c2.map(function () { return ''; }); map.forEach(function (c, j) { o[c] = l[j]; }); return o; });
-    var ic = pos[chave], norm = tipo === 'matriz' ? dataISO : chaveMapa, trocar = {};
+    var ic = pos[chave], norm = tipo === 'matriz' || tipo === '031129' ? dataISO : chaveMapa, trocar = {};
     novas.forEach(function (l) { trocar[norm(l[ic])] = 1; });
     var velhas = atual.linhas.filter(function (l) { return !trocar[norm(l[ic])]; });
     return { cab: c2, linhas: velhas.concat(novas) };
@@ -284,10 +346,12 @@
     function dentro(k) { return k && k >= ini && k <= fim; }
     var visto = {};
     return {
-      matriz: { cols: ['data', 'mapa', 'placa', 'mot', 'ordem', 'cidade'], linhas: lin(tab.matriz, ['DATA', 'MAPA', 'CARRO', 'MOTORISTA', 'ORDEM', 'CIDADE'], function (v) {
-        var k = dataISO(v[0]); return dentro(k) ? [k, chaveMapa(v[1]), v[2], v[3], v[4], v[5]] : null; }) },
-      m031120: { cols: ['data', 'mapa', 'placa', 'motCod', 'fase', 'tipo'], linhas: lin(tab['031120'], ['EMISSAO', 'MAPA', 'PLACA', 'MOTORISTA', 'FASE', 'TIPO MAPA'], function (v) {
-        var k = dataISO(v[0]); return dentro(k) ? [k, chaveMapa(v[1]), v[2], v[3], v[4], v[5]] : null; }) },
+      matriz: { cols: ['data', 'mapa', 'placa', 'mot', 'ordem', 'cidade', 'frota'], linhas: lin(tab.matriz, ['DATA', 'MAPA', 'CARRO', 'MOTORISTA', 'ORDEM', 'CIDADE', 'FROTA'], function (v) {
+        var k = dataISO(v[0]); return dentro(k) ? [k, chaveMapa(v[1]), v[2], v[3], v[4], v[5], v[6]] : null; }) },
+      m031120: { cols: ['data', 'mapa', 'placa', 'motCod', 'fase', 'tipo', 'frota'], linhas: lin(tab['031120'], ['EMISSAO', 'MAPA', 'PLACA', 'MOTORISTA', 'FASE', 'TIPO MAPA', 'FROTA CADASTRO'], function (v) {
+        var k = dataISO(v[0]); return dentro(k) ? [k, chaveMapa(v[1]), v[2], v[3], v[4], v[5], v[6]] : null; }) },
+      m031129: { cols: ['data', 'mapa', 'placa', 'sup', 'motCod', 'aj1', 'aj2'], linhas: lin(tab['031129'], ['DATA', 'MAPA', 'PLACA', 'NOME SUPERV. ROTA', 'MOTORISTA', 'AJUDANTE 1', 'AJUDANTE 2'], function (v) {
+        var k = dataISO(v[0]); return dentro(k) ? [k, chaveMapa(v[1]), v[2], v[3], v[4], v[5], v[6]] : null; }) },
       router: { cols: ['data', 'mapa', 'placa', 'mot'], linhas: lin(tab.router, ['TOUR_DATE', 'TOUR_DISPLAY_ID', 'TRUCK_LICENSE_PLATE', 'DRIVER_NAME'], function (v) {
         var k = dataISO(v[0]), m = chaveMapa(v[1]); if (!dentro(k) || !m || visto[m + k]) return null; visto[m + k] = 1; return [k, m, v[2], v[3]]; }) }
     };
@@ -296,7 +360,7 @@
 
   raiz.Conferencia = {
     TIPOS: TIPOS, PROBLEMAS: PROBLEMAS, dataISO: dataISO, chaveMapa: chaveMapa, lerCsv: lerCsv, detectar: detectar,
-    prepararArquivo: prepararArquivo, mesmaPessoa: mesmaPessoa, conferir: conferir,
+    prepararArquivo: prepararArquivo, mesmaPessoa: mesmaPessoa, foraDaRotina: foraDaRotina, indicePromax: indicePromax, compararPromax: compararPromax, conferir: conferir,
     mesclarTabela: mesclarTabela, extrairDeTabelas: extrairDeTabelas
   };
 })(typeof window !== 'undefined' ? window : globalThis);

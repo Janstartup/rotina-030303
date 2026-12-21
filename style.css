@@ -513,13 +513,13 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 
 /* ---------- Conferência das bases ---------- */
 .conf-ajuda { margin: 4px 0 0; font-size: 13px; color: #555; max-width: 760px; }
-.conf-bases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.conf-bases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
 .conf-base { border: 1px solid var(--linha-card); border-left: 4px solid var(--verde-inst); border-radius: 10px; padding: 10px 12px; background: #fff; display: flex; flex-direction: column; gap: 3px; }
 .conf-base b { font-size: 14px; }
 .conf-base span { font-size: 13px; color: #333; }
 .conf-base small { font-size: 12px; color: #6b7280; }
 .conf-base.vazia { border-left-color: #d1d5db; background: #fafafa; }
-.conf-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.conf-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .conf-kpi { border: 1px solid var(--linha-card); background: #fff; border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
 .conf-kpi b { font-size: 22px; color: #9ca3af; }
 .conf-kpi span { font-size: 12px; color: #444; line-height: 1.25; }
@@ -533,9 +533,9 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .conf-tabela td { font-size: 12.5px; }
 .conf-tabela tr.conferido td { opacity: .55; }
 .conf-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: #fff4e5; color: #9a5b00; white-space: nowrap; }
-.conf-tag.t-FALTA, .conf-tag.t-NAO_GERA { background: #fde8e8; color: #9b1c1c; }
+.conf-tag.t-FALTA, .conf-tag.t-NAO_GERA, .conf-tag.t-NAO_PROMAX { background: #fde8e8; color: #9b1c1c; }
 .conf-tag.t-SEM_BASE { background: #eef2ff; color: #3730a3; }
-.conf-tag.t-MOTORISTA { background: #fdf2f8; color: #9d174d; }
+.conf-tag.t-MOTORISTA, .conf-tag.t-EQUIPE_PROMAX { background: #fdf2f8; color: #9d174d; }
 .conf-vazio { text-align: center; padding: 24px !important; color: #6b7280; }
 .conf-erro { background: #fff4f4; border: 1px solid #f5b5b5; color: #9b1c1c; border-radius: 8px; padding: 12px; font-size: 13px; }
 .conf-erro-txt { color: var(--vermelho); }
@@ -548,7 +548,7 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .conf-zona svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
 .conf-previa { margin-top: 12px; }
 .conf-previa td.st { font-size: 12px; }
-@media (max-width: 1100px) { .conf-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .conf-bases { grid-template-columns: repeat(2, minmax(0, 1fr)); } .conf-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .conf-bases { grid-template-columns: 1fr; } .conf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .conf-periodo { margin-left: 0; } }
 .pagina .ferr-simples .acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pagina .ferr-simples .acoes .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
@@ -576,3 +576,26 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 @media (max-width: 1100px) { .px-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .px-kpis.seis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .px-r { text-align: right; white-space: nowrap; }
+
+/* ---------- lançamento rápido ---------- */
+.lanc-bases { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; font-size: 13px; }
+.lanc-bases > span { border: 1px solid var(--linha-card); border-radius: 8px; padding: 5px 10px; background: #fff; }
+.lanc-bases > span.vazia { background: #fff4e5; border-color: #f2c98a; color: #7a4700; }
+.lanc-barra { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 14px; margin-bottom: 14px; background: #f4fbf6; border: 1px solid #cdebd7; border-radius: 10px; }
+.lanc-barra label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; color: #374151; }
+.lanc-barra input { width: 130px; font: 700 20px var(--fonte); padding: 7px 10px; border: 1.5px solid #9fb0a6; border-radius: 8px; background: #fff; }
+.lanc-barra input::placeholder { color: #a5afbd; font-weight: 400; }
+.lanc-barra .btn.principal { padding: 11px 18px; }
+.lanc-previa { flex: 1 1 260px; min-height: 40px; font-size: 13.5px; line-height: 1.5; align-self: center; }
+.lanc-acoes small { color: #4b5563; }
+.lanc-tabela th { cursor: default; }
+.lanc-tabela input { font: 13px var(--fonte); border: 1px solid #cfd6df; border-radius: 6px; padding: 4px 6px; background: #fff; }
+.lanc-barra input:focus, .lanc-tabela input:focus { outline: 2px solid var(--azul-vivo); outline-offset: 0; }
+.lanc-tabela .lc-cod { width: 56px; font-weight: 700; background: #eef7e8; text-align: center; }
+.lanc-tabela .lc-data { width: 126px; }
+.lanc-tabela .lc-placa { width: 84px; }
+.lanc-tabela .lc-obs { width: 92px; }
+.lanc-tabela .lc-pes small { display: block; max-width: 124px; margin-top: 2px; font-size: 11.5px; line-height: 1.25; color: #374151; }
+.lanc-tabela .lc-av { min-width: 120px; }
+.lanc-tabela .lc-av .conf-tag { white-space: normal; margin-bottom: 2px; }
+.conf-tag.t-OK { background: #e3f6e8; color: #157a39; }
