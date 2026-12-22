@@ -21,6 +21,7 @@
   function gravar(chave, valor, armazenamento) {
     try { (armazenamento || localStorage).setItem(chave, JSON.stringify(valor)); return true; } catch (e) { return false; }
   }
+  var fichasDemo = {}; // demonstração: dados pessoais só na memória, somem ao fechar a página
   function apagar(chave, armazenamento) { try { (armazenamento || localStorage).removeItem(chave); } catch (e) { /* sem acesso */ } }
   function copia(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -248,9 +249,11 @@
       salvarDb();
       return true;
     },
-    salvarColaboradores: function (lista, descricao) {
+    fichaColaborador: function (funcao, cod) { exigir(['ADMIN', 'GESTOR']); return fichasDemo[funcao + '|' + cod] || null; },
+    salvarColaboradores: function (lista, descricao, fichas) {
       var u = exigir(['ADMIN', 'GESTOR']);
       var d = db(), chave = {};
+      (fichas || []).forEach(function (f) { fichasDemo[f.funcao + '|' + f.cod] = Object.assign({}, fichasDemo[f.funcao + '|' + f.cod], f); });
       d.colaboradores.forEach(function (c, i) { chave[c.funcao + '|' + c.cod] = i; });
       lista.forEach(function (c) {
         var k = c.funcao + '|' + c.cod;
@@ -468,7 +471,8 @@
     statusChat: function (protocolo, status, obs) { return chamar('statusChat', { protocolo: protocolo, status: status, obs: obs }); },
     sincronizarFormulario: function () { return chamar('sincronizarFormulario', {}); },
     salvarXadrez: function (mes, linhas) { return chamar('salvarXadrez', { mes: mes, linhas: linhas }); },
-    salvarColaboradores: function (lista, descricao) { return chamar('salvarColaboradores', { lista: lista, descricao: descricao }); },
+    salvarColaboradores: function (lista, descricao, fichas, completar) { return chamar('salvarColaboradores', { lista: lista, descricao: descricao, fichas: fichas || [], completar: !!completar }); },
+    fichaColaborador: function (funcao, cod) { return chamar('fichaColaborador', { funcao: funcao, cod: cod }); },
     excluirColaborador: function (funcao, cod) { return chamar('excluirColaborador', { funcao: funcao, cod: cod }); },
     fecharCompetencia: function (comp, fechar) { return chamar('fecharCompetencia', { competencia: comp, fechar: fechar }); },
     salvarUsuario: function (u) { return chamar('salvarUsuario', { usuario: u }); },

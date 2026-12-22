@@ -70,7 +70,8 @@
     return linhas;
   }
   // devolve [{aba, linhas}] — células sempre como texto (datas em dd/mm/aaaa)
-  function lerPlanilhas(arquivo) {
+  // cru = números e datas do Excel como estão na célula (a data vem como número de dias)
+  function lerPlanilhas(arquivo, cru) {
     return new Promise(function (ok, falha) {
       var leitor = new FileReader();
       leitor.onerror = function () { falha(new Error('Não consegui ler ' + arquivo.name)); };
@@ -78,9 +79,11 @@
         try {
           if (/\.(csv|txt)$/i.test(arquivo.name)) { ok([{ aba: '', linhas: lerCsv(decodificar(leitor.result)) }]); return; }
           if (!raiz.XLSX) throw new Error('a biblioteca de Excel não carregou (sem internet?)');
-          var wb = raiz.XLSX.read(new Uint8Array(leitor.result), { type: 'array', cellDates: true });
+          var wb = raiz.XLSX.read(new Uint8Array(leitor.result), { type: 'array', cellDates: !cru });
           ok(wb.SheetNames.map(function (n) {
-            return { aba: n, linhas: raiz.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '', dateNF: 'dd/mm/yyyy' }) };
+            var fl = wb.Sheets[n]; // célula de data: sempre dd/mm/aaaa, mesmo quando o Excel guarda como mês/dia
+            if (!cru) Object.keys(fl).forEach(function (k) { if (fl[k] && fl[k].t === 'd') { fl[k].z = 'dd/mm/yyyy'; delete fl[k].w; } });
+            return { aba: n, linhas: raiz.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: !!cru, defval: '', dateNF: 'dd/mm/yyyy' }) };
           }));
         } catch (e) { falha(e); }
       };
@@ -366,7 +369,7 @@
   function somaDias(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
   raiz.Conferencia = {
-    TIPOS: TIPOS, PROBLEMAS: PROBLEMAS, dataISO: dataISO, chaveMapa: chaveMapa, lerCsv: lerCsv, detectar: detectar,
+    TIPOS: TIPOS, PROBLEMAS: PROBLEMAS, dataISO: dataISO, chaveMapa: chaveMapa, lerCsv: lerCsv, lerPlanilhas: lerPlanilhas, detectar: detectar,
     prepararArquivo: prepararArquivo, mesmaPessoa: mesmaPessoa, foraDaRotina: foraDaRotina, indicePromax: indicePromax, compararPromax: compararPromax, conferir: conferir,
     mesclarTabela: mesclarTabela, extrairDeTabelas: extrairDeTabelas
   };

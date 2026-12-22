@@ -2056,8 +2056,8 @@
         return '<button class="chip' + (S.colabFuncao === f[0] ? ' ativo' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>';
       }).join('') + '</div>' +
       '<div class="acoes"><label class="busca">' + icone('lupa') + '<input id="cBusca" placeholder="Código ou nome" value="' + esc(S.colabBusca) + '"></label>' +
-      (ed ? '<button class="btn principal" id="cNovo">+ Colaborador</button><button class="btn" id="cImport">' + icone('subir') + 'Importar bases</button>' : '') +
-      '<button class="btn" id="cExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' +
+      (ed ? '<button class="btn" id="cImport">' + icone('subir') + 'Importar Excel</button>' : '') +
+      '<button class="btn" id="cExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' + (ed ? htmlCadastroRapido() : '') +
       '<div class="tabela-wrap"><table class="lista"><tr><th data-o="cod">Cód.</th><th data-o="nome">Nome</th><th>Função</th><th>Situação</th><th data-o="mapas">Mapas em ' + R.nomeCompetencia(S.comp) + '</th><th></th></tr>' +
       pag.map(function (c, i) {
         return '<tr class="clicavel" data-i="' + ((S.colabPagina - 1) * porPag + i) + '"><td class="cod">' + c.cod + '</td><td>' + esc(c.nome) + '</td><td>' + esc(c.funcao) + '</td><td>' + esc(c.status) + '</td><td>' + (cont[R.norm(c.funcao) + '|' + c.cod] || 0) + '</td><td>' + (R.norm(c.funcao) === 'PUXADOR' ? '' : '<button class="btn pequeno" data-ind="' + R.norm(c.funcao) + '|' + c.cod + '">Ver mapas</button>') + '</td></tr>';
@@ -2080,43 +2080,152 @@
       exportar('Colaboradores.xlsx', [{ nome: 'Colaboradores', cabecalho: ['CÓD', 'NOME', 'FUNÇÃO', 'SITUAÇÃO', 'MAPAS ' + S.comp], linhas: lista.map(function (c) { return [c.cod, c.nome, c.funcao, c.status, cont[R.norm(c.funcao) + '|' + c.cod] || 0]; }) }]);
     });
     if (ed) {
-      $('#cNovo').addEventListener('click', function () { formColaborador(null); });
-      $('#cImport').addEventListener('click', abrirImportar);
+      ligarCadastroRapido();
+      $('#cImport').addEventListener('click', abrirImportarCadastro);
       $$('tr[data-i]').forEach(function (tr) { tr.addEventListener('click', function () { formColaborador(lista[+tr.dataset.i]); }); });
     }
   }
-  function formColaborador(c0) {
-    var c = c0 ? copia(c0) : { cod: '', nome: '', funcao: 'AJUDANTE', status: 'Ativo' };
-    abrirModal(c0 ? 'Editar colaborador' : 'Novo colaborador',
-      '<div id="errosForm"></div><div class="form-grade">' +
-      '<div class="campo c1 cod-campo"><label>Cód. PROMAX *</label><input id="fcCod" inputmode="numeric" value="' + esc(c.cod) + '"' + (c0 ? ' disabled' : '') + '></div>' +
-      '<div class="campo c5"><label>Nome *</label><input id="fcNome" value="' + esc(c.nome) + '"></div>' +
-      '<div class="campo c3"><label>Função</label><select id="fcFuncao"' + (c0 ? ' disabled' : '') + '>' + ['MOTORISTA', 'AJUDANTE', 'PUXADOR'].map(function (f) { return '<option' + (R.norm(c.funcao) === f ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>' +
-      '<div class="campo c3"><label>Situação</label><select id="fcStatus">' + ['Ativo', 'Afastado', 'Férias', 'Inativo'].map(function (f) { return '<option' + (c.status === f ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>' +
-      '</div><p style="font-size:12px;color:#555">O sistema guarda só código, nome, função e situação.</p>',
-      (c0 ? '<button class="btn perigo" id="fcExcluir" style="margin-right:auto">Excluir</button>' : '') +
-      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="fcSalvar">Salvar</button>');
-    $('#fcSalvar').addEventListener('click', function () {
-      var novo = { cod: Number($('#fcCod').value.replace(/\D/g, '')), nome: R.norm($('#fcNome').value), funcao: $('#fcFuncao').value, status: $('#fcStatus').value };
-      var erros = [];
-      if (!novo.cod) erros.push('Informe o código.');
-      if (!novo.nome) erros.push('Informe o nome.');
-      if (!c0 && S.dados.colaboradores.some(function (x) { return R.norm(x.funcao) === novo.funcao && Number(x.cod) === novo.cod; })) erros.push('Já existe ' + novo.funcao.toLowerCase() + ' com o código ' + novo.cod + '.');
-      if (erros.length) { $('#errosForm').innerHTML = '<div class="erros-form">' + erros.map(esc).join('<br>') + '</div>'; return; }
-      Api.salvarColaboradores([novo], (c0 ? 'Alterado ' : 'Incluído ') + novo.funcao + ' ' + novo.cod + ' ' + novo.nome).then(function () {
-        var i = S.dados.colaboradores.indexOf(c0);
-        if (i >= 0) S.dados.colaboradores[i] = novo; else S.dados.colaboradores.push(novo);
-        S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso('Colaborador salvo.', 'ok');
-      }).catch(falhou);
+  function acharColaborador(funcao, cod) {
+    return S.dados.colaboradores.filter(function (x) { return R.norm(x.funcao) === funcao && Number(x.cod) === Number(cod); })[0];
+  }
+  // inclusão rápida: código, nome e Enter; a função fica marcada para o próximo
+  function htmlCadastroRapido() {
+    var f0 = S.cadFuncao || S.colabFuncao || 'MOTORISTA';
+    return '<form class="cad-rapido" id="crForm" autocomplete="off"><div class="campo"><label for="crFuncao">Função</label><select id="crFuncao">' +
+      ['MOTORISTA', 'AJUDANTE', 'PUXADOR'].map(function (f) { return '<option' + (f === f0 ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo"><label for="crCod">Código</label><input id="crCod" inputmode="numeric"></div>' +
+      '<div class="campo"><label for="crNome">Nome</label><input id="crNome"></div>' +
+      '<button class="btn principal" type="submit">Adicionar</button>' +
+      '<div class="cad-rapido-info" id="crInfo">' + (S.cadUltimo ? esc(S.cadUltimo) : 'Digite o código e o nome e aperte Enter. Para completar a ficha, clique na pessoa na lista.') + '</div></form>';
+  }
+  function ligarCadastroRapido() {
+    function ver() {
+      var cod = Number($('#crCod').value.replace(/\D/g, '')), c = cod && acharColaborador($('#crFuncao').value, cod);
+      $('#crInfo').innerHTML = c ? 'O código ' + cod + ' já é de <b>' + esc(c.nome) + '</b> (' + esc(c.funcao.toLowerCase()) + ', ' + esc(c.status) + '). <button class="btn pequeno" type="button" id="crAbrir">Abrir ficha</button>' : '';
+      if (c) $('#crAbrir').addEventListener('click', function () { formColaborador(c); });
+      return c;
+    }
+    $('#crCod').addEventListener('input', ver);
+    $('#crFuncao').addEventListener('change', function () { S.cadFuncao = this.value; ver(); $('#crCod').focus(); });
+    $('#crForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var novo = { cod: Number($('#crCod').value.replace(/\D/g, '')), nome: R.norm($('#crNome').value), funcao: $('#crFuncao').value, status: 'Ativo' };
+      if (!novo.cod) { $('#crInfo').textContent = 'Informe o código.'; $('#crCod').focus(); return; }
+      if (ver()) { $('#crCod').focus(); return; }
+      if (!novo.nome) { $('#crInfo').textContent = 'Informe o nome.'; $('#crNome').focus(); return; }
+      var b = $('#crForm button[type=submit]'); b.disabled = true; b.textContent = 'Salvando…';
+      Api.salvarColaboradores([novo], 'Incluído ' + novo.funcao + ' ' + novo.cod + ' ' + novo.nome).then(function () {
+        S.dados.colaboradores.push(novo); S.cadFuncao = novo.funcao;
+        S.cadUltimo = 'Adicionado: ' + novo.cod + ' - ' + novo.nome + '. Pode digitar o próximo.';
+        S.recarregar = true; recalcular();
+        if ($('#crForm')) { telaColaboradores(); $('#crCod').focus(); }
+      }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Adicionar'; });
     });
-    if ($('#fcExcluir')) $('#fcExcluir').addEventListener('click', function () {
-      confirmar('Excluir ' + c0.nome + ' do cadastro? (As linhas da rotina não mudam.)', 'Excluir').then(function (ok) {
+  }
+  function formColaborador(c0) {
+    var c = copia(c0), funcao = R.norm(c.funcao), situacoes = ['Ativo', 'Afastado', 'Férias', 'Bloqueado', 'Inativo'];
+    if (c.status && situacoes.indexOf(c.status) < 0) situacoes.unshift(c.status);
+    abrirModal('Ficha de ' + funcao.toLowerCase(),
+      '<div id="errosForm"></div><div class="form-grade">' +
+      '<div class="campo c1 cod-campo"><label>Cód. PROMAX</label><input id="fcCod" value="' + esc(c.cod) + '" disabled></div>' +
+      '<div class="campo c3"><label>Nome *</label><input id="fcNome" value="' + esc(c.nome) + '"></div>' +
+      '<div class="campo"><label>Situação</label><select id="fcStatus">' + situacoes.map(function (f) { return '<option' + (c.status === f ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>' +
+      '<div class="ficha-tit" id="fcAviso">Carregando a ficha…</div>' +
+      Cadastro.CAMPOS.map(function (k) {
+        return '<div class="campo"><label>' + k[1] + '</label>' + (k[0] === 'padronizada' ? '<select data-ficha="padronizada" disabled><option value="">Não</option><option value="SIM">Sim</option></select>'
+          : '<input data-ficha="' + k[0] + '"' + (Cadastro.DATAS.indexOf(k[0]) >= 0 ? ' type="date"' : '') + ' autocomplete="off" disabled>') + '</div>';
+      }).join('') +
+      '</div><p style="font-size:12px;color:#555">Só Administrador e Gestor veem estes dados. Eles não aparecem na consulta dos colaboradores.</p>',
+      '<button class="btn perigo" id="fcExcluir" style="margin-right:auto">Excluir</button>' +
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="fcSalvar">Salvar</button>');
+    var titulo = $('#fcAviso'), lida = false;
+    Api.fichaColaborador(funcao, c.cod).then(function (f) {
+      if (!titulo.isConnected) return; // já fechou ou abriu outra pessoa
+      titulo.textContent = 'Documentos e dados do Promax'; lida = true;
+      $$('[data-ficha]').forEach(function (i) { i.disabled = false; i.value = (f && f[i.dataset.ficha]) || ''; });
+    }).catch(function (e) { if (titulo.isConnected) titulo.textContent = 'Não consegui abrir os documentos: ' + e.message; });
+    $('#fcSalvar').addEventListener('click', function () {
+      var b = this, novo = { cod: Number(c.cod), nome: R.norm($('#fcNome').value), funcao: funcao, status: $('#fcStatus').value }, erros = [], ficha = { funcao: funcao, cod: novo.cod };
+      if (!novo.nome) erros.push('Informe o nome.');
+      if (lida) $$('[data-ficha]').forEach(function (i) { ficha[i.dataset.ficha] = Cadastro.valor(i.dataset.ficha, i.value); });
+      if (ficha.cpf && !Cadastro.cpfValido(ficha.cpf)) erros.push('O CPF não confere. Veja os números.');
+      if (erros.length) { $('#errosForm').innerHTML = '<div class="erros-form">' + erros.map(esc).join('<br>') + '</div>'; return; }
+      b.disabled = true; b.textContent = 'Salvando…';
+      Api.salvarColaboradores([novo], 'Alterado ' + novo.funcao + ' ' + novo.cod + ' ' + novo.nome, lida ? [ficha] : []).then(function () {
+        var i = S.dados.colaboradores.indexOf(c0);
+        if (i >= 0) S.dados.colaboradores[i] = novo;
+        S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso('Ficha salva.', 'ok');
+      }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Salvar'; });
+    });
+    $('#fcExcluir').addEventListener('click', function () {
+      confirmar('Excluir ' + c0.nome + ' do cadastro, com a ficha? (As linhas da rotina não mudam.)', 'Excluir').then(function (ok) {
         if (!ok) return;
         Api.excluirColaborador(c0.funcao, c0.cod).then(function () {
           S.dados.colaboradores = S.dados.colaboradores.filter(function (x) { return x !== c0; });
           S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso('Excluído.', 'ok');
         }).catch(falhou);
       });
+    });
+  }
+
+  // relatórios 01.20.01.47 e 01.20.01.48 (e as antigas bases com PROMAX | COLABORADOR | STATUS)
+  function abrirImportarCadastro() {
+    abrirModal('Importar motoristas e ajudantes',
+      '<p>Escolha os relatórios do Promax em Excel ou CSV. Pode mandar os dois juntos.</p>' +
+      '<ul style="font-size:13px"><li><b>01.20.01.47</b>: motoristas</li><li><b>01.20.01.48</b>: ajudantes</li></ul>' +
+      '<input type="file" id="arqCad" accept=".xlsx,.xls,.xlsm,.csv" multiple><div id="previaCad" class="previa"></div>',
+      '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="btnCad" hidden>Importar</button>');
+    var partes = [];
+    $('#arqCad').addEventListener('change', function () {
+      var arqs = [].slice.call(this.files), caixa = $('#previaCad'); if (!arqs.length) return;
+      $('#btnCad').hidden = true; caixa.innerHTML = '<p>Lendo…</p>';
+      Promise.all(arqs.map(function (a) {
+        return Conferencia.lerPlanilhas(a, true).then(function (abas) {
+          var ok = abas.map(function (p) { var r = Cadastro.ler(a.name + ' ' + p.aba, p.linhas); if (r) r.arquivo = a.name + (abas.length > 1 ? ' (' + p.aba + ')' : ''); return r; }).filter(function (r) { return r && r.pessoas.length; });
+          return ok.length ? ok : [{ arquivo: a.name, erro: 'Não achei as colunas de código e nome neste arquivo.' }];
+        }).catch(function (e) { return [{ arquivo: a.name, erro: 'Não consegui ler: ' + e.message }]; });
+      })).then(function (res) { partes = [].concat.apply([], res); if (caixa.isConnected) mostrar(); });
+    });
+    // o que muda em cada pessoa, sem mexer em Férias e Afastado quando o Promax diz Ativo
+    function comparar(p) {
+      var n = { novos: [], mudam: [], iguais: 0, lista: [], fichas: [] };
+      p.pessoas.forEach(function (x) {
+        var a = acharColaborador(p.funcao, x.cod), st = x.status || (a ? a.status : 'Ativo');
+        if (a && x.status === 'Ativo' && /^(FERIAS|AFASTADO)$/.test(R.norm(a.status))) st = a.status;
+        var c = { cod: x.cod, nome: x.nome, funcao: p.funcao, status: st };
+        n.lista.push(c);
+        if (Object.keys(x.ficha).length) n.fichas.push(Object.assign({ funcao: p.funcao, cod: x.cod }, x.ficha));
+        if (!a) n.novos.push(c);
+        else if (R.norm(a.nome) !== c.nome || a.status !== c.status) n.mudam.push({ de: a, para: c });
+        else n.iguais++;
+      });
+      return n;
+    }
+    function mostrar() {
+      var boas = partes.filter(function (p) { return !p.erro; });
+      $('#previaCad').innerHTML = partes.map(function (p, i) {
+        if (p.erro) return '<div class="erros-form"><b>' + esc(p.arquivo) + '</b>: ' + esc(p.erro) + '</div>';
+        var h = '<p><b>' + esc(p.arquivo) + '</b></p><div class="campo" style="max-width:220px"><label>São</label><select data-cadf="' + i + '"><option value="">Escolha…</option>' +
+          [['MOTORISTA', 'Motoristas'], ['AJUDANTE', 'Ajudantes'], ['PUXADOR', 'Puxadores']].map(function (f) { return '<option value="' + f[0] + '"' + (p.funcao === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></div>';
+        if (!p.funcao) return h + '<div class="erros-form">Escolha se este arquivo é de motoristas ou de ajudantes.</div>';
+        var n = comparar(p), li = function (t) { return '<li>' + t + '</li>'; }, itens = n.novos.map(function (c) { return li('<b>Novo</b>: ' + c.cod + ' - ' + esc(c.nome) + ' (' + esc(c.status) + ')'); })
+          .concat(n.mudam.map(function (m) { return li('<b>Muda</b>: ' + m.para.cod + ' - ' + esc(m.de.nome) + (R.norm(m.de.nome) !== m.para.nome ? ' → ' + esc(m.para.nome) : '') + (m.de.status !== m.para.status ? ' (' + esc(m.de.status) + ' → ' + esc(m.para.status) + ')' : '')); }));
+        return h + '<div class="numeros"><div><b>' + p.pessoas.length + '</b>no arquivo</div><div><b>' + n.novos.length + '</b>novos</div><div><b>' + n.mudam.length + '</b>mudam</div><div><b>' + n.iguais + '</b>iguais</div><div><b>' + n.fichas.length + '</b>com dados de ficha</div></div>' +
+          (itens.length ? '<ul style="font-size:13px;max-height:180px;overflow:auto">' + itens.join('') + '</ul>' : '') +
+          '<p style="font-size:12px;color:#555">Colunas usadas: ' + esc(p.colunas.join(', ')) + (p.ignoradas.length ? '. Não usadas: ' + esc(p.ignoradas.join(', ')) : '') + '.' +
+          (p.cpfRuins ? ' ' + p.cpfRuins + ' CPF não confere e fica de fora.' : '') + '</p>';
+      }).join('') + (boas.length ? '<p style="font-size:12px;color:#555">Quem está no cadastro e não veio no arquivo continua como está.</p>' : '');
+      $$('[data-cadf]').forEach(function (s) { s.addEventListener('change', function () { partes[+s.dataset.cadf].funcao = s.value; mostrar(); }); });
+      var b = $('#btnCad'); b.hidden = !boas.length; b.disabled = boas.some(function (p) { return !p.funcao; });
+    }
+    $('#btnCad').addEventListener('click', function () {
+      var b = this, lista = [], fichas = [];
+      partes.forEach(function (p) { if (p.erro) return; var n = comparar(p); lista = lista.concat(n.lista); fichas = fichas.concat(n.fichas); });
+      b.disabled = true; b.textContent = 'Importando…';
+      Api.salvarColaboradores(lista, 'Importação do cadastro: ' + lista.length + ' colaboradores', fichas, true).then(function () {
+        lista.forEach(function (c) { var a = acharColaborador(c.funcao, c.cod); if (a) S.dados.colaboradores[S.dados.colaboradores.indexOf(a)] = c; else S.dados.colaboradores.push(c); });
+        S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso(lista.length + ' colaboradores importados.', 'ok');
+      }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Tentar de novo'; });
     });
   }
 
@@ -2476,7 +2585,7 @@
     carregarConferencia(); // só lê de novo se mudou a competência
     $('#conteudo').innerHTML = '<div class="pagina lanc">' +
       '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Lançamento rápido</h2>' +
-      '<p class="conf-ajuda">Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez.</p></div>' +
+      '<p class="conf-ajuda">Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Motorista que saiu como ajudante vai no <b>Motorista 2</b>. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez.</p></div>' +
       '<div class="acoes"><button class="btn" id="lcImportar">' + icone('subir') + 'Importar arquivos</button></div></div>' +
       '<div class="lanc-bases" id="lcBases"></div>' +
       '<form class="lanc-barra" id="lcForm" autocomplete="off">' +
@@ -2625,19 +2734,11 @@
     }
     return out;
   }
-  // código que existe para ajudante e para motorista: devolve o outro nome, para trocar com um clique
-  function outroDoCodigo(r, k) {
-    var c = r[k + '_cod'], f = S.cad.porFuncao;
-    if (c == null || k.indexOf('aj') !== 0) return '';
-    var a = f.AJUDANTE[c], m = f.MOTORISTA[c];
-    return !a || !m || a.nome === m.nome ? '' : r[k + '_nome'] === m.nome ? a.nome : m.nome;
-  }
   function lancLista() {
     var L = lanc(), el = $('#lcLista'); if (!el) return;
     function pessoa(r, i, k, rot) {
       return '<td class="lc-pes"><input class="lc-cod" data-i="' + i + '" data-k="' + k + '_cod" inputmode="numeric" maxlength="5" aria-label="Código ' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k + '_cod'] == null ? '' : r[k + '_cod']) + '">' +
-        '<small title="' + esc(r[k + '_nome']) + '">' + esc(r[k + '_nome']) + '</small>' +
-        (outroDoCodigo(r, k) ? '<button class="link lc-outro" data-outro="' + i + '|' + k + '" title="O código ' + esc(r[k + '_cod']) + ' também é desta pessoa">É ' + esc(R.primeirosNomes(outroDoCodigo(r, k), 2)) + '?</button>' : '') + '</td>';
+        '<small title="' + esc(r[k + '_nome']) + '">' + esc(r[k + '_nome']) + '</small></td>';
     }
     function campo(r, i, k, tipo, rot) { return '<td><input class="lc-' + k + '" data-i="' + i + '" data-k="' + k + '" type="' + tipo + '" aria-label="' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k]) + '"' + (k === 'obs' ? ' list="dlObs"' : '') + '></td>'; }
     var pend = L.linhas.filter(function (r) { return LC.faltando(r).length; }).length;
@@ -2668,12 +2769,6 @@
       });
     });
     $$('[data-tirar]', el).forEach(function (b) { b.addEventListener('click', function () { L.linhas.splice(+b.dataset.tirar, 1); guardarLanc(); lancLista(); $('#lcMapa').focus(); }); });
-    $$('[data-outro]', el).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var x = b.dataset.outro.split('|'), r = L.linhas[+x[0]];
-        r[x[1] + '_nome'] = outroDoCodigo(r, x[1]); r.auto = false; r.copiado = false; guardarLanc(); lancLista();
-      });
-    });
     $$('input[data-k]', el).forEach(function (inp) {
       inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
       inp.addEventListener('change', function () {

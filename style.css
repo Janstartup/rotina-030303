@@ -640,4 +640,9 @@ button.link { border: 0; background: transparent; padding: 0; color: var(--azul-
 .ind-pend li { cursor: pointer; }
 iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); border-radius: 8px; background: #d9dee5; }
 .lista tr.achou-placa td:nth-child(2), .lista tr.achou-placa td:nth-child(3) { background: #ffe58a; font-weight: 800; }
-.lc-outro { display: block; font-size: 11.5px; text-align: left; }
+
+/* cadastro rápido de colaboradores */
+.cad-rapido { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; padding: 10px 12px; margin: 0 0 10px; background: #f3f8ee; border: 1px solid #cfe0bf; border-radius: 8px; }
+.cad-rapido .campo { gap: 3px; } .cad-rapido #crCod { width: 100px; } .cad-rapido #crNome { width: 320px; max-width: 100%; }
+.cad-rapido-info { flex-basis: 100%; font-size: 13px; color: #444; min-height: 18px; }
+.ficha-tit { grid-column: 1 / -1; font-size: 13px; font-weight: 700; margin-top: 6px; border-top: 1px solid #ddd; padding-top: 10px; }
