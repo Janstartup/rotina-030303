@@ -2508,10 +2508,11 @@
       motDe = m; iC.value = b.pxMot; iC.dataset.auto = '1';
     }
     // quem vai entrar como ajudante, para conferir antes de adicionar
+    function codNome(cod, nome) { return '<b>' + esc(cod) + '</b> - ' + esc(nome); }
     function ajudantesTxt(b, c) {
       var r = { mot_cod: c.cod, data: (b && b.data) || iD.value, placa: '-' }, px = lancEquipePromax(r, b); if (!px) lancEquipe(r);
-      var l = ['aj1', 'aj2'].filter(function (k) { return r[k + '_cod'] != null; }).map(function (k) { return r[k + '_cod'] + ' ' + (r[k + '_nome'] || '(fora do cadastro)'); });
-      return '<br>' + (l.length ? 'Ajudante' + (l.length > 1 ? 's' : '') + ': ' + esc(l.join(', ')) : 'Sem ajudante') + ' <small>(' + (px ? '03.11.29' : 'Xadrez') + ')</small>';
+      var l = ['aj1', 'aj2'].filter(function (k) { return r[k + '_cod'] != null; }).map(function (k) { return codNome(r[k + '_cod'], r[k + '_nome'] || '(fora do cadastro)'); });
+      return '<br>' + (l.join('<br>') || 'Sem ajudante') + ' <small>(' + (px ? '03.11.29' : 'Xadrez') + ')</small>';
     }
     function previa() {
       motoristaPromax(R.normMapa(iM.value));
@@ -2525,7 +2526,7 @@
       if (!b) {
         var cx = n ? R.porCodigo(S.cad, Number(n), 'MOT') : null, px = placaXadrez(cx);
         el.innerHTML = '<span class="conf-tag">Não achei nas bases</span> ' + (!n ? 'Digite o motorista e a data.' : !cx ? 'Código ' + esc(n) + ' não está no cadastro' :
-          '<b>' + esc(px || 'sem placa no Xadrez') + '</b>' + (px ? ' (Xadrez)' : '') + (iD.value ? '' : ' · falta a data') + '<br>' + esc(cx.nome) + ajudantesTxt(b, cx));
+          '<b>' + esc(px || 'sem placa no Xadrez') + '</b>' + (px ? ' (Xadrez)' : '') + (iD.value ? '' : ' · falta a data') + '<br>' + codNome(cx.cod, cx.nome) + ajudantesTxt(b, cx));
         return;
       }
       if (b.fora && forcar !== m) {
@@ -2537,7 +2538,7 @@
       var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sug, pb = b.placa || placaXadrez(c);
       el.innerHTML = '<b>' + (b.data ? R.dataBR(b.data) : 'sem data') + '</b> · <b>' + esc(pb || 'sem placa') + '</b>' + (pb && !b.placa ? ' (Xadrez)' : '') + (b.cidade ? ' · ' + esc(b.cidade) : '') +
         (b.recarga ? ' <span class="conf-tag">RECARGA</span>' : '') + (b.naoGera ? ' <span class="conf-tag t-FALTA">Não gera carregamento</span>' : '') +
-        '<br>' + (n ? (c ? esc(c.nome) : 'Código ' + esc(n) + ' não está no cadastro') : (c ? 'Na base: ' + esc(c.cod + ' ' + c.nome) + ' (Enter usa este)' : (b.motNome ? 'Na base: ' + esc(b.motNome) : ''))) + (c ? ajudantesTxt(b, c) : '');
+        '<br>' + (n ? (c ? codNome(c.cod, c.nome) : 'Código ' + esc(n) + ' não está no cadastro') : (c ? codNome(c.cod, c.nome) + ' <small>(da base, Enter usa este)</small>' : (b.motNome ? 'Na base: ' + esc(b.motNome) : ''))) + (c ? ajudantesTxt(b, c) : '');
     }
     S.lancPrevia = previa;
     iM.addEventListener('input', previa); iC.addEventListener('input', function () { delete iC.dataset.auto; previa(); }); iC.addEventListener('focus', function () { iC.select(); }); iD.addEventListener('input', previa);
