@@ -2594,7 +2594,7 @@
       '<label>Emissão<input id="lcEmissao" class="lanc-emissao" type="date" readonly tabindex="-1"></label>' +
       '<button class="btn principal" type="submit">Adicionar</button>' +
       '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div></form>' +
-      '<div id="lcLista"></div></div>';
+      '<div id="lcPromax"></div><div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
     var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', dataDe = '', motDe = '';
     // data de emissão do mapa (03.11.20); sem ela, diz de onde veio a data
@@ -2701,9 +2701,55 @@
         if (!antes && r.data && r.auto) lancEquipe(r); // agora sabe o mês do Xadrez
       });
       guardarLanc();
+      lancCaixaPromax();
     }
     lancLista();
     if (S.lancPrevia) S.lancPrevia();
+  }
+  // todos os mapas da 03.11.29 no período, já no formato da ROTINA; o que foi arrumado na lista tem prioridade
+  function lancPromax(de, ate) {
+    var ix = lancIndice(), out = { linhas: [], spot: 0, semCarga: 0, semMot: [], semCad: [] }, naLista = {};
+    lanc().linhas.forEach(function (r) { naLista[r.mapa] = r; });
+    Object.keys(ix.promax.mapas).forEach(function (m) {
+      var b = LC.buscar(ix, m), r = naLista[m], data = (r && r.data) || b.data;
+      if (!(data >= de && data <= ate)) return;
+      if (!r) {
+        if (b.fora) { out.spot++; return; }
+        if (b.naoGera && !b.pxMot) { out.semCarga++; return; }
+        var c = b.pxMot && R.porCodigo(S.cad, b.pxMot, 'MOT');
+        r = { mapa: m, data: '', placa: '', mot_cod: b.pxMot, mot_nome: c ? c.nome : '', mot2_cod: null, mot2_nome: '', aj1_cod: null, aj1_nome: '', aj2_cod: null, aj2_nome: '', aj3_cod: null, aj3_nome: '', promax: '', obs: '' };
+        lancDasBases(r, b); lancEquipePromax(r, b);
+      }
+      if (r.mot_cod == null) out.semMot.push(m);
+      ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { var n = r[k + '_cod']; if (n != null && !r[k + '_nome'] && out.semCad.indexOf(n) < 0) out.semCad.push(n); });
+      out.linhas.push(r);
+    });
+    return out;
+  }
+  function lancCaixaPromax() {
+    var el = $('#lcPromax'), px = lancIndice().promax, dias = px ? Object.keys(px.dias).sort() : [];
+    if (!el) return;
+    if (!dias.length) { el.innerHTML = ''; return; }
+    var ult = dias[dias.length - 1], e = S.lancExp || { de: ult, ate: ult };
+    el.innerHTML = '<div class="lanc-barra lanc-promax"><div class="lanc-promax-tit"><b>Exportar a 03.11.29 já preenchida</b><br><small>Excel no formato da ROTINA, uma aba por dia, sem digitar mapa por mapa.</small></div>' +
+      '<label>De<input type="date" id="lpDe" value="' + esc(e.de) + '"></label><label>Até<input type="date" id="lpAte" value="' + esc(e.ate) + '"></label>' +
+      '<button class="btn verde" type="button" id="lpExcel">' + icone('baixar') + 'Exportar Excel Promax</button><div class="lanc-previa" id="lpInfo"></div></div>';
+    function info() {
+      var p = lancPromax($('#lpDe').value, $('#lpAte').value), n = p.linhas.length;
+      $('#lpExcel').disabled = !n;
+      $('#lpInfo').innerHTML = '<b>' + n + (n === 1 ? ' mapa' : ' mapas') + '</b>' + (p.spot || p.semCarga ? '. Ficam fora: ' + [p.spot && p.spot + ' de spot ou freteiro', p.semCarga && p.semCarga + ' sem carregamento'].filter(Boolean).join(' e ') : '') +
+        (p.semMot.length ? '<br>Sem motorista no Promax, vão com o aviso VERIFICAR: ' + esc(p.semMot.join(', ')) : '') +
+        (p.semCad.length ? '<br><span class="conf-erro-txt">Códigos fora do cadastro, vão sem o nome: ' + esc(p.semCad.join(', ')) + '</span>' : '');
+      return p;
+    }
+    ['#lpDe', '#lpAte'].forEach(function (q) { $(q).addEventListener('change', function () { S.lancExp = { de: $('#lpDe').value, ate: $('#lpAte').value }; info(); }); });
+    $('#lpExcel').addEventListener('click', function () {
+      var p = info(), ds = {}; if (!p.linhas.length) return;
+      p.linhas.forEach(function (r) { ds[r.data] = 1; }); ds = Object.keys(ds).sort();
+      var dm = function (d) { return R.dataBR(d).slice(0, 5).replace('/', '-'); };
+      gerarExcelRotina(p.linhas.map(function (r) { return LC.saida(r, lancIndice()); }), ds, 'ROTINA PROMAX 031129 ' + dm(ds[0]) + (ds.length > 1 ? ' a ' + dm(ds[ds.length - 1]) : '') + '.xlsx', function (r) { return r.obs; });
+    });
+    info();
   }
   function lancAvisos(r) {
     var L = lanc(), b = LC.buscar(lancIndice(), r.mapa), out = [], f = LC.faltando(r);
