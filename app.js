@@ -1076,11 +1076,11 @@
     inp.addEventListener('change', function () { inp.value = lerPlaca(inp.value); mostrar(); });
     mostrar();
   }
-  function trocarPlaca(r) {
+  function trocarPlaca(r, sugestao) {
     abrirModal('Trocar a placa do mapa ' + (r.mapa || '?'), '<p>Placa atual: <b>' + esc(r.placa || 'sem placa') + '</b>' + seloPlaca(r.placa) + '</p>' +
       '<div class="campo" style="max-width:260px"><label>Nova placa ou código da placa</label><input id="tpPlaca" maxlength="8" autocomplete="off"></div><div id="errosForm"></div>',
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="tpSalvar">Trocar placa</button>');
-    var inp = $('#tpPlaca'); ligarPlaca(inp); inp.focus();
+    var inp = $('#tpPlaca'); inp.value = sugestao || ''; ligarPlaca(inp); inp.focus();
     function gravar() {
       var p = lerPlaca(inp.value);
       if (!R.placaValida(p)) { $('#errosForm').innerHTML = '<div class="erros-form">' + (/^\d{1,4}$/.test(p) ? 'Não achei a placa do código ' + esc(p) + '.' : 'Digite uma placa (ex.: QAK7341) ou o código dela.') + '</div>'; return; }
@@ -1256,6 +1256,7 @@
       }
       recalcular();
       if (S.tela === 'rotina') desenharGrade();
+      if (S.tela === 'xadrez' && S.xAba === 'placas') telaPlacas();
       if (S.tela === 'individual') { if (S.ind.regs) S.ind.regs = S.ind.regs.map(function (x) { return x.id === salvo.id ? salvo : x; }); telaIndividual(); }
       if (!$('#gaveta').hidden && S.gavetaId === salvo.id) abrirDetalhes(salvo.id);
       atualizarSino();
@@ -1863,7 +1864,64 @@
   // =====================================================================
   // XADREZ (equipes do mês alinhadas pelo supervisor)
   // =====================================================================
+  // abas da página: as equipes do mês e a lista de códigos das placas
+  function abasXadrez() {
+    return '<div class="abas-planilha" style="margin-bottom:12px">' + [['equipes', 'Equipes do mês'], ['placas', 'Códigos das placas']].map(function (a) {
+      return '<button data-xaba="' + a[0] + '"' + ((S.xAba || 'equipes') === a[0] ? ' class="ativo"' : '') + '>' + a[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function ligarAbasXadrez() { $$('[data-xaba]').forEach(function (b) { b.addEventListener('click', function () { S.xAba = b.dataset.xaba; telaXadrez(); }); }); }
+  // quantas letras ou números mudam entre duas placas do mesmo tamanho
+  function difPlaca(a, b) { var n = 0; if (a.length !== b.length) return 9; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; }
+  // placa certa provável: a das bases para o mesmo mapa; senão a do Xadrez do motorista; senão a única parecida no cadastro
+  function sugerirPlaca(r) {
+    var P = placas(), b = LC.buscar(lancIndice(), r.mapa), x = LC.equipe(S.dados.xadrez, r.mot_cod, r.data), px = x ? R.normPlaca(x.placa) : '';
+    if (b && b.placa && P[b.placa]) return { placa: b.placa, de: 'bases do Promax' };
+    if (P[px] && difPlaca(px, r.placa) <= 3) return { placa: px, de: 'Xadrez do motorista' };
+    var l = Object.keys(P).filter(function (p) { return difPlaca(p, r.placa) === 1; });
+    return l.length === 1 ? { placa: l[0], de: 'mais parecida no cadastro' } : null;
+  }
+  function telaPlacas() {
+    var P = placas(), regs = registrosDoPeriodo(), usos = {}, equipes = {};
+    regs.forEach(function (r) { var p = R.normPlaca(r.placa); if (p) usos[p] = (usos[p] || 0) + 1; });
+    S.dados.xadrez.forEach(function (x) { if (x.mes === S.comp) { var p = R.normPlaca(x.placa); (equipes[p] = equipes[p] || []).push(x); } });
+    var lista = Object.keys(P).sort(function (a, b) { return Number(P[a]) - Number(P[b]); });
+    var erradas = lista.length ? regs.filter(function (r) { return r.placa && !P[R.normPlaca(r.placa)]; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; }) : [];
+    $('#conteudo').innerHTML = '<div class="pagina">' + abasXadrez() +
+      '<div class="ferr-simples"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">Códigos das placas</h2>' +
+      '<label class="f-caixa busca" style="min-width:280px">' + icone('lupa') + '<input id="plBusca" placeholder="Código, placa, motorista ou cidade…" value="' + esc(S.plBusca || '') + '"></label>' +
+      '<span style="font-size:13px;color:#555" id="plInfo"></span></div><div class="acoes"><button class="btn" id="plExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' +
+      (erradas.length ? '<div class="bloco" style="margin-bottom:14px"><h3>Placas da ROTINA que não estão no cadastro: ' + erradas.length + '</h3><div class="tabela-wrap"><table class="lista" id="plErradas"><tr><th>Data</th><th>Mapa</th><th>Motorista</th><th>Placa na ROTINA</th><th>Placa provável</th><th></th></tr>' +
+        erradas.map(function (r, i) {
+          var s = sugerirPlaca(r);
+          return '<tr><td>' + R.dataBR(r.data) + '</td><td><b>' + esc(r.mapa) + '</b></td><td>' + esc(r.mot_nome) + '</td><td><b style="color:var(--vermelho)">' + esc(r.placa) + '</b></td><td>' + (s ? '<b>' + esc(s.placa) + '</b>' + seloPlaca(s.placa) + ' <small>(' + s.de + ')</small>' : '—') + '</td><td>' +
+            (podeEditar(r.data) ? '<button class="btn pequeno" data-corrigir="' + i + '">Corrigir</button>' : '') + '</td></tr>';
+        }).join('') + '</table></div><p class="conf-ajuda">Corrija também na planilha da ROTINA. Senão, a placa errada volta quando ela for importada de novo.</p></div>' : '') +
+      (lista.length ? '<div class="tabela-wrap"><table class="lista" id="plLista"><tr><th>Código</th><th>Placa</th><th>Motorista no Xadrez</th><th>Cidade</th><th>Mapas em ' + R.nomeCompetencia(S.comp) + '</th></tr>' + lista.map(function (p) {
+        var e = equipes[p] || [];
+        return '<tr data-pl="' + esc(p) + '"><td class="cod">' + esc(P[p]) + '</td><td><b>' + esc(p) + '</b></td><td>' + (e.map(function (x) { return esc([x.mot_cod, x.mot_nome].filter(Boolean).join(' ')); }).join('<br>') || '—') + '</td><td>' + (e.map(function (x) { return esc(x.cidade); }).join('<br>') || '—') + '</td><td>' + (usos[p] || 0) + '</td></tr>';
+      }).join('') + '</table></div>' : '<p>' + (!S.conf || S.conf.carregando ? 'Lendo os códigos das placas…' : 'Nenhum código de placa. Importe a planilha 01.20.07 em Conferência, no botão Importar arquivos.') + '</p>') + '</div>';
+    ligarAbasXadrez();
+    function filtrar() {
+      var t = R.norm(S.plBusca || ''), num = /^\d{1,4}$/.test(t), n = 0;
+      $$('#plLista tr[data-pl]').forEach(function (tr) {
+        var ok = !t || (num ? Number(P[tr.dataset.pl]) === Number(t) : t.split(' ').every(function (x) { return R.norm(tr.textContent).indexOf(x) >= 0; }));
+        tr.hidden = !ok; if (ok) n++;
+      });
+      $('#plInfo').textContent = (t ? n + ' de ' : '') + lista.length + ' placas';
+    }
+    $('#plBusca').addEventListener('input', function () { S.plBusca = this.value; filtrar(); });
+    filtrar();
+    $$('[data-corrigir]').forEach(function (b) { b.addEventListener('click', function () { var r = erradas[+b.dataset.corrigir], s = sugerirPlaca(r); trocarPlaca(r, s && s.placa); }); });
+    $('#plExp').addEventListener('click', function () {
+      exportar('Codigos das placas.xlsx', [{ nome: 'PLACAS', cabecalho: ['CÓDIGO', 'PLACA', 'MOTORISTA NO XADREZ', 'CIDADE', 'MAPAS NO MÊS'], linhas: lista.map(function (p) {
+        var e = equipes[p] || [];
+        return [P[p], p, e.map(function (x) { return x.mot_nome; }).join(', '), e.map(function (x) { return x.cidade; }).join(', '), usos[p] || 0];
+      }) }]);
+    });
+  }
   function telaXadrez() {
+    if (S.xAba === 'placas') { telaPlacas(); return; }
     var meses = {};
     S.dados.xadrez.forEach(function (x) { meses[x.mes] = 1; });
     meses[S.comp] = 1;
@@ -1872,7 +1930,7 @@
     var linhas = S.dados.xadrez.filter(function (x) { return x.mes === mes; });
     var regsMes = S.dados.registros.filter(function (r) { return !r.excluido && String(r.data).slice(0, 7) === mes; });
     linhas.sort(function (a, b) { return (a.cidade + a.placa) < (b.cidade + b.placa) ? -1 : 1; });
-    $('#conteudo').innerHTML = '<div class="pagina">' +
+    $('#conteudo').innerHTML = '<div class="pagina">' + abasXadrez() +
       '<div class="ferr-simples"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">Xadrez</h2>' +
       '<select id="selMesX" class="btn">' + Object.keys(meses).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (m === mes ? ' selected' : '') + '>' + R.nomeCompetencia(m) + '</option>'; }).join('') + '</select>' +
       '<label class="f-caixa busca" style="min-width:280px">' + icone('lupa') + '<input id="xBusca" placeholder="Código da placa, placa, motorista, ajudante ou cidade…" value="' + esc(S.xBusca || '') + '"></label>' +
@@ -1890,6 +1948,7 @@
           '<td>' + esc(x.puxador) + '</td><td>' + esc(x.prazo) + '</td><td>' + dele.length + '</td><td' + (fora ? ' style="color:#b45f06;font-weight:700"' : '') + '>' + fora + '</td></tr>';
       }).join('') + '</table></div>' +
       (linhas.length ? '' : '<p>Nenhuma equipe neste mês. ' + (ed ? 'Importe o Xadrez ou inclua as equipes.' : '') + '</p>') + '</div>';
+    ligarAbasXadrez();
     $('#selMesX').addEventListener('change', function () { S.xadrezMes = this.value; telaXadrez(); });
     function filtrarX() {
       var t = R.norm(S.xBusca || ''), n = 0;
@@ -2103,7 +2162,7 @@
       S.conf.dados = d; S.conf.erro = ''; recalcularConferencia();
       var mudou = guardarPlacas(d.placas);
       if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) desenharGrade(); // códigos das placas e avisos conferidos com a 03.11.29
-      if (S.tela === 'xadrez' && mudou && document.activeElement !== $('#xBusca')) telaXadrez();
+      if (S.tela === 'xadrez' && (mudou || S.xAba === 'placas') && [$('#xBusca'), $('#plBusca')].indexOf(document.activeElement) < 0) telaXadrez();
       if (S.tela === 'individual' && !$('#iForm').contains(document.activeElement)) telaIndividual();
     }).catch(function (e) { S.conf.erro = e.message; S.confRes = null; })
       .then(function () { S.conf.carregando = false; if (S.tela === 'conferencia') telaConferencia(); if (S.tela === 'lancamento') lancAtualizar(); });
@@ -2565,11 +2624,19 @@
     }
     return out;
   }
+  // código que existe para ajudante e para motorista: devolve o outro nome, para trocar com um clique
+  function outroDoCodigo(r, k) {
+    var c = r[k + '_cod'], f = S.cad.porFuncao;
+    if (c == null || k.indexOf('aj') !== 0) return '';
+    var a = f.AJUDANTE[c], m = f.MOTORISTA[c];
+    return !a || !m || a.nome === m.nome ? '' : r[k + '_nome'] === m.nome ? a.nome : m.nome;
+  }
   function lancLista() {
     var L = lanc(), el = $('#lcLista'); if (!el) return;
     function pessoa(r, i, k, rot) {
       return '<td class="lc-pes"><input class="lc-cod" data-i="' + i + '" data-k="' + k + '_cod" inputmode="numeric" maxlength="5" aria-label="Código ' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k + '_cod'] == null ? '' : r[k + '_cod']) + '">' +
-        '<small title="' + esc(r[k + '_nome']) + '">' + esc(r[k + '_nome']) + '</small></td>';
+        '<small title="' + esc(r[k + '_nome']) + '">' + esc(r[k + '_nome']) + '</small>' +
+        (outroDoCodigo(r, k) ? '<button class="link lc-outro" data-outro="' + i + '|' + k + '" title="O código ' + esc(r[k + '_cod']) + ' também é desta pessoa">É ' + esc(R.primeirosNomes(outroDoCodigo(r, k), 2)) + '?</button>' : '') + '</td>';
     }
     function campo(r, i, k, tipo, rot) { return '<td><input class="lc-' + k + '" data-i="' + i + '" data-k="' + k + '" type="' + tipo + '" aria-label="' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k]) + '"' + (k === 'obs' ? ' list="dlObs"' : '') + '></td>'; }
     var pend = L.linhas.filter(function (r) { return LC.faltando(r).length; }).length;
@@ -2600,6 +2667,12 @@
       });
     });
     $$('[data-tirar]', el).forEach(function (b) { b.addEventListener('click', function () { L.linhas.splice(+b.dataset.tirar, 1); guardarLanc(); lancLista(); $('#lcMapa').focus(); }); });
+    $$('[data-outro]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var x = b.dataset.outro.split('|'), r = L.linhas[+x[0]];
+        r[x[1] + '_nome'] = outroDoCodigo(r, x[1]); r.auto = false; r.copiado = false; guardarLanc(); lancLista();
+      });
+    });
     $$('input[data-k]', el).forEach(function (inp) {
       inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
       inp.addEventListener('change', function () {
