@@ -80,6 +80,11 @@
   }
   var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto',
     'setembro', 'outubro', 'novembro', 'dezembro'];
+  // mês dos mapas com o dia que começa e o dia que termina: "26/11 a 25/12 · dezembro/2026"
+  function rotuloMes(comp, diaInicio) {
+    var p = periodoDaCompetencia(comp, diaInicio);
+    return dataBR(p.de).slice(0, 5) + ' a ' + dataBR(p.ate).slice(0, 5) + ' · ' + nomeCompetencia(comp);
+  }
   function nomeCompetencia(comp) {
     var p = comp.split('-');
     return MESES[+p[1] - 1] + '/' + p[0];
@@ -403,14 +408,32 @@
     return { lista: lista, resumo: res };
   }
 
+  // É a mesma pessoa? O código sozinho não basta: motorista e ajudante podem ter o mesmo número
+  // (ex.: 326 é um GUSTAVO motorista e outro GUSTAVO ajudante).
+  function mesmaPessoa(p, q) {
+    function motorista(x) { return String(x.slot || '').indexOf('mot') === 0; }
+    var a = norm(p.nome), b = norm(q.nome), papel = motorista(p) === motorista(q);
+    if (p.cod != null && q.cod != null) {
+      if (Number(p.cod) === Number(q.cod)) {
+        if (!a || !b) return papel;
+        if (papel) return parecidos(a.split(' ')[0], b.split(' ')[0]);
+        return a.indexOf(' ') > 0 && b.indexOf(' ') > 0 && nomesConferem(a, b);
+      }
+      return !papel && a === b && a.split(' ').length > 2; // dirigiu num mapa e ajudou em outro
+    }
+    return a.indexOf(' ') > 0 && primeirosNomes(a, 3) === primeirosNomes(b, 3);
+  }
+
   // ---------- divergências ----------
   // devolve { porId: {id: [alertas]}, contagem: {tipo: n} }
   // alerta: {tipo, nivel: 'erro'|'info', msg}
   function divergencias(registros, cad, xadrez) {
     var ativos = registros.filter(function (r) { return !r.excluido; });
     var porId = {}, contagem = {};
-    function add(r, tipo, nivel, msg) {
-      (porId[r.id] = porId[r.id] || []).push({ tipo: tipo, nivel: nivel, msg: msg });
+    function add(r, tipo, nivel, msg, rep) {
+      var a = { tipo: tipo, nivel: nivel, msg: msg };
+      if (rep) a.rep = rep; // em quais mapas a pessoa está (para conferir com a 03.11.29)
+      (porId[r.id] = porId[r.id] || []).push(a);
       if (nivel === 'erro') contagem[tipo] = (contagem[tipo] || 0) + 1;
     }
     function rotulo(r) { return 'mapa ' + (r.mapa || '?') + ' (' + primeirosNomes(r.mot_nome) + ')'; }
@@ -444,18 +467,17 @@
         });
       });
       // 3) mesma pessoa em mais de um mapa no dia
-      var pessoas = {};
+      var pessoas = [];
       regs.forEach(function (r) {
-        var vistos = {};
+        var vistos = [];
         equipe(r).forEach(function (p) {
-          var k = p.cod != null ? 'C' + p.cod + '|' + primeirosNomes(p.nome, 1) : primeirosNomes(p.nome, 3);
-          if (vistos[k]) { add(r, 'PESSOA_REPETIDA', 'erro', p.nome + ' aparece duas vezes no mesmo mapa'); return; }
-          vistos[k] = 1;
-          (pessoas[k] = pessoas[k] || []).push({ r: r, p: p });
+          if (vistos.some(function (q) { return mesmaPessoa(p, q); })) { add(r, 'PESSOA_REPETIDA', 'erro', p.nome + ' aparece duas vezes no mesmo mapa'); return; }
+          vistos.push(p);
+          var g = pessoas.filter(function (x) { return mesmaPessoa(p, x[0].p); })[0];
+          if (g) g.push({ r: r, p: p }); else pessoas.push([{ r: r, p: p }]);
         });
       });
-      Object.keys(pessoas).forEach(function (k) {
-        var g = pessoas[k];
+      pessoas.forEach(function (g) {
         if (g.length < 2) return;
         var motoristas = {};
         g.forEach(function (x) { motoristas[x.r.mot_cod || primeirosNomes(x.r.mot_nome)] = 1; });
@@ -465,8 +487,9 @@
             if (x.p.slot === 'mot') add(x.r, 'RECARGA', 'info', 'Recarga: mesma equipe em ' + g.length + ' mapas no dia');
             return;
           }
-          var outros = g.filter(function (o) { return o.r !== x.r; }).map(function (o) { return rotulo(o.r); });
-          add(x.r, 'COLABORADOR_REPETIDO', 'erro', x.p.nome + ' também está no ' + outros.join(', '));
+          var outros = g.filter(function (o) { return o.r !== x.r; });
+          add(x.r, 'COLABORADOR_REPETIDO', 'erro', x.p.nome + ' também está no ' + outros.map(function (o) { return rotulo(o.r); }).join(', '),
+            { aqui: { id: x.r.id, p: x.p }, outros: outros.map(function (o) { return { id: o.r.id, p: o.p }; }) });
         });
       });
       // 4) por linha
@@ -614,7 +637,7 @@
     dataBR: dataBR, brParaISO: brParaISO, paraISO: paraISO, hojeISO: hojeISO, primeirosNomes: primeirosNomes,
     competencia: competencia, periodoDaCompetencia: periodoDaCompetencia, nomeCompetencia: nomeCompetencia,
     prazoDaCompetencia: prazoDaCompetencia, situacaoCompetencia: situacaoCompetencia, competenciaTravada: competenciaTravada,
-    montarCadastro: montarCadastro, porCodigo: porCodigo, porNome: porNome, nomesConferem: nomesConferem,
+    montarCadastro: montarCadastro, porCodigo: porCodigo, porNome: porNome, nomesConferem: nomesConferem, mesmaPessoa: mesmaPessoa, rotuloMes: rotuloMes,
     lerCampoPessoas: lerCampoPessoas, resolver: resolver,
     registroVazio: registroVazio, novoId: novoId, equipe: equipe, ajudantes: ajudantes, CAMPOS_PESSOA: CAMPOS_PESSOA,
     abaParaRegistros: abaParaRegistros, lerCsv: lerCsv, formularioParaRegistros: formularioParaRegistros,

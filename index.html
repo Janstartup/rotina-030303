@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ROTINA 03.03.03</title>
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
   <!-- SheetJS: leitura e gravação de Excel no navegador -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -61,6 +61,7 @@
         <button data-tela="puxadores"><svg viewBox="0 0 24 24"><path d="M3 16V7h11v9"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>Puxadores</button>
         <button data-tela="xadrez"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Xadrez (equipes)</button>
         <button data-tela="colaboradores"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c3 .2 5.5 2.2 5.5 5.3"/></svg>Colaboradores</button>
+        <button data-tela="individual"><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.5"/><path d="M3 20c0-3.6 3-6 7-6"/><circle cx="16.5" cy="16.5" r="3.5"/><path d="m19 19 2.5 2.5"/></svg>Consulta individual</button>
         <button data-tela="usuarios" data-so-admin><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Usuários</button>
         <button data-tela="historico"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>Auditoria</button>
         <button data-tela="painel"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Relatórios</button>
@@ -75,7 +76,7 @@
         <button class="hamburguer" id="btnMenu" aria-label="Abrir menu"><span></span><span></span><span></span></button>
         <div class="frase js-frase"></div>
         <span class="modo-demo" id="seloDemo" hidden>MODO DEMONSTRAÇÃO</span>
-        <div class="topo-comp" title="Mês de pagamento (competência)">
+        <div class="topo-comp" title="Mês dos mapas (competência)">
           <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
           <div><select id="selComp" aria-label="Competência"></select><small id="periodoComp"></small></div>
           <span class="situacao aberta" id="situacaoComp">Aberta</span>
@@ -125,16 +126,18 @@
 
   <datalist id="dlMotoristas"></datalist>
   <datalist id="dlAjudantes"></datalist>
+  <datalist id="dlPuxadores"></datalist>
   <datalist id="dlObs"><option value="RECARGA"><option value="VERIFICAR"></datalist>
 
-  <script src="config.js?v=15"></script>
+  <script src="config.js?v=16"></script>
   <!-- dados de exemplo: só carregam no modo demonstração -->
   <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="demo-data.js"><\/script>');</script>
-  <script src="regras.js?v=15"></script>
-  <script src="conferencia.js?v=15"></script>
-  <script src="lancamento.js?v=15"></script>
-  <script src="imagem.js?v=15"></script>
-  <script src="api.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="regras.js?v=16"></script>
+  <script src="conferencia.js?v=16"></script>
+  <script src="lancamento.js?v=16"></script>
+  <script src="imagem.js?v=16"></script>
+  <script src="individual.js?v=16"></script>
+  <script src="api.js?v=16"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

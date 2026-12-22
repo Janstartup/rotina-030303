@@ -14,7 +14,8 @@
     '031120': { nome: '03.11.20', aba: 'MAPAS', curto: '03.11.20', colData: 'EMISSAO' },
     '031129': { nome: '03.11.29 (rotina 030303 Promax)', aba: 'ROTINA_PROMAX', curto: '03.11.29', colData: 'DATA' },
     router: { nome: 'Rotas do BEES', aba: 'ROUTER', curto: 'BEES', colData: 'TOUR_DATE' },
-    planificador: { nome: 'Planificador BEES', aba: 'PLANIFICADOR', curto: 'Planificador', colData: '' }
+    planificador: { nome: 'Planificador BEES', aba: 'PLANIFICADOR', curto: 'Planificador', colData: '' },
+    veiculos: { nome: '01.20.07 (códigos dos veículos)', aba: 'VEICULOS', curto: '01.20.07', colData: '' }
   };
   var PROBLEMAS = {
     NAO_PROMAX: 'Não está na rotina 030303 Promax, verificar',
@@ -92,6 +93,7 @@
       var h = (linhas[i] || []).map(R.norm);
       var tem = function () { for (var j = 0; j < arguments.length; j++) if (h.indexOf(arguments[j]) < 0) return false; return true; };
       if (tem('TOUR_DISPLAY_ID', 'DRIVER_NAME')) return { tipo: 'router', iCab: i };
+      if (tem('COD', 'PLACA', 'TIPO_FROTA')) return { tipo: 'veiculos', iCab: i };
       if (tem('CHAVE_MAPA')) return { tipo: 'planificador', iCab: i };
       if (tem('DATA', 'MAPA', 'SUPERV. ROTA', 'MOTORISTA', 'AJUDANTE 1')) return { tipo: '031129', iCab: i };
       if (tem('MAPA', 'FASE') && (tem('EMISSAO') || tem('DTOPER'))) return { tipo: '031120', iCab: i };
@@ -115,9 +117,14 @@
         var linhas = a.linhas.slice(d.iCab + 1).map(function (l) {
           return cab.map(function (_, j) { var v = l[j]; return v == null ? '' : String(v).trim(); });
         }).filter(function (l) { return l.some(function (c) { return c !== ''; }); });
+        if (d.tipo === 'veiculos') { // só o que identifica o veículo, sem a linha de total
+          var ix = ['COD', 'PLACA', 'MARCA', 'TIPO', 'TIPO_FROTA'].map(function (k) { return cab.map(R.norm).indexOf(k); }).filter(function (k) { return k >= 0; });
+          linhas = linhas.filter(function (l) { return Number(l[ix[0]]) > 0; }).map(function (l) { return ix.map(function (k) { return l[k]; }); });
+          cab = ix.map(function (k) { return cab[k]; });
+        }
         out.push(Object.assign({ arquivo: arquivo.name, aba: a.aba, tipo: d.tipo, palpite: !!d.palpite, cab: cab, linhas: linhas }, faixaDatas(d.tipo, cab, linhas)));
       });
-      if (!out.length) out.push({ arquivo: arquivo.name, tipo: '', cab: [], linhas: [], erro: 'Não reconheci o arquivo (esperava matriz do dia, 03.11.20, 03.11.29, rotas do BEES ou planificador).' });
+      if (!out.length) out.push({ arquivo: arquivo.name, tipo: '', cab: [], linhas: [], erro: 'Não reconheci o arquivo (esperava matriz do dia, 03.11.20, 03.11.29, rotas do BEES, planificador ou 01.20.07).' });
       return out;
     });
   }
@@ -325,7 +332,7 @@
   // ---------- modo demonstração: guarda as bases no navegador ----------
   function mesclarTabela(atual, tipo, cab, linhas) {
     var chave = { matriz: 'DATA', '031129': 'DATA', '031120': 'MAPA', router: 'TOUR_DISPLAY_ID' }[tipo];
-    if (!atual || !atual.cab || tipo === 'planificador') return { cab: cab.slice(), linhas: linhas.slice() };
+    if (!atual || !atual.cab || tipo === 'planificador' || tipo === 'veiculos') return { cab: cab.slice(), linhas: linhas.slice() };
     var pos = {}; atual.cab.forEach(function (h, i) { pos[R.norm(h)] = i; });
     var c2 = atual.cab.slice();
     var map = cab.map(function (h) { var k = R.norm(h); if (pos[k] == null) { pos[k] = c2.length; c2.push(h); } return pos[k]; });

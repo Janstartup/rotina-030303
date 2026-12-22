@@ -26,7 +26,7 @@
   // ---------- entrar ----------
   function telaEntrar(msg) {
     $('#app').innerHTML = '<section class="card entrar"><h2>Suas puxadas do mês</h2>' +
-      '<p class="sub">Digite o seu CPF para ver quantas puxadas você já fez no mês de pagamento.</p>' +
+      '<p class="sub">Digite o seu CPF para ver quantas puxadas você já fez no mês.</p>' +
       '<form id="fEntrar"><label for="cpf">CPF</label><input id="cpf" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" maxlength="14">' +
       '<button class="btn principal" type="submit">Entrar</button></form>' +
       (msg ? '<div class="erro-msg">' + esc(msg) + '</div>' : '') + '</section>';
@@ -53,7 +53,7 @@
   // ---------- consulta ----------
   function desenhar() {
     var d = S.dados, p = d.puxador, n = d.viagens.length;
-    var opts = d.comps.map(function (c) { return '<option value="' + c + '"' + (c === d.comp ? ' selected' : '') + '>' + esc(R.nomeCompetencia(c)) + '</option>'; }).join('');
+    var opts = d.comps.map(function (c) { return '<option value="' + c + '"' + (c === d.comp ? ' selected' : '') + '>' + esc(R.rotuloMes(c, (window.CONFIG || {}).DIA_INICIO || 26)) + '</option>'; }).join('');
     var lista = d.viagens.map(function (v) {
       var dt = new Date(v.data + 'T12:00:00');
       return '<div class="viagem"><div class="v-data"><b>' + v.data.slice(8, 10) + '/' + v.data.slice(5, 7) + '</b><small>' + DIAS[dt.getDay()] + '</small></div>' +
@@ -65,7 +65,7 @@
       '<section class="card"><div class="quem"><div><h2>' + esc(p.nome) + '</h2><div class="etiquetas">' +
       '<span class="etq">PROMAX ' + esc(p.promax || '—') + '</span><span class="etq">' + esc(p.cidade || '—') + '</span></div></div>' +
       '<button class="btn sair" id="btnSair">Sair</button></div>' +
-      '<label class="mes">Mês de pagamento<select id="selComp">' + opts + '</select></label>' +
+      '<label class="mes">Mês dos mapas (começa e termina)<select id="selComp">' + opts + '</select></label>' +
       '<div class="total"><b>' + n + '</b><span>' + (n === 1 ? 'viagem' : 'viagens') + '</span></div>' +
       '<div class="periodo">De ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</div></section>' +
       '<section class="card"><h2 style="font-size:18px">Suas viagens</h2>' +

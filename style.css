@@ -615,3 +615,28 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .lanc-barra .lanc-emissao[readonly]::-webkit-calendar-picker-indicator { display: none; }
 .lanc-barra .lanc-emissao.ok { background: #ecfdf3; border-color: #86c99b; color: #14532d; }
 .lanc-barra .lanc-emissao.alerta { background: #fff3bf; border-color: #d9a400; color: #713f12; }
+
+/* ---------- código da placa, excluir mapa e consulta individual ---------- */
+.cod-placa { display: inline-block; background: var(--verde-cod); color: #14401f; border-radius: 5px; padding: 0 5px; font-size: 11.5px; font-weight: 700; }
+.lista-rotina button.placa { border: 0; background: transparent; padding: 0; cursor: pointer; border-bottom: 1px dashed #9aa5b5; }
+.lista-rotina button.placa:hover { color: var(--verde-inst); border-color: var(--verde-inst); }
+.lista-rotina .ac.apagar:hover { color: var(--vermelho); }
+.dica-placa { min-height: 15px; }
+button.link { border: 0; background: transparent; padding: 0; color: var(--azul-forte); text-decoration: underline; cursor: pointer; font: inherit; }
+.ind-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+.ind-form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: #4b5563; }
+.ind-form input { border: 1px solid var(--linha-card); border-radius: 9px; padding: 8px 10px; font: 15px var(--fonte); background: #fff; }
+.ind-form #iTermo { width: 260px; max-width: 80vw; }
+.ind-achados { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.ind-topo { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.ind-topo h3, .ind-topo p { margin: 0 0 3px; }
+.ind-topo .acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.ind-topo .acoes .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ind-topo .acoes .btn svg { display: inline-block; width: 16px; height: 16px; margin: 0; }
+.ind-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.ind-tab th, .ind-tab td { text-align: left; vertical-align: top; padding: 6px 4px; border-bottom: 1px solid #edf0f3; }
+.ind-tab th { font-weight: 600; color: #4b5563; width: 42%; }
+.ind-pend { max-height: 300px; overflow: auto; }
+.ind-pend li { cursor: pointer; }
+iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); border-radius: 8px; background: #d9dee5; }
+.lista tr.achou-placa td:nth-child(2), .lista tr.achou-placa td:nth-child(3) { background: #ffe58a; font-weight: 800; }

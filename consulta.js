@@ -25,7 +25,7 @@
       var iso = dia.toISOString().slice(0, 10);
       var c = R.competencia(iso, ini); comps.push(c); d = R.periodoDaCompetencia(c, ini).de;
     }
-    $('#selComp').innerHTML = comps.map(function (c) { return '<option value="' + c + '">' + R.nomeCompetencia(c) + '</option>'; }).join('');
+    $('#selComp').innerHTML = comps.map(function (c) { return '<option value="' + c + '">' + R.rotuloMes(c, ini) + '</option>'; }).join('');
     var params = new URLSearchParams(location.search);
     if (params.get('q')) { S.busca = params.get('q'); $('#busca').value = S.busca; }
     $('#selComp').addEventListener('change', function () { carregar(this.value); });
@@ -50,7 +50,7 @@
     S.comp = comp; S.data = dataInicial || ''; S.limite = POR_VEZ;
     var ini = C.DIA_INICIO || 26, p = R.periodoDaCompetencia(comp, ini);
     var prazo = R.prazoDaCompetencia(comp, C.DIA_PRAZO || 28);
-    $('#prazo').textContent = 'Mapas de ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ' · prazo para apontar divergência: até ' + R.dataBR(prazo) + '.';
+    $('#prazo').innerHTML = 'Este mês começa em <b>' + R.dataBR(p.de) + '</b> e termina em <b>' + R.dataBR(p.ate) + '</b>. Pedidos de correção destes mapas: até <b>' + R.dataBR(prazo) + '</b>.';
     if (cache[comp]) { S.linhas = cache[comp]; montarDatas(); desenhar(); return; }
     $('#lista').innerHTML = '<p style="text-align:center;color:#5f6368">Carregando os mapas de ' + R.nomeCompetencia(comp) + '…</p>';
     $('#resumo').innerHTML = '';

@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Consulta dos colaboradores — ROTINA 03.03.03</title>
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
   <style>
     body { background: var(--fundo-app); }
     .consulta { max-width: 980px; margin: 16px auto; padding: 0 12px 40px; }
     .card { background: #fff; border: 1px solid var(--linha-card); border-radius: 14px; padding: 16px; margin-bottom: 12px; box-shadow: var(--sombra); }
     .card h2 { margin: 0 0 2px; font-size: 18px; color: var(--azul-noite); }
     .card .sub { color: #5f6368; font-size: 13px; margin: 0 0 12px; }
-    .filtros-c { display: grid; grid-template-columns: 170px 250px 1fr; gap: 10px; }
+    .filtros-c { display: grid; grid-template-columns: 270px 250px 1fr; gap: 10px; }
     .data-linha { display: flex; gap: 6px; }
     .data-linha select { flex: 1; min-width: 0; }
     .hoje-c { border-color: var(--verde-inst); color: var(--verde-inst); font-weight: 700; padding: 8px 12px; }
@@ -30,6 +30,7 @@
     .lista-rotina mark { background: #fff3a3; border-radius: 3px; padding: 0 2px; }
     .btn-chat { font-size: 12.5px; padding: 4px 12px; border-color: var(--verde-inst); color: var(--verde-inst); text-decoration: none; }
     .btn-chat:hover { background: #e9f6ee; }
+    .periodo-c { flex: 1 1 100%; background: #e9f6ee; border-left: 4px solid var(--verde-inst); border-radius: 8px; padding: 8px 12px; font-size: 15px; color: #0f3d20; }
     .mais { display: block; margin: 10px auto; }
     @media (max-width: 760px) {
       .consulta { padding: 0 8px 40px; }
@@ -64,7 +65,7 @@
     }
     @media (max-width: 640px) {
       .filtros-c { grid-template-columns: 1fr 1fr; }
-      .filtros-c .busca-c { grid-column: 1 / -1; }
+      .filtros-c > label { grid-column: 1 / -1; }
     }
   </style>
 </head>
@@ -86,13 +87,13 @@
       <h2>Consulta da rotina</h2>
       <p class="sub">Veja todos os mapas, com motorista e ajudantes. Procure pelo seu nome ou código. Se o seu nome está num mapa que você não fez, clique em <b>Erro neste mapa</b> na linha dele.</p>
       <div class="filtros-c">
-        <label>Mês de pagamento<select id="selComp"></select></label>
+        <label>Mês dos mapas (começa e termina)<select id="selComp"></select></label>
         <label>Data<span class="data-linha"><button type="button" class="btn hoje-c" id="btnHoje">Hoje</button><select id="selData"></select></span></label>
         <label class="busca-c">Buscar (nome, código, mapa ou placa)<input id="busca" placeholder="Ex.: 96, ELIZEU, 313689, QAP6829" autocomplete="off"></label>
       </div>
       <div class="linha-info">
+        <div class="periodo-c" id="prazo"></div>
         <button class="chip" id="chipVer" type="button">Só em verificação</button>
-        <span id="prazo"></span>
       </div>
     </section>
 
@@ -104,10 +105,10 @@
 
   <div class="aviso" id="aviso" hidden></div>
 
-  <script src="config.js?v=15"></script>
+  <script src="config.js?v=16"></script>
   <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="demo-data.js"><\/script>');</script>
-  <script src="regras.js?v=15"></script>
-  <script src="api.js?v=15"></script>
-  <script src="consulta.js?v=15"></script>
+  <script src="regras.js?v=16"></script>
+  <script src="api.js?v=16"></script>
+  <script src="consulta.js?v=16"></script>
 </body>
 </html>

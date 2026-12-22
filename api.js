@@ -353,6 +353,9 @@
       auditar(u.nome, 'LIBERAR', 'Confirmação do puxador ' + promax + ' (' + comp + ')', 'apagada para ele enviar de novo');
       return true;
     },
+    puxadorSalvarViagem: function () { throw new Error('A edição dos puxadores funciona só com a planilha ligada.'); },
+    puxadorExcluirViagem: function () { throw new Error('A edição dos puxadores funciona só com a planilha ligada.'); },
+    puxadorSalvarCadastro: function () { throw new Error('A edição dos puxadores funciona só com a planilha ligada.'); },
     resetarDemo: function () { apagar(CHAVE_DB); cacheDb = null; return true; }
   };
 
@@ -477,6 +480,9 @@
     puxadorConfirmar: function (cpf, comp, situacao, obs) { return chamar('puxadorConfirmar', { cpf: cpf, comp: comp, situacao: situacao, obs: obs }); },
     puxadoresAdmin: function (comp) { return chamar('puxadoresAdmin', { comp: comp }); },
     puxadorLimparConfirmacao: function (comp, promax) { return chamar('puxadorLimparConfirmacao', { comp: comp, promax: promax }); },
+    puxadorSalvarViagem: function (d) { return chamar('puxadorSalvarViagem', d); },
+    puxadorExcluirViagem: function (d) { return chamar('puxadorExcluirViagem', d); },
+    puxadorSalvarCadastro: function (d) { return chamar('puxadorSalvarCadastro', d); },
     resetarDemo: function () { return Promise.resolve(false); }
   };
 
