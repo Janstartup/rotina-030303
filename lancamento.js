@@ -1,11 +1,12 @@
 /* =====================================================================
    LANÇAMENTO RÁPIDO — regras (sem tela).
-   Digita o mapa e o código do motorista; o resto vem das bases:
+   Digita só o mapa; o resto vem das bases:
+     equipe    → 03.11.29 (motorista e até 2 ajudantes, que é o que o Promax guarda)
      data      → 03.11.20, coluna EMISSAO (se não tiver, matriz do dia)
      placa     → matriz do dia, coluna CARRO (se não tiver, 03.11.20)
      recarga   → matriz ORDEM = RECARGA, ou 03.11.20 TIPO MAPA = "Recarga…"
      spot/frete→ matriz FROTA = SPOT; sem matriz, 03.11.20 FROTA CADASTRO
-     ajudantes → Xadrez do mês da data
+     mapa fora da 03.11.29: digita o motorista e os ajudantes vêm do Xadrez
      PROMAX/OBS→ 03.11.29 (o que foi digitado na rotina 030303 do Promax)
    A 03.11.29 também completa data, placa e spot quando as outras não têm o mapa.
    ===================================================================== */
@@ -53,7 +54,7 @@
     return { mapa: g.mapa, emissao: p.data || '', data: p.data || z.data || x.data || '', placa: z.placa || p.placa || x.placa || '', cidade: z.cidade || '',
       motNome: z.mot || '', motCod: p.motCod || x.motCod || null, recarga: !!(z.recarga || p.recarga), fora: fora,
       naoGera: g.fases.indexOf('NAO GERA CARREGAMENTO') >= 0, temMatriz: !!g.matriz, tem031: !!g.m031,
-      dataMatriz: z.data || '', placa031: p.placa || '' };
+      pxMot: x.motCod || null, pxAjs: x.ajs || [], dataMatriz: z.data || '', placa031: p.placa || '' };
   }
   // equipe do motorista no Xadrez do mês da data; sem esse mês, usa o mais recente
   function equipe(xadrez, motCod, data) {

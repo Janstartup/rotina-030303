@@ -2349,7 +2349,7 @@
   }
 
   // =====================================================================
-  // LANÇAMENTO RÁPIDO: mapa + código do motorista → linha pronta da ROTINA
+  // LANÇAMENTO RÁPIDO: mapa → linha pronta da ROTINA (equipe da 03.11.29)
   // A lista é um rascunho deste navegador; sai por "Copiar" ou Excel.
   // =====================================================================
   var LC = window.Lancamento;
@@ -2371,15 +2371,27 @@
     if (S.lancIxDe !== d) { S.lancIx = LC.indice(d); S.lancIxDe = d; }
     return S.lancIx;
   }
-  // motorista que está nas bases para o mapa (matriz pelo nome; senão 03.11.20 pelo código)
+  // motorista que está nas bases para o mapa (03.11.29; senão matriz pelo nome; senão 03.11.20)
   function lancSugestao(b) {
     if (!b) return null;
+    var px = b.pxMot && R.porCodigo(S.cad, b.pxMot, 'MOT');
+    if (px) return px;
     if (b.motNome) {
       var c = S.cad.lista.filter(function (x) { return x.funcao === 'MOTORISTA' && R.norm(x.nome) === b.motNome; });
       if (!c.length) c = S.cad.lista.filter(function (x) { return x.funcao === 'MOTORISTA' && CF.mesmaPessoa(x.nome, b.motNome); });
       if (c.length === 1) return c[0];
     }
     return b.motCod ? R.porCodigo(S.cad, b.motCod, 'MOT') : null;
+  }
+  // equipe que está na 03.11.29, quando o motorista da linha é o mesmo de lá
+  function lancEquipePromax(r, b) {
+    if (!b || !b.pxMot || b.pxMot !== Number(r.mot_cod)) return false;
+    ['aj1', 'aj2'].forEach(function (k, i) {
+      var cod = b.pxAjs[i], c = cod ? R.porCodigo(S.cad, cod, 'AJ') : null;
+      r[k + '_cod'] = cod || null; r[k + '_nome'] = c ? c.nome : '';
+    });
+    r.auto = false; lancPlaca(r); // ajudantes confirmados no Promax: o Xadrez não mexe
+    return true;
   }
   function lancEquipe(r) {
     var x = LC.equipe(S.dados.xadrez, r.mot_cod, r.data);
@@ -2405,7 +2417,7 @@
     carregarConferencia(); // só lê de novo se mudou a competência
     $('#conteudo').innerHTML = '<div class="pagina lanc">' +
       '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Lançamento rápido</h2>' +
-      '<p class="conf-ajuda">Digite o <b>mapa</b> e o <b>código do motorista</b>. A data, a placa e a recarga vêm das bases, e os ajudantes vêm do Xadrez. Se o mapa não estiver nas bases, digite a data; a placa vem do Xadrez. A <b>03.11.29</b> mostra se o mapa já está na rotina 030303 do Promax.</p></div>' +
+      '<p class="conf-ajuda">Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez.</p></div>' +
       '<div class="acoes"><button class="btn" id="lcImportar">' + icone('subir') + 'Importar arquivos</button></div></div>' +
       '<div class="lanc-bases" id="lcBases"></div>' +
       '<form class="lanc-barra" id="lcForm" autocomplete="off">' +
@@ -2416,7 +2428,7 @@
       '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div></form>' +
       '<div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
-    var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', dataDe = '';
+    var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', dataDe = '', motDe = '';
     // data de emissão do mapa (03.11.20); sem ela, diz de onde veio a data
     function emissao(m) {
       var pronto = m.length === 6 && S.conf && !S.conf.carregando, b = pronto ? LC.buscar(lancIndice(), m) : null;
@@ -2428,7 +2440,22 @@
       iD.title = b && b.emissao ? 'Emissão na 03.11.20' : b && b.data ? 'O mapa não está na 03.11.20. Esta data é da ' + (b.dataMatriz ? 'matriz' : '03.11.29') + '.' : digitar ? 'Mapa sem data nas bases importadas: digite a data' : '';
     }
     function placaXadrez(c) { var x = c && LC.equipe(S.dados.xadrez, c.cod, iD.value); return R.normPlaca((x && x.placa) || ''); }
+    // põe no campo o motorista da 03.11.29; o que foi digitado à mão não é trocado
+    function motoristaPromax(m) {
+      var b = m.length === 6 && S.conf && !S.conf.carregando ? LC.buscar(lancIndice(), m) : null;
+      if (iC.dataset.auto && motDe !== m) { iC.value = ''; delete iC.dataset.auto; }
+      if (m.length < 6) motDe = '';
+      if (!b || !b.pxMot || motDe === m || iC.value || (b.fora && forcar !== m)) return;
+      motDe = m; iC.value = b.pxMot; iC.dataset.auto = '1';
+    }
+    // quem vai entrar como ajudante, para conferir antes de adicionar
+    function ajudantesTxt(b, c) {
+      var r = { mot_cod: c.cod, data: (b && b.data) || iD.value, placa: '-' }, px = lancEquipePromax(r, b); if (!px) lancEquipe(r);
+      var l = ['aj1', 'aj2'].filter(function (k) { return r[k + '_cod'] != null; }).map(function (k) { return r[k + '_cod'] + ' ' + (r[k + '_nome'] || '(fora do cadastro)'); });
+      return '<br>' + (l.length ? 'Ajudante' + (l.length > 1 ? 's' : '') + ': ' + esc(l.join(', ')) : 'Sem ajudante') + ' <small>(' + (px ? '03.11.29' : 'Xadrez') + ')</small>';
+    }
     function previa() {
+      motoristaPromax(R.normMapa(iM.value));
       emissao(R.normMapa(iM.value));
       var m = R.normMapa(iM.value), el = $('#lcPrevia'), n = iC.value.replace(/\D/g, '');
       if (m.length < 6) { el.innerHTML = ''; iC.placeholder = ''; return; }
@@ -2439,7 +2466,7 @@
       if (!b) {
         var cx = n ? R.porCodigo(S.cad, Number(n), 'MOT') : null, px = placaXadrez(cx);
         el.innerHTML = '<span class="conf-tag">Não achei nas bases</span> ' + (!n ? 'Digite o motorista e a data.' : !cx ? 'Código ' + esc(n) + ' não está no cadastro' :
-          '<b>' + esc(px || 'sem placa no Xadrez') + '</b>' + (px ? ' (Xadrez)' : '') + (iD.value ? '' : ' · falta a data') + '<br>' + esc(cx.nome));
+          '<b>' + esc(px || 'sem placa no Xadrez') + '</b>' + (px ? ' (Xadrez)' : '') + (iD.value ? '' : ' · falta a data') + '<br>' + esc(cx.nome) + ajudantesTxt(b, cx));
         return;
       }
       if (b.fora && forcar !== m) {
@@ -2451,10 +2478,10 @@
       var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sug, pb = b.placa || placaXadrez(c);
       el.innerHTML = '<b>' + (b.data ? R.dataBR(b.data) : 'sem data') + '</b> · <b>' + esc(pb || 'sem placa') + '</b>' + (pb && !b.placa ? ' (Xadrez)' : '') + (b.cidade ? ' · ' + esc(b.cidade) : '') +
         (b.recarga ? ' <span class="conf-tag">RECARGA</span>' : '') + (b.naoGera ? ' <span class="conf-tag t-FALTA">Não gera carregamento</span>' : '') +
-        '<br>' + (n ? (c ? esc(c.nome) : 'Código ' + esc(n) + ' não está no cadastro') : (c ? 'Na base: ' + esc(c.cod + ' ' + c.nome) + ' (Enter usa este)' : (b.motNome ? 'Na base: ' + esc(b.motNome) : '')));
+        '<br>' + (n ? (c ? esc(c.nome) : 'Código ' + esc(n) + ' não está no cadastro') : (c ? 'Na base: ' + esc(c.cod + ' ' + c.nome) + ' (Enter usa este)' : (b.motNome ? 'Na base: ' + esc(b.motNome) : ''))) + (c ? ajudantesTxt(b, c) : '');
     }
     S.lancPrevia = previa;
-    iM.addEventListener('input', previa); iC.addEventListener('input', previa); iD.addEventListener('input', previa);
+    iM.addEventListener('input', previa); iC.addEventListener('input', function () { delete iC.dataset.auto; previa(); }); iC.addEventListener('focus', function () { iC.select(); }); iD.addEventListener('input', previa);
     $('#lcForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var m = R.normMapa(iM.value);
@@ -2479,11 +2506,11 @@
         S.lancData = iD.value;
       }
       var r = { mapa: m, data: iD.readOnly ? '' : iD.value, placa: '', mot_cod: c.cod, mot_nome: c.nome, mot2_cod: null, mot2_nome: '', aj3_cod: null, aj3_nome: '', promax: '', obs: '' };
-      lancDasBases(r, b); lancEquipe(r);
+      lancDasBases(r, b); if (!lancEquipePromax(r, b)) lancEquipe(r);
       L.linhas.unshift(r);
       L.fora = L.fora.filter(function (x) { return x.mapa !== m; });
       forcar = ''; guardarLanc(); lancLista();
-      iM.value = ''; iC.value = ''; dataDe = ''; previa(); iM.focus();
+      iM.value = ''; iC.value = ''; delete iC.dataset.auto; dataDe = ''; motDe = ''; previa(); iM.focus();
     });
     lancAtualizar();
     iM.focus();
@@ -2512,6 +2539,8 @@
   function lancAvisos(r) {
     var L = lanc(), b = LC.buscar(lancIndice(), r.mapa), out = [], f = LC.faltando(r);
     if (f.length) out.push(['t-FALTA', 'Falta ' + f.join(', ')]);
+    var semCad = ['aj1', 'aj2', 'aj3'].filter(function (k) { return r[k + '_cod'] != null && !r[k + '_nome']; }).map(function (k) { return r[k + '_cod']; });
+    if (semCad.length) out.push(['t-FALTA', 'Ajudante ' + semCad.join(' e ') + ' fora do cadastro']);
     if (b && b.fora) out.push(['t-FALTA', b.fora]);
     if (b && b.naoGera) out.push(['t-FALTA', 'Não gera carregamento']);
     var px = lancIndice().promax, cp = px && CF.compararPromax(r, px);
