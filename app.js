@@ -282,6 +282,7 @@
           out[k] = { cod: reg[k + '_cod'], nome: reg[k + '_nome'] };
         });
         if (!out.aj3 || (!out.aj3.nome && out.aj3.cod == null)) delete out.aj3;
+        completarMotorista(out);
         out._data = reg.data; out._placa = reg.placa;
         return out;
       }
@@ -294,7 +295,13 @@
       var y = aplicarValor({}, { tipo: 'nome', slot: x[0] }, x[1]);
       out[x[0]] = { cod: y[x[0] + '_cod'] == null ? null : y[x[0] + '_cod'], nome: y[x[0] + '_nome'] };
     });
+    completarMotorista(out);
     return out;
+  }
+  // nome escrito diferente no chat (falta sobrenome, letra trocada): usa o motorista do cadastro se só um servir
+  function completarMotorista(eq) {
+    var c = eq.mot && eq.mot.cod == null && / /.test(R.norm(eq.mot.nome)) && motoristaDoNome(eq.mot.nome);
+    if (c) eq.mot = { cod: c.cod, nome: c.nome };
   }
   function mudarStatusPedido(p, status, obs) {
     return Api.statusChat(p.protocolo, status, obs || '').then(function (r) {
@@ -343,9 +350,14 @@
         if (r) { // linha já existe: troca a equipe
           var novo = copia(r);
           ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { novo[k + '_cod'] = eq[k].cod; novo[k + '_nome'] = eq[k].nome; } });
+          if (!novo.placa) novo.placa = placaDoMapa(novo, p.placa).placa;
+          if (R.validarRegistro(novo, S.cad).length) { // falta algo (ex.: placa): abre para completar em vez de só dar erro
+            abrirFormRegistro(novo, { _placa: p.placa }, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
+            return;
+          }
           salvarRegistro(novo, 'Equipe do pedido aplicada.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
         } else { // mapa não está na rotina: abre o formulário já preenchido
-          var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: eq._data || R.brParaISO(p.data), placa: eq._placa || '' };
+          var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: eq._data || R.brParaISO(p.dataMapa) || R.brParaISO(p.data), placa: eq._placa || '', _placa: p.placa };
           ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
           abrirFormRegistro(null, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Linha criada pelo site da ROTINA'); });
         }
@@ -1063,6 +1075,22 @@
     var p = placas(), k = Object.keys(p).filter(function (x) { return Number(p[x]) === Number(t); })[0];
     return k || t;
   }
+  function motoristaDoNome(nome) {
+    var t = R.norm(nome), n = /^(?:MOTORISTA )?(\d{1,5})$/.exec(t);
+    if (n) return R.porCodigo(S.cad, Number(n[1]), 'MOT');
+    if (!/[A-Z]/.test(t)) return null;
+    var mots = S.cad.lista.filter(function (x) { return x.funcao === 'MOTORISTA'; }), l = mots.filter(function (x) { return R.norm(x.nome) === t; });
+    if (!l.length) l = mots.filter(function (x) { return CF.mesmaPessoa(x.nome, t); });
+    return l.length === 1 ? l[0] : null;
+  }
+  // placa do mapa: a das bases (matriz ou 03.11.20), a do pedido do chat ou a do motorista no Xadrez
+  function placaDoMapa(r, doPedido) {
+    var b = r.mapa && S.conf && S.conf.dados ? LC.buscar(lancIndice(), r.mapa) : null;
+    if (b && R.placaValida(b.placa)) return { placa: b.placa, de: 'Placa deste mapa nas bases' };
+    if (R.placaValida(R.normPlaca(doPedido))) return { placa: R.normPlaca(doPedido), de: 'Placa que veio no pedido' };
+    var c = r.mot_cod != null ? { cod: r.mot_cod, nome: r.mot_nome } : motoristaDoNome(r.mot_nome), x = c && LC.equipe(S.dados.xadrez, c.cod, r.data);
+    return x && x.placa ? { placa: R.normPlaca(x.placa), de: 'Placa do Xadrez de ' + R.primeirosNomes(c.nome) + ', confira' } : { placa: '', de: '' };
+  }
   // campo de placa: troca o código pela placa quando o usuário sai do campo
   function ligarPlaca(inp) {
     var dica = document.createElement('small'); dica.className = 'dica-placa';
@@ -1401,7 +1429,8 @@
   // ---------- formulário de inclusão / edição ----------
   function abrirFormRegistro(r0, preenchido, depoisDeSalvar) {
     var novo = !r0;
-    var r = r0 ? copia(r0) : Object.assign(R.registroVazio(), { data: S.aba || R.hojeISO(), origem: 'MANUAL' }, preenchido || {});
+    var r = r0 ? copia(r0) : Object.assign(R.registroVazio(), { data: S.aba || R.hojeISO(), origem: 'MANUAL' }, preenchido || {}, { _placa: undefined });
+    var doPedido = (preenchido && preenchido._placa) || '';
     function campoPessoa(k, rot) {
       var lista = k.indexOf('mot') === 0 ? 'dlMotoristas' : 'dlAjudantes';
       return '<div class="campo c1 cod-campo"><label>Cód.</label><input data-k="' + k + '_cod" inputmode="numeric" value="' + esc(r[k + '_cod'] == null ? '' : r[k + '_cod']) + '"></div>' +
@@ -1410,7 +1439,7 @@
     var corpo = '<div id="errosForm"></div><div class="form-grade">' +
       '<div class="campo"><label>Data *</label><input type="date" data-k="data" required value="' + esc(r.data) + '"></div>' +
       '<div class="campo"><label>Mapa *</label><input data-k="mapa" inputmode="numeric" maxlength="6" value="' + esc(r.mapa) + '"><small>6 dígitos</small></div>' +
-      '<div class="campo"><label>Placa *</label><input data-k="placa" maxlength="8" value="' + esc(r.placa) + '"></div>' +
+      '<div class="campo"><label>Placa ou código da placa *</label><input data-k="placa" maxlength="8" value="' + esc(r.placa) + '"></div>' +
       campoPessoa('mot', 'Motorista *') + campoPessoa('mot2', 'Motorista 2') +
       campoPessoa('aj1', 'Ajudante 1') + campoPessoa('aj2', 'Ajudante 2') + campoPessoa('aj3', 'Ajudante 3') + campoPessoa('aj4', 'Ajudante 4') +
       '<div class="campo"><label>PROMAX</label><select data-k="promax"><option value="">Pendente</option><option value="OK"' + (r.promax === 'OK' ? ' selected' : '') + '>OK</option></select></div>' +
@@ -1421,7 +1450,8 @@
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="btnSalvarForm">Salvar</button>');
     var corpoEl = $('#modalCorpo');
     if (r0) $('#btnExcluirForm').addEventListener('click', function () { excluirMapa(r0); });
-    ligarPlaca($('input[data-k="placa"]', corpoEl));
+    var iPlaca = $('input[data-k="placa"]', corpoEl), placaPosta = '', dePlaca = document.createElement('small');
+    ligarPlaca(iPlaca); dePlaca.className = 'placa-de'; iPlaca.parentNode.appendChild(dePlaca);
     $$('input[data-k$="_cod"]', corpoEl).forEach(function (inp) {
       inp.addEventListener('change', function () {
         var k = inp.dataset.k.replace('_cod', ''), n = inp.value.replace(/\D/g, '');
@@ -1440,6 +1470,23 @@
         if (t[k + '_cod'] != null) { alvo.value = t[k + '_cod']; inp.value = t[k + '_nome']; }
       });
     });
+    // preenche a placa sozinho e acompanha a troca de motorista; o que foi digitado à mão não muda
+    function completarPlaca() {
+      function v(k) { return $('[data-k="' + k + '"]', corpoEl).value; }
+      var cod = v('mot_cod').replace(/\D/g, ''), atual = iPlaca.value.trim(), certa = R.placaValida(lerPlaca(atual));
+      if (certa && atual !== placaPosta) { dePlaca.textContent = ''; return; }
+      var s = placaDoMapa({ mapa: R.normMapa(v('mapa')), data: v('data'), mot_cod: cod ? Number(cod) : null, mot_nome: v('mot_nome') }, doPedido);
+      if (!atual || atual === placaPosta) {
+        iPlaca.value = placaPosta = s.placa; iPlaca.dispatchEvent(new Event('input'));
+        dePlaca.textContent = s.placa ? s.de : cod || v('mot_nome') ? 'Não achei a placa. Digite a placa ou o código dela.' : '';
+      } else { // placa errada na linha: oferece a certa, sem trocar sozinho
+        dePlaca.innerHTML = s.placa ? '<button type="button" class="link">Usar ' + esc(s.placa) + '</button> ' + esc(s.de) : '';
+        if (s.placa) $('button', dePlaca).addEventListener('click', function () { iPlaca.value = ''; completarPlaca(); });
+      }
+    }
+    $$('[data-k="data"], [data-k="mapa"], [data-k="placa"], [data-k="mot_cod"], [data-k="mot_nome"]', corpoEl).forEach(function (i) { i.addEventListener('change', completarPlaca); });
+    completarPlaca();
+    if (S.conf && S.conf.carregando && S.conf.promessa) S.conf.promessa.then(function () { if (iPlaca.isConnected) completarPlaca(); });
     $('#btnSalvarForm').addEventListener('click', function () {
       $$('[data-k]', corpoEl).forEach(function (inp) {
         var k = inp.dataset.k, v = inp.value;
@@ -1451,6 +1498,7 @@
         else r[k] = R.norm(v);
       });
       var erros = R.validarRegistro(r, S.cad);
+      if (/^\d{1,4}$/.test(r.placa)) erros = erros.map(function (e) { return /^Placa fora/.test(e) ? 'Não achei a placa do código ' + r.placa + '.' : e; });
       var dup = S.dados.registros.filter(function (x) { return !x.excluido && x.id !== r.id && x.mapa === r.mapa; })[0];
       if (dup) erros.push('O mapa ' + r.mapa + ' já está lançado em ' + R.dataBR(dup.data) + ' (' + R.primeirosNomes(dup.mot_nome) + ').');
       if (!podeEditar(r.data)) erros.push('A data ' + R.dataBR(r.data) + ' é de uma competência fechada.');
@@ -1465,7 +1513,7 @@
         if (depoisDeSalvar) depoisDeSalvar(s);
       }).catch(function () { /* aviso já mostrado */ });
     });
-    setTimeout(function () { var p = $('input[data-k="mapa"]', corpoEl); if (p) p.focus(); }, 50);
+    setTimeout(function () { var p = r.mapa && !iPlaca.value ? iPlaca : $('input[data-k="mapa"]', corpoEl); if (p) p.focus(); }, 50);
   }
 
   // =====================================================================
