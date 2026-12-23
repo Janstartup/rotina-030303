@@ -15,7 +15,12 @@
     var p = R.equipe(r).filter(function (x) { return R.mesmaPessoa(x, eu); })[0];
     return p ? p.slot : '';
   }
-  function funcaoDe(slot) { return slot.indexOf('mot') === 0 ? 'Motorista' : 'Ajudante'; }
+  function funcaoDe(slot) { return slot === 'pux' ? 'Puxador' : slot.indexOf('mot') === 0 ? 'Motorista' : 'Ajudante'; }
+  function rotulo(pes) { return { MOTORISTA: 'Motorista', PUXADOR: 'Puxador' }[pes.funcao] || 'Ajudante'; }
+  // puxador: a lista é de viagens, não de mapas trabalhados
+  function itens(d, n) { return d.pes.funcao === 'PUXADOR' ? (n === 1 ? 'viagem' : 'viagens') : n === 1 ? 'mapa' : 'mapas'; }
+  function diasTxt(d) { return d.pes.funcao === 'PUXADOR' ? (d.dias === 1 ? 'dia' : 'dias') : d.dias === 1 ? 'dia trabalhado' : 'dias trabalhados'; }
+  function oQue(d) { return d.pes.funcao === 'PUXADOR' ? 'Viagens' : 'Mapas'; }
   function mapasDe(regs, pes) {
     return regs.filter(function (r) { return !r.excluido; }).map(function (r) { return { r: r, slot: posicao(r, pes) }; })
       .filter(function (x) { return x.slot; })
@@ -63,19 +68,19 @@
       if (max && g.measureText(t).width > max) { while (t.length > 3 && g.measureText(t + '…').width > max) t = t.slice(0, -1); t += '…'; }
       g.fillText(t, x, y);
     }
-    var rt = d.pes.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante';
+    var rt = rotulo(d.pes);
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#0f6b31'; g.fillRect(0, 0, W, topo);
     txt(d.pes.nome, pad, 42, '800 27px', '#fff', W - 330);
     txt(rt + ' · código ' + d.pes.cod, pad, 68, '600 16px', '#fff');
-    txt('Mapas de ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate), pad, 91, '600 16px', '#fff');
+    txt(oQue(d) + ' de ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate), pad, 91, '600 16px', '#fff');
     g.textAlign = 'right';
-    txt(n + (n === 1 ? ' mapa' : ' mapas'), W - pad, 48, '800 30px', '#fff');
-    txt(d.dias + (d.dias === 1 ? ' dia trabalhado' : ' dias trabalhados'), W - pad, 74, '600 16px', '#fff');
+    txt(n + ' ' + itens(d, n), W - pad, 48, '800 30px', '#fff');
+    txt(d.dias + ' ' + diasTxt(d), W - pad, 74, '600 16px', '#fff');
     g.textAlign = 'left';
     for (var c = 0; c < cols; c++) {
       var x0 = pad + c * (larg + 20);
       g.fillStyle = '#e9f6ee'; g.fillRect(x0, topo + 8, larg, cab - 8);
-      [['DATA', 8], ['MAPA', 104], ['PLACA', 184], ['EQUIPE', 282]].forEach(function (t) { txt(t[0], x0 + t[1], topo + 25, '800 12px', '#0f6b31'); });
+      [['DATA', 8], ['MAPA', 104], ['PLACA', 184], [d.pes.funcao === 'PUXADOR' ? 'MOTORISTA DA ENTREGA' : 'EQUIPE', 282]].forEach(function (t) { txt(t[0], x0 + t[1], topo + 25, '800 12px', '#0f6b31'); });
     }
     d.mapas.forEach(function (x, i) {
       var x0 = pad + Math.floor(i / lin) * (larg + 20), y = topo + cab + (i % lin) * alt, e = equipeTxt(x), max = larg - 290;
@@ -87,6 +92,7 @@
       // na linha em que a pessoa é o motorista e tem 2 ajudantes, usa uma linha para cada
       if (!e.mot.length && e.aj.length > 1) { l1 = 'Aj.: ' + e.aj[0]; l2 = 'Aj.: ' + e.aj.slice(1).join(', '); }
       if (funcaoDe(x.slot) !== rt) l1 = 'Como ' + funcaoDe(x.slot).toLowerCase() + ' · ' + l1;
+      if (x.slot === 'pux') { l1 = e.mot.join(', ') || '—'; l2 = x.cidade || ''; }
       txt(l1, x0 + 282, y + (l2 ? 19 : 27), '500 13px', '#1f2937', max); if (l2) txt(l2, x0 + 282, y + 37, '500 13px', '#4b5563', max);
     });
     txt(d.titulo + ' · gerado em ' + R.dataBR(R.hojeISO()) + (d.correcao ? ' · Correções até ' + R.dataBR(d.correcao) + ' no chat Central de Mapas.' : ''), pad, H - 18, '500 13px', '#4b5563');
@@ -95,23 +101,24 @@
 
   // página HTML completa, em A4 retrato, para ver na tela, imprimir ou salvar em PDF
   function folha(d) {
-    var rt = d.pes.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante';
+    var rt = rotulo(d.pes);
     var linhas = d.mapas.map(function (x, i) {
       var e = equipeTxt(x), t = [];
       if (funcaoDe(x.slot) !== rt) t.push('<b>Como ' + funcaoDe(x.slot).toLowerCase() + '</b>');
+      if (x.cidade) t.push('Cidade: ' + esc(x.cidade));
       if (e.mot.length) t.push('Motorista: ' + esc(e.mot.join(', ')));
       if (e.aj.length) t.push('Ajudante' + (e.aj.length > 1 ? 's' : '') + ': ' + esc(e.aj.join(', ')));
       return '<tr><td class="n">' + (i + 1) + '</td><td>' + R.dataBR(x.r.data) + '</td><td><b>' + esc(x.r.mapa || '—') + '</b></td><td>' + esc(x.r.placa || '—') + '</td><td class="eq">' + (t.join('<br>') || '—') + '</td></tr>';
     }).join('');
-    return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc('Mapas ' + d.pes.cod + ' ' + d.pes.nome) + '</title><style>' +
+    return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc(oQue(d) + ' ' + d.pes.cod + ' ' + d.pes.nome) + '</title><style>' +
       '@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{font:11pt "Segoe UI",Roboto,Arial,sans-serif;color:#111;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '@media screen{html{background:#d9dee5}body{width:210mm;min-height:297mm;margin:16px auto;padding:12mm;background:#fff}}' +
       'h1{font-size:17pt;margin:0 0 2pt}header{border-bottom:2.5pt solid #0f6b31;padding-bottom:8pt;margin-bottom:10pt}header p{margin:1pt 0}.sis{color:#0f6b31;font-weight:700;font-size:10pt}' +
       '.tot{margin:0 0 9pt}table{width:100%;border-collapse:collapse}thead{display:table-header-group}th{background:#e9f6ee;color:#0f4f26;text-align:left;font-size:9.5pt}' +
       'th,td{border:.6pt solid #b8c2cc;padding:4pt 6pt;vertical-align:top}td{white-space:nowrap}td.eq{white-space:normal;font-size:9.5pt;width:58%}td.n{color:#555;text-align:right}tr{break-inside:avoid}footer{margin-top:10pt;font-size:9.5pt;color:#444}' +
-      '</style></head><body><header><p class="sis">' + esc(d.titulo) + '</p><h1>' + esc(d.pes.nome) + '</h1><p>' + rt + ' · código <b>' + esc(d.pes.cod) + '</b></p><p>Mapas de <b>' + R.dataBR(d.de) + '</b> a <b>' + R.dataBR(d.ate) + '</b></p></header>' +
-      '<p class="tot"><b>' + d.mapas.length + '</b> ' + (d.mapas.length === 1 ? 'mapa' : 'mapas') + ' em <b>' + d.dias + '</b> ' + (d.dias === 1 ? 'dia trabalhado' : 'dias trabalhados') + '</p>' +
-      '<table><thead><tr><th></th><th>Data</th><th>Mapa</th><th>Placa</th><th>Equipe</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
+      '</style></head><body><header><p class="sis">' + esc(d.titulo) + '</p><h1>' + esc(d.pes.nome) + '</h1><p>' + rt + ' · código <b>' + esc(d.pes.cod) + '</b></p><p>' + oQue(d) + ' de <b>' + R.dataBR(d.de) + '</b> a <b>' + R.dataBR(d.ate) + '</b></p></header>' +
+      '<p class="tot"><b>' + d.mapas.length + '</b> ' + itens(d, d.mapas.length) + ' em <b>' + d.dias + '</b> ' + diasTxt(d) + '</p>' +
+      '<table><thead><tr><th></th><th>Data</th><th>Mapa</th><th>Placa</th><th>' + (d.pes.funcao === 'PUXADOR' ? 'Motorista da entrega' : 'Equipe') + '</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
       '<footer>Gerado em ' + R.dataBR(R.hojeISO()) + '.' + (d.correcao ? ' Pedidos de correção destes mapas: até ' + R.dataBR(d.correcao) + ', pelo chat Central de Mapas.' : '') + '</footer></body></html>';
   }
   raiz.Individual = { mapasDe: mapasDe, resumo: resumo, equipeTxt: equipeTxt, funcaoDe: funcaoDe, imagem: imagem, folha: folha };

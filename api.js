@@ -373,6 +373,7 @@
     puxadorSalvarViagem: function () { throw new Error('A edição dos puxadores funciona só com a planilha ligada.'); },
     puxadorExcluirViagem: function () { throw new Error('A edição dos puxadores funciona só com a planilha ligada.'); },
     puxadorSalvarCadastro: function () { throw new Error('A edição dos puxadores funciona só com a planilha ligada.'); },
+    puxadorFicha: function () { throw new Error('O valor e as cidades aparecem só com a planilha ligada.'); },
     resetarDemo: function () { apagar(CHAVE_DB); cacheDb = null; return true; }
   };
 
@@ -508,6 +509,7 @@
     puxadorSalvarViagem: function (d) { return chamar('puxadorSalvarViagem', d); },
     puxadorExcluirViagem: function (d) { return chamar('puxadorExcluirViagem', d); },
     puxadorSalvarCadastro: function (d) { return chamar('puxadorSalvarCadastro', d); },
+    puxadorFicha: function (cod, nome) { return chamar('puxadorFicha', { cod: cod, nome: nome }); },
     resetarDemo: function () { return Promise.resolve(false); }
   };
 

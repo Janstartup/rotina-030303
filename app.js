@@ -2318,48 +2318,67 @@
   function acharColaborador(funcao, cod) {
     return S.dados.colaboradores.filter(function (x) { return R.norm(x.funcao) === funcao && Number(x.cod) === Number(cod); })[0];
   }
-  // inclusão rápida: código, nome e Enter; a função fica marcada para o próximo
+  // inclusão rápida: marca a função, código, nome e Enter; as funções ficam marcadas para o próximo
+  var FUNCOES = [['MOTORISTA', 'Motorista'], ['AJUDANTE', 'Ajudante'], ['PUXADOR', 'Puxador']];
   function htmlCadastroRapido() {
-    var f0 = S.cadFuncao || S.colabFuncao || 'MOTORISTA';
-    return '<form class="cad-rapido" id="crForm" autocomplete="off"><div class="campo"><label for="crFuncao">Função</label><select id="crFuncao">' +
-      ['MOTORISTA', 'AJUDANTE', 'PUXADOR'].map(function (f) { return '<option' + (f === f0 ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>' +
+    var f0 = S.cadFuncoes || [S.colabFuncao || 'MOTORISTA'];
+    return '<form class="cad-rapido" id="crForm" autocomplete="off"><div class="funcoes">' +
+      FUNCOES.map(function (f) { var m = f0.indexOf(f[0]) >= 0; return '<div class="funcao' + (m ? ' marcada' : '') + '"><label><input type="checkbox" data-crf="' + f[0] + '"' + (m ? ' checked' : '') + '>' + f[1] + '</label></div>'; }).join('') + '</div>' +
       '<div class="campo"><label for="crCod">Código</label><input id="crCod" inputmode="numeric"></div>' +
       '<div class="campo"><label for="crNome">Nome</label><input id="crNome"></div>' +
       '<button class="btn principal" type="submit">Adicionar</button>' +
-      '<div class="cad-rapido-info" id="crInfo">' + (S.cadUltimo ? esc(S.cadUltimo) : 'Digite o código e o nome e aperte Enter. Para completar a ficha, clique na pessoa na lista.') + '</div></form>';
+      '<div class="cad-rapido-info" id="crInfo">' + (S.cadUltimo ? esc(S.cadUltimo) : 'Marque a função (pode ser mais de uma), digite o código e o nome e aperte Enter. Para completar a ficha, clique na pessoa na lista.') + '</div></form>';
   }
   function ligarCadastroRapido() {
+    function funcoes() { return $$('[data-crf]').filter(function (i) { return i.checked; }).map(function (i) { return i.dataset.crf; }); }
     function ver() {
-      var cod = Number($('#crCod').value.replace(/\D/g, '')), c = cod && acharColaborador($('#crFuncao').value, cod);
+      var cod = Number($('#crCod').value.replace(/\D/g, '')), c = cod && funcoes().map(function (f) { return acharColaborador(f, cod); }).filter(Boolean)[0];
       $('#crInfo').innerHTML = c ? 'O código ' + cod + ' já é de <b>' + esc(c.nome) + '</b> (' + esc(c.funcao.toLowerCase()) + ', ' + esc(c.status) + '). <button class="btn pequeno" type="button" id="crAbrir">Abrir ficha</button>' : '';
       if (c) $('#crAbrir').addEventListener('click', function () { formColaborador(c); });
       return c;
     }
     $('#crCod').addEventListener('input', ver);
-    $('#crFuncao').addEventListener('change', function () { S.cadFuncao = this.value; ver(); $('#crCod').focus(); });
+    $$('[data-crf]').forEach(function (i) { i.addEventListener('change', function () { i.closest('.funcao').classList.toggle('marcada', i.checked); S.cadFuncoes = funcoes(); ver(); }); });
     $('#crForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
-      var novo = { cod: Number($('#crCod').value.replace(/\D/g, '')), nome: R.norm($('#crNome').value), funcao: $('#crFuncao').value, status: 'Ativo' };
-      if (!novo.cod) { $('#crInfo').textContent = 'Informe o código.'; $('#crCod').focus(); return; }
+      var cod = Number($('#crCod').value.replace(/\D/g, '')), nome = R.norm($('#crNome').value), fs = funcoes();
+      if (!fs.length) { $('#crInfo').textContent = 'Marque pelo menos uma função.'; return; }
+      if (!cod) { $('#crInfo').textContent = 'Informe o código.'; $('#crCod').focus(); return; }
       if (ver()) { $('#crCod').focus(); return; }
-      if (!novo.nome) { $('#crInfo').textContent = 'Informe o nome.'; $('#crNome').focus(); return; }
+      if (!nome) { $('#crInfo').textContent = 'Informe o nome.'; $('#crNome').focus(); return; }
+      var novos = fs.map(function (f) { return { cod: cod, nome: nome, funcao: f, status: 'Ativo' }; });
       var b = $('#crForm button[type=submit]'); b.disabled = true; b.textContent = 'Salvando…';
-      Api.salvarColaboradores([novo], 'Incluído ' + novo.funcao + ' ' + novo.cod + ' ' + novo.nome).then(function () {
-        S.dados.colaboradores.push(novo); S.cadFuncao = novo.funcao;
-        S.cadUltimo = 'Adicionado: ' + novo.cod + ' - ' + novo.nome + '. Pode digitar o próximo.';
+      Api.salvarColaboradores(novos, 'Incluído ' + fs.join(' e ') + ' ' + cod + ' ' + nome).then(function () {
+        S.dados.colaboradores = S.dados.colaboradores.concat(novos); S.cadFuncoes = fs;
+        S.cadUltimo = 'Adicionado: ' + cod + ' - ' + nome + '. Pode digitar o próximo.';
         S.recarregar = true; recalcular();
         if ($('#crForm')) { telaColaboradores(); $('#crCod').focus(); }
+        var px = novos.filter(function (n) { return n.funcao === 'PUXADOR'; })[0];
+        if (px) { formColaborador(px); aviso('Adicionado. Agora informe a cidade e o valor do puxador.', 'ok'); }
       }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Adicionar'; });
     });
   }
+  // a mesma pessoa em outra função: mesmo CPF, mesmo nome ou mesmo código com nome parecido
+  function mesmaEmOutraFuncao(c, funcao) {
+    var cpf = fichaDe(c).cpf, l = S.dados.colaboradores.filter(function (x) { return R.norm(x.funcao) === funcao; });
+    return l.filter(function (x) { return cpf && fichaDe(x).cpf === cpf; })[0] || l.filter(function (x) { return R.norm(x.nome) === R.norm(c.nome); })[0] ||
+      l.filter(function (x) { return Number(x.cod) === Number(c.cod) && R.nomesConferem(x.nome, c.nome); })[0] || null;
+  }
   function formColaborador(c0) {
-    var c = copia(c0), funcao = R.norm(c.funcao), situacoes = ['Ativo', 'Afastado', 'Férias', 'Bloqueado', 'Inativo'];
+    var c = copia(c0), funcao = R.norm(c.funcao), situacoes = ['Ativo', 'Afastado', 'Férias', 'Bloqueado', 'Inativo'], tem = {};
     if (c.status && situacoes.indexOf(c.status) < 0) situacoes.unshift(c.status);
-    abrirModal('Ficha de ' + funcao.toLowerCase(),
+    FUNCOES.forEach(function (f) { tem[f[0]] = f[0] === funcao ? c0 : mesmaEmOutraFuncao(c0, f[0]); });
+    abrirModal('Ficha do colaborador',
       '<div id="errosForm"></div><div class="form-grade">' +
-      '<div class="campo c1 cod-campo"><label>Cód. PROMAX</label><input id="fcCod" value="' + esc(c.cod) + '" disabled></div>' +
-      '<div class="campo c3"><label>Nome *</label><input id="fcNome" value="' + esc(c.nome) + '"></div>' +
+      '<div class="campo c4"><label>Nome *</label><input id="fcNome" value="' + esc(c.nome) + '"></div>' +
       '<div class="campo"><label>Situação</label><select id="fcStatus">' + situacoes.map(function (f) { return '<option' + (c.status === f ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>' +
+      '<div class="ficha-tit">Função e código PROMAX (pode marcar mais de uma)</div><div class="funcoes">' +
+      FUNCOES.map(function (f) {
+        var x = tem[f[0]];
+        return '<div class="funcao' + (x ? ' marcada' : '') + '"><label><input type="checkbox" data-fn="' + f[0] + '"' + (x ? ' checked' : '') + '>' + f[1] + '</label>' +
+          '<input class="fn-cod" data-fncod="' + f[0] + '" inputmode="numeric" aria-label="Código de ' + f[1].toLowerCase() + '" placeholder="Código" value="' + (x ? esc(x.cod) : '') + '"' + (x ? ' disabled' : ' hidden') + '></div>';
+      }).join('') + '</div>' +
+      '<div class="pux-bloco" id="fcPux" hidden></div>' +
       '<div class="ficha-tit" id="fcAviso">Carregando a ficha…</div>' +
       Cadastro.CAMPOS.map(function (k) {
         return '<div class="campo"><label>' + k[1] + '</label>' + (k[0] === 'padronizada' ? '<select data-ficha="padronizada" disabled><option value="">Não</option><option value="SIM">Sim</option></select>'
@@ -2368,28 +2387,86 @@
       '</div><p style="font-size:12px;color:#555">Só Administrador e Gestor veem estes dados. Eles não aparecem na consulta dos colaboradores.</p>',
       '<button class="btn perigo" id="fcExcluir" style="margin-right:auto">Excluir</button>' +
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="fcSalvar">Salvar</button>');
-    var titulo = $('#fcAviso'), lida = false;
+    var titulo = $('#fcAviso'), lida = false, px = null;
+    function marcada(f) { return $('[data-fn="' + f + '"]').checked; }
+    function codDe(f) { return Number($('[data-fncod="' + f + '"]').value.replace(/\D/g, '')); }
     Api.fichaColaborador(funcao, c.cod).then(function (f) {
       if (!titulo.isConnected) return; // já fechou ou abriu outra pessoa
       titulo.textContent = 'Documentos e dados do Promax'; lida = true;
       $$('[data-ficha]').forEach(function (i) { i.disabled = false; i.value = (f && f[i.dataset.ficha]) || ''; });
     }).catch(function (e) { if (titulo.isConnected) titulo.textContent = 'Não consegui abrir os documentos: ' + e.message; });
+    // cidades e valor: aparecem quando Puxador está marcado
+    function verPuxador() {
+      var cx = $('#fcPux'); cx.hidden = !marcada('PUXADOR');
+      if (cx.hidden || px) return;
+      px = { lendo: true }; cx.innerHTML = '<h4>Puxador: cidade e valor por viagem</h4>Lendo a planilha dos puxadores…';
+      Api.puxadorFicha(codDe('PUXADOR') || c.cod, c.nome).then(function (d) {
+        if (!cx.isConnected) return;
+        var p = d.puxador, sug = d.nomes.filter(function (n) { return R.nomesConferem(n, c.nome); });
+        cx.innerHTML = '<h4>Puxador: cidade e valor por viagem</h4><div id="fcCidades"></div>' +
+          (p ? '<p>No PAINEL: <b>' + esc(p.nome) + '</b>. ' + AVISO_VALOR + '</p>'
+            : '<p><b>Ainda não está no PAINEL dos puxadores.</b> Ao salvar com a cidade e o valor, ele entra lá.</p><div class="campo" style="margin-top:8px"><label>Nome dele no formulário dos puxadores</label><select id="fcNomePux"><option value="">Igual ao do cadastro</option>' +
+              d.nomes.map(function (n) { return '<option' + (sug.length === 1 && sug[0] === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select><small>Precisa ser o mesmo nome do formulário, para as viagens contarem para ele.</small></div>');
+        px = { painel: p, bloco: blocoCidades($('#fcCidades'), p ? p.cidades : [], d.precos) };
+      }).catch(function (e) { px = { erro: e.message }; if (cx.isConnected) cx.innerHTML = '<h4>Puxador: cidade e valor por viagem</h4>Não consegui abrir: ' + esc(e.message); });
+    }
+    $$('[data-fn]').forEach(function (i) {
+      i.addEventListener('change', function () {
+        var f = i.dataset.fn, k = $('[data-fncod="' + f + '"]');
+        i.closest('.funcao').classList.toggle('marcada', i.checked);
+        if (!tem[f]) {
+          k.hidden = !i.checked;
+          // motorista e puxador usam o mesmo código; o de ajudante é outro
+          if (i.checked && !k.value && f !== 'AJUDANTE' && funcao !== 'AJUDANTE' && !acharColaborador(f, c.cod)) k.value = c.cod;
+          if (i.checked && !k.value) k.focus();
+        }
+        if (f === 'PUXADOR') verPuxador();
+      });
+    });
+    verPuxador();
     $('#fcSalvar').addEventListener('click', function () {
-      var b = this, novo = { cod: Number(c.cod), nome: R.norm($('#fcNome').value), funcao: funcao, status: $('#fcStatus').value }, erros = [], ficha = { funcao: funcao, cod: novo.cod };
-      if (!novo.nome) erros.push('Informe o nome.');
+      var b = this, nome = R.norm($('#fcNome').value), status = $('#fcStatus').value, erros = [], ficha = {}, salvar = [], fichas = [], sair = [];
+      if (!nome) erros.push('Informe o nome.');
       if (lida) $$('[data-ficha]').forEach(function (i) { ficha[i.dataset.ficha] = Cadastro.valor(i.dataset.ficha, i.value); });
       if (ficha.cpf && !Cadastro.cpfValido(ficha.cpf)) erros.push('O CPF não confere. Veja os números.');
-      if (erros.length) { $('#errosForm').innerHTML = '<div class="erros-form">' + erros.map(esc).join('<br>') + '</div>'; return; }
-      b.disabled = true; b.textContent = 'Salvando…';
-      Api.salvarColaboradores([novo], 'Alterado ' + novo.funcao + ' ' + novo.cod + ' ' + novo.nome, lida ? [ficha] : []).then(function () {
-        var i = S.dados.colaboradores.indexOf(c0);
-        if (i >= 0) S.dados.colaboradores[i] = novo;
-        if (lida && S.fichas) S.fichas[funcao + '|' + novo.cod] = ficha;
-        S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso('Ficha salva.', 'ok');
-      }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Salvar'; });
+      if (!FUNCOES.some(function (f) { return marcada(f[0]); })) erros.push('Marque pelo menos uma função.');
+      FUNCOES.forEach(function (f) {
+        var x = tem[f[0]], cod = codDe(f[0]), outro;
+        if (x && !marcada(f[0])) { sair.push(x); return; }
+        if (!marcada(f[0]) || (x && x !== c0)) return; // a outra função da pessoa tem a ficha dela
+        if (!x) {
+          if (!cod) { erros.push('Informe o código de ' + f[1].toLowerCase() + '.'); return; }
+          outro = acharColaborador(f[0], cod);
+          if (outro) { erros.push('O código ' + cod + ' de ' + f[1].toLowerCase() + ' já é de ' + outro.nome + '.'); return; }
+        }
+        salvar.push({ cod: cod, nome: nome, funcao: f[0], status: status });
+        if (lida) fichas.push(Object.assign({ funcao: f[0], cod: cod }, ficha));
+      });
+      if (!lida && (sair.length || salvar.some(function (s) { return s.funcao !== funcao; }))) erros.push('Espere a ficha terminar de carregar para mudar a função.');
+      var usaPux = marcada('PUXADOR') && px && px.bloco && (px.bloco.mudou() || (!px.painel && !px.bloco.vazio()));
+      if (marcada('PUXADOR') && px && px.lendo) erros.push('Espere a cidade e o valor do puxador carregarem.');
+      if (usaPux && px.bloco.erro()) erros.push(px.bloco.erro());
+      if (erros.length) { $('#errosForm').innerHTML = '<div class="erros-form">' + erros.map(esc).join('<br>') + '</div>'; $('#errosForm').scrollIntoView({ block: 'nearest' }); return; }
+      var dadosPux = usaPux ? { linha: px.painel ? px.painel.linha : null, nome: px.painel ? px.painel.nome : ($('#fcNomePux').value || nome), promax: px.painel ? px.painel.promax : codDe('PUXADOR'),
+        cpf: px.painel && px.painel.temCpf ? '' : ficha.cpf || '', cidades: px.bloco.ler() } : null;
+      function gravar() {
+        b.disabled = true; b.textContent = 'Salvando…';
+        var passo = Promise.resolve();
+        // o PAINEL vai primeiro: se ele recusar, nada do cadastro muda
+        if (dadosPux) passo = passo.then(function () { return Api.puxadorSalvarCadastro(dadosPux); }).then(function () { S.pux = null; px.bloco = null; });
+        if (salvar.length) passo = passo.then(function () { return Api.salvarColaboradores(salvar, 'Alterado ' + salvar.map(function (s) { return s.funcao + ' ' + s.cod; }).join(' e ') + ' ' + nome, fichas); });
+        sair.forEach(function (x) { passo = passo.then(function () { return Api.excluirColaborador(x.funcao, x.cod); }); });
+        passo.then(function () {
+          S.dados.colaboradores = S.dados.colaboradores.filter(function (x) { return x !== c0 && sair.indexOf(x) < 0; }).concat(salvar);
+          if (S.fichas) fichas.forEach(function (f) { S.fichas[f.funcao + '|' + f.cod] = f; });
+          S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso('Ficha salva.', 'ok');
+        }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Salvar'; });
+      }
+      if (!sair.length) { gravar(); return; }
+      confirmar('Tirar ' + nome + ' de ' + sair.map(function (x) { return R.norm(x.funcao).toLowerCase() + ' (código ' + x.cod + ')'; }).join(' e de ') + '? Os mapas já lançados não mudam.', 'Tirar').then(function (ok) { if (ok) gravar(); });
     });
     $('#fcExcluir').addEventListener('click', function () {
-      confirmar('Excluir ' + c0.nome + ' do cadastro, com a ficha? (As linhas da rotina não mudam.)', 'Excluir').then(function (ok) {
+      confirmar('Excluir ' + c0.nome + ' de ' + funcao.toLowerCase() + ' (código ' + c0.cod + '), com a ficha? (As linhas da rotina não mudam.)', 'Excluir').then(function (ok) {
         if (!ok) return;
         Api.excluirColaborador(c0.funcao, c0.cod).then(function () {
           S.dados.colaboradores = S.dados.colaboradores.filter(function (x) { return x !== c0; });
@@ -3109,10 +3186,13 @@
   // =====================================================================
   function moeda(v) { return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   // o valor por viagem que o puxador digitou bate com o do PAINEL?
-  function valorBate(p) { return p.confirmacao && p.confirmacao.valor != null && p.rem ? Math.abs(p.confirmacao.valor - p.rem.pontosViagem) < 0.005 : null; }
+  function valorBate(p) { return p.confirmacao && p.confirmacao.valor != null && p.rem ? valoresPux(p).some(function (v) { return Math.abs(p.confirmacao.valor - v) < 0.005; }) : null; }
+  // valor por viagem de cada cidade do puxador (quase sempre é uma só)
+  function valoresPux(p) { return p.rem.valores && p.rem.valores.length ? p.rem.valores : [p.rem.pontosViagem]; }
+  function moedasPux(p) { return valoresPux(p).filter(function (v, i, l) { return l.indexOf(v) === i; }).map(moeda).join(' / '); }
   function valorInformado(p) {
     var b = valorBate(p); if (b == null) return '<span class="px-st pend">Não enviou</span>';
-    return '<span class="px-st ' + (b ? 'ok">✔ Bate' : 'dif">⚠ Não bate') + '</span><small class="px-quando">' + moeda(p.confirmacao.valor) + (b ? '' : ' · PAINEL ' + moeda(p.rem.pontosViagem)) + '</small>';
+    return '<span class="px-st ' + (b ? 'ok">✔ Bate' : 'dif">⚠ Não bate') + '</span><small class="px-quando">' + moeda(p.confirmacao.valor) + (b ? '' : ' · PAINEL ' + moedasPux(p)) + '</small>';
   }
   function linkPuxadores() { return location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'puxadores.html'; }
   function telaPuxadores() {
@@ -3132,6 +3212,7 @@
       ligarTopoPux(); return;
     }
     var d = S.pux.dados, f = S.pxBusca || '', aberto = S.pxAberto || {};
+    if (S.pxAba === 'individual') { telaIndividualPux(d, cab); return; }
     var conf = d.puxadores.filter(function (p) { return p.confirmacao && p.confirmacao.situacao === 'CONFIRMADO'; }).length;
     var dif = d.puxadores.filter(function (p) { return p.confirmacao && p.confirmacao.situacao === 'DIVERGENCIA'; }).length;
     var comValores = d.puxadores.some(function (p) { return p.rem; });
@@ -3140,23 +3221,23 @@
     var lista = d.puxadores.filter(function (p) { return !f || R.norm([p.nome, p.promax, p.cidade].join(' ')).indexOf(R.norm(f)) >= 0; })
       .sort(function (a, b) { return b.viagens.length - a.viagens.length || (a.nome < b.nome ? -1 : 1); });
     var adm = perfil() === 'ADMIN';
-    var linhas = lista.map(function (p) {
+    var linhas = lista.map(function (p, k) {
       var c = p.confirmacao && p.confirmacao.situacao ? p.confirmacao : null, st = !c ? '<span class="px-st pend">Pendente</span>' : c.situacao === 'CONFIRMADO' ? '<span class="px-st ok">✔ Confirmou</span>' : '<span class="px-st dif">⚠ Diferença</span>';
       var h = '<tr class="px-linha" data-px="' + esc(p.promax) + '"><td><b>' + esc(p.promax || '—') + '</b></td><td>' + esc(p.cidade) + '</td><td>' + esc(p.nome) + (p.temCpf ? '' : ' <small class="px-semcpf">sem CPF no PAINEL</small>') + '</td>' +
         '<td class="px-num">' + p.viagens.length + '</td>' +
-        (comValores ? '<td class="px-r">' + (p.rem ? moeda(p.rem.pontosViagem) : '') + '</td><td class="px-r">' + (p.rem ? moeda(p.rem.pontos) : '') + '</td><td class="px-r">' + (p.rem && p.rem.combustivel ? moeda(p.rem.combustivel) : '—') + '</td><td class="px-r"><b>' + (p.rem ? moeda(p.rem.valorFinal) : '') + '</b></td>' : '') +
+        (comValores ? '<td class="px-r">' + (p.rem ? moedasPux(p) : '') + '</td><td class="px-r">' + (p.rem ? moeda(p.rem.pontos) : '') + '</td><td class="px-r">' + (p.rem && p.rem.combustivel ? moeda(p.rem.combustivel) : '—') + '</td><td class="px-r"><b>' + (p.rem ? moeda(p.rem.valorFinal) : '') + '</b></td>' : '') +
         '<td>' + st + (c ? '<small class="px-quando">' + esc(String(c.enviado_em).slice(8, 10) + '/' + String(c.enviado_em).slice(5, 7) + ' ' + String(c.enviado_em).slice(11, 16)) + ' · ' + esc(c.viagens) + ' viag.' + (Number(c.viagens) !== p.viagens.length ? ' (agora ' + p.viagens.length + ')' : '') + '</small>' : '') + '</td>' +
         (comValores ? '<td>' + valorInformado(p) + '</td>' : '') +
         '<td>' + esc(c && c.obs || '') + '</td><td class="px-acoes">' + (adm && p.confirmacao && p.confirmacao.valor != null ? '<button class="btn pequeno" data-liberar="' + esc(p.promax) + '" title="Apaga o valor informado para ele poder enviar de novo">Liberar valor</button> ' : '') +
-        (gestor ? '<button class="btn pequeno" data-px-cad="' + p.linha + '">Editar</button> ' : '') + '<button class="btn pequeno" data-ver="' + esc(p.promax) + '">' + (aberto[p.promax] ? 'Fechar' : 'Ver viagens') + '</button></td></tr>';
+        (gestor ? '<button class="btn pequeno" data-px-cad="' + p.linha + '">Editar</button> ' : '') + '<button class="btn pequeno" data-ver="' + esc(p.promax) + '">' + (aberto[p.promax] ? 'Fechar' : 'Ver viagens') + '</button> <button class="btn pequeno" data-pxind="' + k + '">Consulta</button></td></tr>';
       if (aberto[p.promax]) h += '<tr class="px-det"><td colspan="' + (comValores ? 12 : 7) + '">' + tabelaViagensPux(p.viagens, gestor) + '</td></tr>';
       return h;
     }).join('');
     var alertas = '';
     if (d.semCadastro.length) alertas += '<div class="px-alerta"><b>Puxadores do formulário que não estão no PAINEL</b> (não conseguem entrar na consulta e não entram na contagem do Excel): ' +
-      d.semCadastro.map(function (x) { return esc(x.nome) + ' (' + x.viagens.length + ')'; }).join(', ') + '. Se o nome só foi escolhido errado, corrija em Editar na viagem, no fim desta página. Se for puxador novo, cadastre no PAINEL com CPF e PROMAX, usando o mesmo nome do formulário.</div>';
+      d.semCadastro.map(function (x) { return esc(x.nome) + ' (' + x.viagens.length + ')'; }).join(', ') + '. Se o nome só foi escolhido errado, corrija em Editar na viagem, no fim desta página. Se for puxador novo, abra a ficha em Colaboradores, marque Puxador e informe a cidade e o valor.</div>';
     if (d.repetidos.length) alertas += '<div class="px-alerta"><b>Mapas lançados mais de uma vez pelo mesmo puxador:</b> ' + d.repetidos.map(function (x) { return esc(x.mapa) + ' (' + x.vezes + 'x)'; }).join(', ') + '.</div>';
-    $('#conteudo').innerHTML = '<div class="pagina">' + cab +
+    $('#conteudo').innerHTML = '<div class="pagina">' + cab + abasPux() +
       '<div class="conf-kpis px-kpis' + (comValores ? ' seis' : '') + '">' + kp.map(function (k) { return '<div class="conf-kpi tem"><b style="color:var(--verde-inst)">' + (typeof k[0] === 'number' ? num(k[0]) : k[0]) + '</b><span>' + k[1] + '</span></div>'; }).join('') + '</div>' + alertas +
       '<div class="conf-filtros"><label class="busca">' + icone('lupa') + '<input id="pxBusca" placeholder="Nome, PROMAX ou cidade…" value="' + esc(f) + '"></label>' +
       '<span class="conf-periodo">Competência ' + esc(R.nomeCompetencia(d.comp)) + ' · ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</span></div>' +
@@ -3164,7 +3245,8 @@
       (linhas || '<tr><td colspan="12" class="conf-vazio">Nenhum puxador encontrado.</td></tr>') + '</table></div>' +
       (d.semCadastro.length ? '<h3 class="px-sub">Viagens de quem não está no PAINEL</h3>' + d.semCadastro.map(function (x) { return '<p class="px-nome-fora"><b>' + esc(x.nome) + '</b></p>' + tabelaViagensPux(x.viagens, gestor); }).join('') : '') +
       ((d.excluidas || []).length ? '<h3 class="px-sub">Viagens excluídas</h3>' + tabelaViagensPux(d.excluidas, gestor, true) : '') + '</div>';
-    ligarTopoPux(); ligarEdicaoPux(d);
+    ligarTopoPux(); ligarEdicaoPux(d); ligarAbasPux();
+    $$('[data-pxind]').forEach(function (b) { b.addEventListener('click', function () { abrirIndividualPux(lista[+b.dataset.pxind]); }); });
     $('#pxBusca').addEventListener('change', function () { S.pxBusca = this.value; telaPuxadores(); });
     $$('[data-ver]').forEach(function (b) { b.addEventListener('click', function () { S.pxAberto = S.pxAberto || {}; S.pxAberto[b.dataset.ver] = !S.pxAberto[b.dataset.ver]; telaPuxadores(); }); });
     $$('[data-liberar]').forEach(function (b) {
@@ -3176,6 +3258,103 @@
           Api.puxadorLimparConfirmacao(d.comp, p.promax).then(function () { fecharModal(); aviso('Liberado: ' + p.nome + ' pode enviar o valor de novo.', 'ok'); S.pux = null; telaPuxadores(); }).catch(falhou);
         });
       });
+    });
+  }
+  // ---------- consulta individual do puxador (no mês aberto) ----------
+  function todosPux(d) { return d.puxadores.concat(d.semCadastro.map(function (x) { return { nome: x.nome, promax: '', cidade: '', viagens: x.viagens, fora: true }; })); }
+  function acharPux(d, termo) {
+    var t = R.norm(termo), l = todosPux(d); if (!t) return [];
+    if (/^\d+$/.test(t)) return l.filter(function (p) { return p.promax === String(Number(t)); });
+    return l.filter(function (p) { var n = R.norm(p.nome + ' ' + p.cidade); return t.split(' ').every(function (x) { return n.indexOf(x) >= 0; }); });
+  }
+  function abrirIndividualPux(p) { S.pxInd = { nome: p.nome, termo: p.promax || p.nome }; S.pxAba = 'individual'; telaPuxadores(); }
+  function abasPux() {
+    return '<div class="chips px-abas" style="padding:0 0 12px">' + [['', 'Todos os puxadores'], ['individual', 'Consulta individual']].map(function (a) {
+      return '<button class="chip' + ((S.pxAba || '') === a[0] ? ' ativo' : '') + '" data-pxaba="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div>';
+  }
+  function ligarAbasPux() { $$('[data-pxaba]').forEach(function (b) { b.addEventListener('click', function () { S.pxAba = b.dataset.pxaba; telaPuxadores(); }); }); }
+  // o que conferir nas viagens dele: repetida, sem mapa, fora da ROTINA ou com placa diferente
+  function pendenciasPux(vs) {
+    var vez = {}, out = []; vs.forEach(function (v) { if (v.mapa) vez[v.mapa] = (vez[v.mapa] || 0) + 1; });
+    vs.forEach(function (v) {
+      var t = [], r = registroDoMapa(v.mapa);
+      if (!v.mapa) t.push('Viagem sem número de mapa'); else if (vez[v.mapa] > 1) t.push('Mapa lançado ' + vez[v.mapa] + ' vezes');
+      if (v.mapa && !r) t.push('O mapa não está na ROTINA deste mês');
+      if (r && r.placa && v.placa && r.placa !== v.placa) t.push('Placa ' + v.placa + ', na ROTINA está ' + r.placa);
+      if (v.cidadeDe === 'confira') t.push('Não deu para saber a cidade: contou como ' + v.cidade);
+      if (t.length) out.push({ v: v, t: t });
+    });
+    return out;
+  }
+  function telaIndividualPux(d, cab) {
+    var I = S.pxInd = S.pxInd || { termo: '' }, gestor = perfil() === 'ADMIN' || perfil() === 'GESTOR';
+    if (I.comp !== d.comp) { I.comp = d.comp; I.de = d.de; I.ate = d.ate; }
+    var p = I.nome ? todosPux(d).filter(function (x) { return x.nome === I.nome; })[0] : null, achados = p ? [] : acharPux(d, I.termo), corpo, vs = [], cids = [];
+    if (!p) {
+      corpo = !I.termo ? '<div class="bloco"><p>Digite o código PROMAX ou o nome do puxador, ou escolha na lista:</p><div class="ind-achados">' + botoes(achados = todosPux(d).sort(function (a, b) { return a.nome < b.nome ? -1 : 1; })) + '</div></div>'
+        : achados.length ? '<div class="bloco"><h3>Quem você quer ver?</h3><div class="ind-achados">' + botoes(achados) + '</div></div>'
+          : '<div class="bloco"><p>Não achei "' + esc(I.termo) + '" entre os puxadores.</p></div>';
+    } else {
+      vs = p.viagens.filter(function (v) { return v.data >= I.de && v.data <= I.ate; }); cids = p.cidades || [];
+      corpo = corpoPux(p);
+    }
+    function botoes(l) { return l.map(function (x, i) { return '<button class="btn" data-pxi="' + i + '"><b>' + esc(x.promax || '—') + '</b> ' + esc(x.nome) + (x.fora ? ' · fora do PAINEL' : '') + '</button>'; }).join(''); }
+    function corpoPux() {
+      var dias = {}, ativos = d.puxadores.filter(function (x) { return x.viagens.length; });
+      function dentro(l) { return l.filter(function (v) { return v.data >= I.de && v.data <= I.ate; }).length; }
+      vs.forEach(function (v) { dias[v.data] = (dias[v.data] || 0) + 1; });
+      var nd = Object.keys(dias).length, media = ativos.length ? ativos.reduce(function (a, x) { return a + dentro(x.viagens); }, 0) / ativos.length : 0, pend = pendenciasPux(vs), c = p.confirmacao;
+      function n1(v) { return v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
+      function tops(k) { var m = {}; vs.forEach(function (v) { if (v[k]) m[v[k]] = (m[v[k]] || 0) + 1; }); return Object.keys(m).sort(function (a, b) { return m[b] - m[a]; }).slice(0, 3).map(function (x) { return esc(x) + ' (' + m[x] + ')'; }).join('<br>') || '—'; }
+      var porCid = cids.map(function (x) { var n = cids.length > 1 ? vs.filter(function (v) { return v.cidade === x.cidade; }).length : vs.length; return { c: x, n: n, total: p.rem ? x.valor * n : 0 }; });
+      var total = porCid.reduce(function (a, x) { return a + x.total; }, 0), inteiro = I.de === d.de && I.ate === d.ate;
+      return '<div class="bloco ind-topo"><div><h3>' + esc(p.nome) + '</h3><p>Puxador · PROMAX <b>' + esc(p.promax || '—') + '</b> · ' + esc(p.cidade || 'fora do PAINEL') + '<br>Viagens de <b>' + R.dataBR(I.de) + '</b> a <b>' + R.dataBR(I.ate) + '</b></p></div>' +
+        '<div class="acoes"><button class="btn verde-claro" id="piImagem">' + icone('imagem') + 'Copiar imagem</button><button class="btn principal" id="piFolha">' + icone('doc') + 'Ver PDF para imprimir</button><button class="btn" id="piExcel">' + icone('baixar') + 'Exportar Excel</button>' +
+        (gestor && !p.fora ? '<button class="btn" data-px-cad="' + p.linha + '">Editar cidade e valor</button>' : '') + '</div></div>' +
+        '<div class="cartoes"><div class="cartao"><span>Viagens</span><b>' + vs.length + '</b></div><div class="cartao"><span>Dias com viagem</span><b>' + nd + '</b></div>' +
+        '<div class="cartao"><span>Dias com mais de 1 viagem</span><b>' + Object.keys(dias).filter(function (k) { return dias[k] > 1; }).length + '</b></div><div class="cartao"><span>Média dos puxadores</span><b>' + n1(media) + '</b></div>' +
+        '<div class="cartao' + (pend.length ? ' erro' : ' ok') + '"><span>Viagens para conferir</span><b>' + pend.length + '</b></div>' + (p.rem ? '<div class="cartao"><span>' + (inteiro ? 'Valor final' : 'Pontos no período') + ' (só gestores)</span><b>' + moeda(inteiro ? p.rem.valorFinal : total) + '</b></div>' : '') + '</div>' +
+        '<div class="duas-colunas"><div class="bloco"><h3>Desempenho</h3><table class="ind-tab"><tr><th>Viagens por dia</th><td>' + n1(nd ? vs.length / nd : 0) + '</td></tr>' +
+        '<tr><th>Comparado com a média</th><td>' + (vs.length && media ? n1(Math.abs(vs.length - media)) + ' viagem(ns) ' + (vs.length >= media ? 'acima' : 'abaixo') : '—') + '</td></tr>' +
+        '<tr><th>Motoristas que mais atendeu</th><td>' + tops('motorista') + '</td></tr><tr><th>Placas mais usadas</th><td>' + tops('placa') + '</td></tr>' +
+        (porCid.length ? '<tr><th>Por cidade</th><td>' + porCid.map(function (x) { return esc(x.c.cidade || '—') + ': ' + x.n + (p.rem ? ' x ' + moeda(x.c.valor) + ' = <b>' + moeda(x.total) + '</b>' : ''); }).join('<br>') + '</td></tr>' : '') +
+        (p.rem && p.rem.combustivel ? '<tr><th>Combustível</th><td>' + moeda(p.rem.combustivel) + ' no mês</td></tr>' : '') + '</table></div>' +
+        '<div class="bloco"><h3>Conferência e pendências</h3><p>' + (c && c.situacao ? (c.situacao === 'CONFIRMADO' ? 'Ele conferiu e disse que está tudo certo' : 'Ele informou diferença') + ' em ' + esc(R.dataBR(String(c.enviado_em).slice(0, 10))) + ', com ' + esc(c.viagens) + ' viagem(ns).' + (c.obs ? '<br>💬 "' + esc(c.obs) + '"' : '') : 'Ele ainda não conferiu as viagens deste mês.') + '</p>' +
+        (p.rem ? '<p>Valor que ele informou: ' + valorInformado(p) + '</p>' : '') +
+        (pend.length ? '<ul class="alertas ind-pend">' + pend.map(function (x) { return '<li class="erro"' + (gestor ? ' data-px-edit="' + x.v.linha + '"' : '') + '><b>Mapa ' + esc(x.v.mapa || '—') + ' · ' + R.dataBR(x.v.data) + '</b>' + esc(x.t.join(' | ')) + '</li>'; }).join('') + '</ul>' : '<p>Nenhuma viagem com problema.</p>') + '</div></div>' +
+        '<div class="tabela-wrap" style="margin-top:16px">' + tabelaViagensPux(vs, gestor) + '</div>';
+    }
+    var mudou = I.de !== d.de || I.ate !== d.ate;
+    $('#conteudo').innerHTML = '<div class="pagina">' + cab + abasPux() + '<form class="ind-form" id="piForm" autocomplete="off"><label>Código PROMAX ou nome<input id="piTermo" value="' + esc(I.termo) + '"></label>' +
+      '<label>Começa em<input type="date" id="piDe" min="' + d.de + '" max="' + d.ate + '" value="' + I.de + '"></label><label>Termina em<input type="date" id="piAte" min="' + d.de + '" max="' + d.ate + '" value="' + I.ate + '"></label>' +
+      '<button class="btn principal">Consultar</button>' + (p ? '<button type="button" class="btn" id="piOutro">Ver outro puxador</button>' : '') + (mudou ? '<button type="button" class="btn" id="piMes">Mês inteiro</button>' : '') + '</form>' +
+      '<p class="conf-ajuda" style="margin-top:-6px">Para ver outro mês, troque a competência no alto da página.</p>' + corpo + '</div>';
+    ligarTopoPux(); ligarEdicaoPux(d); ligarAbasPux();
+    $('#piForm').noValidate = true;
+    $('#piForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var t = $('#piTermo').value.trim(), de = $('#piDe').value, ate = $('#piAte').value;
+      if (!de || !ate || de > ate || de < d.de || ate > d.ate) { aviso('Escolha datas de ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '. Para outro mês, troque a competência no alto.', 'erro'); return; }
+      if (t !== I.termo) I.nome = '';
+      I.termo = t; I.de = de; I.ate = ate;
+      var l = I.nome ? [] : acharPux(d, t); if (l.length === 1) I.nome = l[0].nome;
+      telaPuxadores();
+    });
+    if ($('#piMes')) $('#piMes').addEventListener('click', function () { I.comp = ''; telaPuxadores(); });
+    if ($('#piOutro')) $('#piOutro').addEventListener('click', function () { I.nome = I.termo = ''; telaPuxadores(); });
+    $$('[data-pxi]').forEach(function (b) { b.addEventListener('click', function () { abrirIndividualPux(achados[+b.dataset.pxi]); }); });
+    if (!p) return;
+    // imagem e folha vão para o puxador: sem valores em dinheiro
+    function folhaPux() {
+      if (!vs.length) { aviso('Não há viagens para mostrar neste período.', 'erro'); return null; }
+      var dias = {}; vs.forEach(function (v) { dias[v.data] = 1; });
+      return { titulo: C.NOME_SISTEMA, pes: { cod: p.promax || '—', nome: p.nome, funcao: 'PUXADOR' }, de: I.de, ate: I.ate, dias: Object.keys(dias).length, correcao: '',
+        mapas: vs.map(function (v) { return { slot: 'pux', r: Object.assign(R.registroVazio(), { data: v.data, mapa: v.mapa, placa: v.placa, mot_nome: v.motorista || '' }), cidade: cids.length > 1 ? v.cidade : '' }; }) };
+    }
+    $('#piImagem').addEventListener('click', function () { var f = folhaPux(); if (f) copiarCanvas(IN.imagem(f), 'Viagens ' + f.pes.cod + ' ' + p.nome + '.png'); });
+    $('#piFolha').addEventListener('click', function () { var f = folhaPux(); if (f) verFolha(f); });
+    $('#piExcel').addEventListener('click', function () {
+      exportar('Viagens ' + (p.promax || '') + ' ' + p.nome + '.xlsx', [{ nome: 'Viagens', cabecalho: ['DATA', 'MAPA', 'PLACA', 'MOTORISTA ENTREGA', 'CIDADE', 'OBSERVAÇÃO'], linhas: vs.map(function (v) { return [R.dataBR(v.data), v.mapa, v.placa, v.motorista, v.cidade || p.cidade, v.obs]; }) }]);
     });
   }
   // ---------- puxadores: edição à mão (só gestores) ----------
@@ -3203,9 +3382,17 @@
       '<div class="campo"><label>Mapa *</label><input data-v="mapa" inputmode="numeric" maxlength="6" value="' + esc(v.mapa) + '"></div>' +
       '<div class="campo"><label>Placa</label><input data-v="placa" maxlength="8" value="' + esc(v.placa) + '"></div>' +
       '<div class="campo c6"><label>Motorista da entrega</label><input data-v="motorista" list="dlMotoristas" value="' + esc(v.motorista) + '"></div>' +
+      '<div class="campo c6" id="pvCidadeCx" hidden><label>Cidade</label><select id="pvCidade"></select></div>' +
       '<div class="campo c6"><label>Observação</label><input data-v="obs" value="' + esc(v.obs) + '"></div></div>',
       (v0 ? '<button class="btn perigo" id="pvExcluir" style="margin-right:auto">Excluir viagem</button>' : '') + '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="pvSalvar">Salvar</button>');
     ligarPlaca($('[data-v="placa"]'));
+    // só para puxador de duas cidades: de qual cidade é esta viagem
+    function verCidade() {
+      var n = $('[data-v="puxador"]').value, p = d.puxadores.filter(function (x) { return x.nome === n; })[0], l = (p && p.cidades) || [];
+      $('#pvCidadeCx').hidden = l.length < 2;
+      $('#pvCidade').innerHTML = '<option value="">Automática (pela placa no Xadrez)</option>' + l.map(function (c) { return '<option' + (v.cidadeDe === 'manual' && v.cidade === c.cidade ? ' selected' : '') + '>' + esc(c.cidade) + '</option>'; }).join('');
+    }
+    $('[data-v="puxador"]').addEventListener('change', verCidade); verCidade();
     $('[data-v="mapa"]').addEventListener('change', function () { // mapa que está na rotina completa o que estiver vazio
       var r = registroDoMapa(this.value); if (!r) return;
       [['data', r.data], ['placa', r.placa], ['motorista', r.mot_nome]].forEach(function (x) { var e = $('[data-v="' + x[0] + '"]'); if (!e.value) e.value = x[1] || ''; });
@@ -3213,6 +3400,7 @@
     $('#pvSalvar').addEventListener('click', function () {
       var n = {}, b = this; $$('[data-v]').forEach(function (e) { n[e.dataset.v] = e.value.trim(); });
       n.placa = lerPlaca(n.placa);
+      if (!$('#pvCidadeCx').hidden) n.cidade = $('#pvCidade').value;
       if (!n.puxador || !n.data || !n.mapa) { errosNoForm('Preencha o puxador, a data e o mapa.'); return; }
       if (n.placa && !R.placaValida(n.placa)) { errosNoForm('Confira a placa.'); return; }
       b.disabled = true;
@@ -3224,24 +3412,68 @@
       });
     });
   }
+  // ---------- cidades e valor por viagem do puxador (ficha do colaborador e tela Puxadores) ----------
+  function valorTxt(v) { return v ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; }
+  function lerValor(t) { t = String(t || '').replace(/[R$\s]/g, ''); if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; }
+  function blocoCidades(caixa, cidades, precos) {
+    function linha(c) {
+      var d = document.createElement('div'); d.className = 'pux-cid';
+      d.innerHTML = '<div class="campo"><label>Cidade</label><input data-cid list="dlCidPux" autocomplete="off" value="' + esc(c.cidade) + '"></div>' +
+        '<div class="campo"><label>Valor por viagem (R$)</label><input data-val inputmode="decimal" placeholder="0,00" autocomplete="off" value="' + esc(valorTxt(c.valor)) + '"></div>' +
+        '<button type="button" class="btn" title="Tirar esta cidade" aria-label="Tirar esta cidade">✕</button>';
+      $('[data-cid]', d).addEventListener('change', function () { // cidade que outro puxador já faz: traz o valor dela
+        var k = R.norm(this.value), v = $('[data-val]', d), x = Object.keys(precos).filter(function (n) { return R.norm(n) === k; })[0];
+        if (x) { this.value = x; if (!v.value) v.value = valorTxt(precos[x]); }
+      });
+      $('button', d).addEventListener('click', function () { d.remove(); if (!$$('.pux-cid', caixa).length) linha({ cidade: '', valor: '' }); });
+      $('.pux-cids', caixa).appendChild(d); return d;
+    }
+    caixa.innerHTML = '<datalist id="dlCidPux">' + Object.keys(precos).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist><div class="pux-cids"></div><button type="button" class="btn pequeno" data-mais>+ Outra cidade</button>';
+    (cidades.length ? cidades : [{ cidade: '', valor: '' }]).forEach(linha);
+    $('[data-mais]', caixa).addEventListener('click', function () { $('[data-cid]', linha({ cidade: '', valor: '' })).focus(); });
+    function ler() { return $$('.pux-cid', caixa).map(function (d) { return { cidade: $('[data-cid]', d).value.trim().toUpperCase(), valor: $('[data-val]', d).value.trim() }; }).filter(function (c) { return c.cidade || c.valor; }); }
+    var inicio = JSON.stringify(ler());
+    return {
+      vazio: function () { return !ler().length; },
+      mudou: function () { return JSON.stringify(ler()) !== inicio; },
+      erro: function () {
+        var l = ler(), v = {};
+        if (!l.length) return 'Informe a cidade e o valor por viagem.';
+        for (var i = 0; i < l.length; i++) {
+          if (!l[i].cidade) return 'Escreva o nome da cidade.';
+          if (!(lerValor(l[i].valor) > 0)) return 'Digite o valor por viagem de ' + l[i].cidade + ', por exemplo 54,52.';
+          if (v[R.norm(l[i].cidade)]) return 'A cidade ' + l[i].cidade + ' está repetida.';
+          v[R.norm(l[i].cidade)] = 1;
+        }
+        return '';
+      },
+      ler: function () { return ler().map(function (c) { return { cidade: c.cidade, valor: lerValor(c.valor) }; }); }
+    };
+  }
+  var AVISO_VALOR = 'O valor novo vale para todos os meses, inclusive os que já passaram. Com duas cidades, o site vê a cidade de cada viagem pela placa no Xadrez, e você pode trocar em Editar na viagem.';
   function formCadastroPux(p) {
     abrirModal('Editar puxador', '<div id="errosForm"></div><p><b>' + esc(p.nome) + '</b><br><small>O nome não muda aqui, porque precisa ser igual ao do formulário dos puxadores.</small></p><div class="form-grade">' +
-      '<div class="campo"><label>PROMAX *</label><input id="pcPromax" inputmode="numeric" value="' + esc(p.promax) + '"></div>' +
-      '<div class="campo c3"><label>Cidade</label><input id="pcCidade" value="' + esc(p.cidade) + '"></div>' +
-      '<div class="campo c3"><label>' + (p.temCpf ? 'Novo CPF (vazio mantém o atual)' : 'CPF (falta cadastrar)') + '</label><input id="pcCpf" inputmode="numeric" maxlength="14" autocomplete="off"></div></div>',
+      '<div class="campo c3"><label>PROMAX *</label><input id="pcPromax" inputmode="numeric" value="' + esc(p.promax) + '"></div>' +
+      '<div class="campo c3"><label>' + (p.temCpf ? 'Novo CPF (vazio mantém o atual)' : 'CPF (falta cadastrar)') + '</label><input id="pcCpf" inputmode="numeric" maxlength="14" autocomplete="off"></div>' +
+      '<div class="pux-bloco"><h4>Cidade e valor por viagem</h4><div id="pcCidades"></div><p>' + AVISO_VALOR + '</p></div></div>',
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="pcSalvar">Salvar</button>');
+    var precos = {};
+    S.pux.dados.puxadores.forEach(function (x) { (x.cidades || []).forEach(function (c) { if (c.cidade && c.valor && precos[c.cidade] == null) precos[c.cidade] = c.valor; }); });
+    var bc = blocoCidades($('#pcCidades'), p.cidades || [], precos);
     $('#pcSalvar').addEventListener('click', function () {
       var b = this, cpf = $('#pcCpf').value.replace(/\D/g, '');
       if (!$('#pcPromax').value.replace(/\D/g, '')) { errosNoForm('Informe o código PROMAX.'); return; }
       if (cpf && cpf.length !== 11) { errosNoForm('O CPF precisa ter 11 números.'); return; }
+      if (bc.erro()) { errosNoForm(bc.erro()); return; }
       b.disabled = true;
-      Api.puxadorSalvarCadastro({ linha: p.linha, nome: p.nome, promax: $('#pcPromax').value, cidade: $('#pcCidade').value, cpf: cpf }).then(function () { recarregarPux('Puxador alterado.'); }).catch(function (e) { b.disabled = false; errosNoForm(e.message); });
+      Api.puxadorSalvarCadastro({ linha: p.linha, nome: p.nome, promax: $('#pcPromax').value, cpf: cpf, cidades: bc.ler() }).then(function () { recarregarPux('Puxador alterado.'); }).catch(function (e) { b.disabled = false; errosNoForm(e.message); });
     });
   }
   function tabelaViagensPux(vs, editar, excluidas) {
     if (!vs.length) return '<p class="conf-ajuda">Nenhuma viagem neste mês.</p>';
-    return '<table class="px-viagens"><tr><th>Data</th><th>Motorista da entrega</th><th>Mapa</th><th>Placa</th><th>Observação</th>' + (editar ? '<th></th>' : '') + '</tr>' +
-      vs.map(function (v) { return '<tr><td>' + R.dataBR(v.data) + '</td><td>' + esc(v.motorista) + '</td><td>' + esc(v.mapa) + '</td><td>' + esc(v.placa) + '</td><td>' + esc(v.obs) + '</td>' +
+    var comC = vs.some(function (v) { return v.cidade; });
+    return '<table class="px-viagens"><tr><th>Data</th><th>Motorista da entrega</th><th>Mapa</th><th>Placa</th>' + (comC ? '<th>Cidade</th>' : '') + '<th>Observação</th>' + (editar ? '<th></th>' : '') + '</tr>' +
+      vs.map(function (v) { return '<tr><td>' + R.dataBR(v.data) + '</td><td>' + esc(v.motorista) + '</td><td>' + esc(v.mapa) + '</td><td>' + esc(v.placa) + '</td>' + (comC ? '<td>' + esc(v.cidade) + (v.cidadeDe === 'confira' ? ' <small class="px-semcpf">confira</small>' : '') + '</td>' : '') + '<td>' + esc(v.obs) + '</td>' +
         (editar ? '<td>' + (excluidas ? esc(v.puxador.replace(/^EXCLU[IÍ]DA - /i, '')) + ' <button class="btn pequeno" data-px-volta="' + v.linha + '">Restaurar</button>' : '<button class="btn pequeno" data-px-edit="' + v.linha + '">Editar</button>') + '</td>' : '') + '</tr>'; }).join('') + '</table>';
   }
   function ligarTopoPux() {
@@ -3254,7 +3486,7 @@
       var d = S.pux && S.pux.dados; if (!d) return;
       var cv = d.puxadores.some(function (p) { return p.rem; });
       var res = d.puxadores.map(function (p) { var c = p.confirmacao && p.confirmacao.situacao ? p.confirmacao : null, r = p.rem, b = valorBate(p);
-        return [p.promax, p.cidade, p.nome, p.viagens.length].concat(cv ? [r ? r.matricula : '', r ? r.pontosViagem : '', r ? r.pontos : '', r ? r.combustivel : '', r ? r.valorFinal : ''] : [])
+        return [p.promax, p.cidade, p.nome, p.viagens.length].concat(cv ? [r ? r.matricula : '', r ? (valoresPux(p).length > 1 ? valoresPux(p).join(' / ') : r.pontosViagem) : '', r ? r.pontos : '', r ? r.combustivel : '', r ? r.valorFinal : ''] : [])
           .concat([c ? (c.situacao === 'CONFIRMADO' ? 'CONFERIU' : 'DIFERENÇA') : 'PENDENTE', c ? c.enviado_em : '', c ? c.obs : '']).concat(cv ? [b == null ? '' : p.confirmacao.valor, b == null ? 'NÃO ENVIOU' : b ? 'BATE' : 'NÃO BATE'] : []); });
       var vs = []; d.puxadores.forEach(function (p) { p.viagens.forEach(function (v) { vs.push([p.promax, p.nome, R.dataBR(v.data), v.motorista, v.mapa, v.placa, v.obs]); }); });
       d.semCadastro.forEach(function (x) { x.viagens.forEach(function (v) { vs.push(['', x.nome + ' (fora do PAINEL)', R.dataBR(v.data), v.motorista, v.mapa, v.placa, v.obs]); }); });
@@ -3374,12 +3606,12 @@
     return { titulo: C.NOME_SISTEMA, pes: I.pes, de: I.de, ate: I.ate, mapas: ms, dias: Object.keys(dias).length, correcao: I.de === per.de && I.ate === per.ate ? R.prazoDaCompetencia(S.comp, cfg().diaPrazo) : '' };
   }
   function verFolha(d) {
-    abrirModal('Mapas de ' + d.pes.nome, '<iframe class="folha" id="iQuadro" title="Folha para imprimir"></iframe>', '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="iImprimir">Imprimir ou salvar em PDF</button>');
+    abrirModal((d.pes.funcao === 'PUXADOR' ? 'Viagens de ' : 'Mapas de ') + d.pes.nome, '<iframe class="folha" id="iQuadro" title="Folha para imprimir"></iframe>', '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="iImprimir">Imprimir ou salvar em PDF</button>');
     $('#modal .modal-caixa').classList.add('larga');
     $('#iQuadro').srcdoc = IN.folha(d);
     $('#iImprimir').addEventListener('click', function () {
       var antes = document.title, w = $('#iQuadro').contentWindow;
-      document.title = 'Mapas ' + d.pes.cod + ' ' + d.pes.nome; // nome sugerido para o PDF
+      document.title = (d.pes.funcao === 'PUXADOR' ? 'Viagens ' : 'Mapas ') + d.pes.cod + ' ' + d.pes.nome; // nome sugerido para o PDF
       w.addEventListener('afterprint', function () { document.title = antes; }, { once: true });
       w.focus(); w.print();
     });
