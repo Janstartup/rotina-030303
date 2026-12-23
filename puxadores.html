@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Consulta dos Puxadores — ROTINA 03.03.03</title>
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
   <style>
     body { background: var(--fundo-app); }
     .pux { max-width: 760px; margin: 16px auto; padding: 0 12px 48px; }
@@ -50,6 +50,9 @@
     .enviado.ok { background: #f0faf3; border: 1px solid #b9e2c6; color: #10582a; }
     .enviado.dif { background: #fff8e6; border: 1px solid #f2d48a; color: #5c3d00; }
     .enviado p { margin: 6px 0 0; font-size: 15px; }
+    .caixa-valor { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    .caixa-valor label { font-size: 22px; font-weight: 800; color: #374151; }
+    .caixa-valor input { flex: 1; min-width: 0; font-size: 24px; font-weight: 700; padding: 10px 14px; border: 2px solid var(--linha-card); border-radius: 12px; }
     .certeza { background: #fff8e6; border: 1px solid #f2d48a; border-radius: 10px; padding: 12px; margin-top: 10px; font-size: 15px; }
     .certeza .linha-btn { display: flex; gap: 8px; margin-top: 10px; }
     .certeza .linha-btn .btn { margin: 0; }
@@ -69,10 +72,10 @@
 
   <div class="aviso" id="aviso" hidden></div>
 
-  <script src="config.js?v=23"></script>
+  <script src="config.js?v=24"></script>
   <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="demo-data.js"><\/script>');</script>
-  <script src="regras.js?v=23"></script>
-  <script src="api.js?v=23"></script>
-  <script src="puxadores.js?v=23"></script>
+  <script src="regras.js?v=24"></script>
+  <script src="api.js?v=24"></script>
+  <script src="puxadores.js?v=24"></script>
 </body>
 </html>

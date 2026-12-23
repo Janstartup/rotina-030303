@@ -1,6 +1,7 @@
 /* =====================================================================
    CADASTRO DE COLABORADORES — leitura dos relatórios do Promax (sem tela)
      01.20.01.47 → motoristas      01.20.01.48 → ajudantes
+   e do arquivo do RH (Nome, CPF, Cargo, Departamento, Admissão), que não tem código
    Acha as colunas pelo cabeçalho, em qualquer ordem.
    CPF, RG, CNH e celular nunca ficam guardados no navegador: vão para a
    aba FICHAS da planilha e só Administrador e Gestor conseguem ler.
@@ -110,5 +111,72 @@
     }
     return null;
   }
-  raiz.Cadastro = { CAMPOS: CAMPOS, DATAS: DATAS, ler: ler, valor: valor, cpfValido: cpfValido };
+
+  // ---------- arquivo do RH: sem código, casa pelo CPF e depois pelo nome ----------
+  function lerRh(linhas) {
+    for (var i = 0; i < Math.min(15, linhas.length); i++) {
+      var hs = (linhas[i] || []).map(chave), mapa = hs.map(campoDa), n = mapa.indexOf('nome'), a = mapa.indexOf('admissao');
+      if (n < 0 || a < 0 || mapa.indexOf('cod') >= 0) continue;
+      var c = mapa.indexOf('cpf'), g = hs.indexOf('CARGO'), d = hs.indexOf('DEPARTAMENTO');
+      return linhas.slice(i + 1).map(function (l) {
+        var cpf = c < 0 ? '' : valor('cpf', l[c]);
+        return { nome: R.norm(l[n]), cpf: cpfValido(cpf) ? cpf : '', cargo: String((g >= 0 && l[g]) || ''), depto: String((d >= 0 && l[d]) || ''), admissao: valor('admissao', l[a]) };
+      }).filter(function (p) { return p.nome && p.admissao; });
+    }
+    return null;
+  }
+  var LIGA = { DE: 1, DA: 1, DO: 1, DOS: 1, DAS: 1, E: 1 };
+  function partes(n) { return R.norm(n).replace(/[^A-Z ]/g, ' ').split(' ').filter(function (p) { return p && !LIGA[p]; }); }
+  function quase(a, b) { // uma ou duas letras de diferença: ELEZAR e ELEAZAR
+    if (a === b) return true;
+    if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 2) return false;
+    var l = [], i, j, ant, t; for (j = 0; j <= b.length; j++) l[j] = j;
+    for (i = 1; i <= a.length; i++) { ant = l[0]; l[0] = i; for (j = 1; j <= b.length; j++) { t = l[j]; l[j] = Math.min(l[j] + 1, l[j - 1] + 1, ant + (a[i - 1] === b[j - 1] ? 0 : 1)); ant = t; } }
+    return l[b.length] <= 2;
+  }
+  // o Promax corta o nome em 30 letras e às vezes abrevia o fim ("DOS S.")
+  function junto(n) { return R.norm(n).replace(/[^A-Z]/g, ''); } // BARROSCASTILHO e BARROS CASTILHO
+  function cortado(curto, longo) { curto = junto(R.norm(curto).replace(/( [A-Z])?\.$/, '')); return curto.length >= 18 && partes(longo).length >= 3 && junto(longo).indexOf(curto) === 0; }
+  // pessoas do RH × cadastro; fichas = [{ funcao, cod, cpf, admissao }]
+  function casarRh(pessoas, cad, fichas) {
+    var fx = {}, r = { total: pessoas.length, achados: 0, novas: 0, cpfs: 0, mudam: [], cpfDif: [], duvidas: [], fora: 0, certos: [] };
+    function k(c) { return R.norm(c.funcao) + '|' + Number(c.cod); }
+    fichas.forEach(function (f) { fx[k(f)] = f; });
+    function cpfDe(c) { return (fx[k(c)] || {}).cpf || ''; }
+    pessoas.forEach(function (p) {
+      var daRota = !p.cargo || /MOTORISTA|CARGA E DESCARGA|AJUDANTE|PUXAD/.test(R.norm(p.cargo));
+      var porCpf = p.cpf ? cad.filter(function (c) { return cpfDe(c) === p.cpf; }) : [];
+      var porNome = daRota || partes(p.nome).length > 2 ? cad.filter(function (c) { return junto(c.nome) === junto(p.nome); }) : [];
+      if (!porCpf.length && !porNome.length && daRota) { var x = cad.filter(function (c) { return cortado(c.nome, p.nome); }); if (x.length === 1) porNome = x; }
+      var lista = porCpf.slice(), dif = porNome.filter(function (c) { return p.cpf && cpfDe(c) && cpfDe(c) !== p.cpf; });
+      if (!porCpf.length && dif.length) { r.cpfDif.push(p.nome + ' (código ' + dif.map(function (c) { return c.cod; }).join(', ') + ')'); lista = porNome.slice(); }
+      else porNome.forEach(function (c) { if (lista.indexOf(c) < 0 && dif.indexOf(c) < 0) lista.push(c); });
+      // a mesma pessoa em outra função (motorista e puxador, por exemplo) tem o mesmo CPF
+      lista.slice().forEach(function (c) { var f = cpfDe(c); if (f) cad.forEach(function (o) { if (lista.indexOf(o) < 0 && cpfDe(o) === f) lista.push(o); }); });
+      if (!lista.length) {
+        if (!daRota) { r.fora++; return; }
+        var y = partes(p.nome), ops = cad.map(function (c) {
+          var z = partes(c.nome); if (!z.length || !quase(z[0], y[0])) return null;
+          return { c: c, n: z.slice(1).filter(function (t) { return y.slice(1).some(function (u) { return quase(t, u); }); }).length / Math.max(1, z.length - 1) };
+        }).filter(function (o) { return o && o.n >= 0.5; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 4).map(function (o) { return o.c; });
+        r.duvidas.push({ nome: p.nome, cargo: p.cargo, p: p, opcoes: ops, escolha: '' });
+        return;
+      }
+      r.achados++;
+      lista.forEach(function (c) {
+        var f = fx[k(c)] || {}, n = { funcao: R.norm(c.funcao), cod: Number(c.cod), admissao: p.admissao };
+        if (!f.cpf && p.cpf) { n.cpf = p.cpf; r.cpfs++; }
+        if (!f.admissao) r.novas++; else if (f.admissao !== p.admissao) r.mudam.push({ nome: c.nome, de: f.admissao, para: p.admissao });
+        r.certos.push(n);
+      });
+    });
+    return r;
+  }
+  // o que vai para a aba FICHAS: os certos e as dúvidas que a pessoa escolheu
+  function fichasRh(r) {
+    return r.certos.concat(r.duvidas.filter(function (d) { return d.escolha; }).map(function (d) {
+      var x = d.escolha.split('|'); return { funcao: x[0], cod: Number(x[1]), admissao: d.p.admissao };
+    }));
+  }
+  raiz.Cadastro = { CAMPOS: CAMPOS, DATAS: DATAS, ler: ler, valor: valor, cpfValido: cpfValido, lerRh: lerRh, casarRh: casarRh, fichasRh: fichasRh };
 })(typeof window !== 'undefined' ? window : globalThis);

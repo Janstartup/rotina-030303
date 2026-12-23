@@ -159,9 +159,14 @@
       .map(function (r, i) { return { data: r.data, puxador: nomes[i % nomes.length], motorista: r.mot_nome, mapa: r.mapa, placa: r.placa, obs: i % 9 === 4 ? 'caminhão ficou na revenda' : '' }; });
   }
   function puxSemNome(v) { return { data: v.data, motorista: v.motorista, mapa: v.mapa, placa: v.placa, obs: v.obs }; }
+  function puxGravar(comp, p, muda) {
+    var l = db().puxConf = db().puxConf || [], x = l.filter(function (c) { return c.comp === comp && c.promax === p.promax; })[0];
+    if (!x) { x = { comp: comp, promax: p.promax, nome: p.nome, situacao: '', obs: '', viagens: '', enviado_em: '' }; l.push(x); }
+    Object.assign(x, muda); salvarDb(); return puxConfDe(comp, p.promax);
+  }
   function puxConfDe(comp, promax) {
     var x = (db().puxConf || []).filter(function (c) { return c.comp === comp && c.promax === promax; })[0];
-    return x ? { situacao: x.situacao, obs: x.obs, viagens: x.viagens, enviado_em: x.enviado_em } : null;
+    return x ? { situacao: x.situacao, obs: x.obs, viagens: x.viagens, enviado_em: x.enviado_em, valor: x.valor == null ? null : x.valor, valor_em: x.valor_em || '' } : null;
   }
 
   var demo = {
@@ -255,6 +260,7 @@
       return true;
     },
     fichaColaborador: function (funcao, cod) { exigir(['ADMIN', 'GESTOR']); return fichasDemo[funcao + '|' + cod] || null; },
+    fichasResumo: function () { exigir(['ADMIN', 'GESTOR']); return Object.keys(fichasDemo).map(function (k) { var x = k.split('|'), f = fichasDemo[k]; return { funcao: x[0], cod: Number(x[1]), cpf: f.cpf || '', admissao: f.admissao || '' }; }); },
     salvarColaboradores: function (lista, descricao, fichas) {
       var u = exigir(['ADMIN', 'GESTOR']);
       var d = db(), chave = {};
@@ -325,21 +331,24 @@
     },
     // ---- puxadores (demonstração: 3 puxadores de exemplo, viagens tiradas das linhas da rotina) ----
     puxadorConsulta: function (cpf, comp) {
-      var p = puxDemoPorCpf(cpf), c = puxComp(comp), conf = puxConfDe(c.comp, p.promax);
+      var p = puxDemoPorCpf(cpf), c = puxComp(comp), conf = puxConfDe(c.comp, p.promax), aberto = !R.competenciaTravada(c.comp, db().config);
       return { puxador: { nome: p.nome, promax: p.promax, cidade: p.cidade }, comp: c.comp, de: c.de, ate: c.ate, comps: c.comps,
         viagens: puxViagensDemo(c.de, c.ate).filter(function (v) { return v.puxador === p.nome; }).map(puxSemNome),
-        confirmacao: conf, podeConfirmar: !conf && !R.competenciaTravada(c.comp, db().config), prazo: R.prazoDaCompetencia(c.comp, db().config.diaPrazo) };
+        confirmacao: conf, podeConfirmar: aberto, podeValor: aberto && !(conf && conf.valor != null), prazo: R.prazoDaCompetencia(c.comp, db().config.diaPrazo) };
     },
     puxadorConfirmar: function (cpf, comp, situacao, obs) {
       var p = puxDemoPorCpf(cpf), c = puxComp(comp);
       obs = String(obs || '').trim().slice(0, 500);
       if (['CONFIRMADO', 'DIVERGENCIA'].indexOf(situacao) < 0) throw new Error('Escolha se está tudo certo ou se tem diferença.');
       if (situacao === 'DIVERGENCIA' && obs.length < 5) throw new Error('Escreva na observação o que está diferente.');
-      if (puxConfDe(c.comp, p.promax)) throw new Error('Você já enviou a confirmação de ' + R.nomeCompetencia(c.comp) + '. Só pode enviar 1 vez por mês.');
       var n = puxViagensDemo(c.de, c.ate).filter(function (v) { return v.puxador === p.nome; }).length;
-      var reg = { comp: c.comp, promax: p.promax, nome: p.nome, situacao: situacao, obs: obs, viagens: String(n), enviado_em: agora() };
-      (db().puxConf = db().puxConf || []).push(reg); salvarDb();
-      return { situacao: situacao, obs: obs, viagens: reg.viagens, enviado_em: reg.enviado_em };
+      return puxGravar(c.comp, p, { situacao: situacao, obs: obs, viagens: String(n), enviado_em: agora() });
+    },
+    puxadorValor: function (cpf, comp, valor) {
+      var p = puxDemoPorCpf(cpf), c = puxComp(comp), ja = puxConfDe(c.comp, p.promax);
+      if (!(valor > 0 && valor <= 10000)) throw new Error('Digite o valor de uma viagem, por exemplo 50,00.');
+      if (ja && ja.valor != null) throw new Error('Você já enviou o valor de ' + R.nomeCompetencia(c.comp) + '. O valor só pode ser enviado 1 vez por mês.');
+      return puxGravar(c.comp, p, { valor: valor, valor_em: agora() });
     },
     puxadoresAdmin: function (comp) {
       var u = exigir(['ADMIN', 'GESTOR', 'VISUALIZADOR']), verValores = u.perfil !== 'VISUALIZADOR';
@@ -357,8 +366,8 @@
     },
     puxadorLimparConfirmacao: function (comp, promax) {
       var u = exigir(['ADMIN']);
-      db().puxConf = (db().puxConf || []).filter(function (x) { return !(x.comp === comp && x.promax === promax); }); salvarDb();
-      auditar(u.nome, 'LIBERAR', 'Confirmação do puxador ' + promax + ' (' + comp + ')', 'apagada para ele enviar de novo');
+      (db().puxConf || []).forEach(function (x) { if (x.comp === comp && x.promax === promax) { x.valor = null; x.valor_em = ''; } }); salvarDb();
+      auditar(u.nome, 'LIBERAR', 'Valor da viagem do puxador ' + promax + ' (' + comp + ')', 'apagado para ele enviar de novo');
       return true;
     },
     puxadorSalvarViagem: function () { throw new Error('A edição dos puxadores funciona só com a planilha ligada.'); },
@@ -477,6 +486,7 @@
     sincronizarFormulario: function () { return chamar('sincronizarFormulario', {}); },
     salvarXadrez: function (mes, linhas) { return chamar('salvarXadrez', { mes: mes, linhas: linhas }); },
     salvarColaboradores: function (lista, descricao, fichas, completar) { return chamar('salvarColaboradores', { lista: lista, descricao: descricao, fichas: fichas || [], completar: !!completar }); },
+    fichasResumo: function () { return chamar('fichasResumo', {}); },
     fichaColaborador: function (funcao, cod) { return chamar('fichaColaborador', { funcao: funcao, cod: cod }); },
     excluirColaborador: function (funcao, cod) { return chamar('excluirColaborador', { funcao: funcao, cod: cod }); },
     fecharCompetencia: function (comp, fechar) { return chamar('fecharCompetencia', { competencia: comp, fechar: fechar }); },
@@ -492,6 +502,7 @@
     agenteLigar: function (ligar) { return chamar('agenteLigar', { ligar: ligar }); },
     puxadorConsulta: function (cpf, comp) { return chamar('puxadorConsulta', { cpf: cpf, comp: comp }); },
     puxadorConfirmar: function (cpf, comp, situacao, obs) { return chamar('puxadorConfirmar', { cpf: cpf, comp: comp, situacao: situacao, obs: obs }); },
+    puxadorValor: function (cpf, comp, valor) { return chamar('puxadorValor', { cpf: cpf, comp: comp, valor: valor }); },
     puxadoresAdmin: function (comp) { return chamar('puxadoresAdmin', { comp: comp }); },
     puxadorLimparConfirmacao: function (comp, promax) { return chamar('puxadorLimparConfirmacao', { comp: comp, promax: promax }); },
     puxadorSalvarViagem: function (d) { return chamar('puxadorSalvarViagem', d); },

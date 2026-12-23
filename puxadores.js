@@ -1,12 +1,13 @@
 /* =====================================================================
    CONSULTA DOS PUXADORES — o puxador entra com o CPF e vê as puxadas
    do mês de pagamento (26 a 25): data, motorista da entrega, mapa e placa.
-   Não mostra valores em dinheiro. Uma confirmação por mês.
+   A conferência das viagens pode ser enviada todo dia (vale a última). O valor
+   por viagem ele mesmo digita, 1 vez por mês; o site não mostra o valor certo.
    ===================================================================== */
 (function () {
   'use strict';
   var R = window.Regras, CHAVE = 'pux_cpf';
-  var S = { cpf: '', comp: '', dados: null, escolha: '', certeza: false };
+  var S = { cpf: '', comp: '', dados: null, escolha: '' };
   var DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
   function $(s) { return document.querySelector(s); }
@@ -44,7 +45,7 @@
   function carregar(cpf, comp) {
     $('#app').innerHTML = '<p style="text-align:center;color:#5f6368">Carregando…</p>';
     Api.puxadorConsulta(cpf, comp).then(function (d) {
-      S.cpf = cpf; S.comp = d.comp; S.dados = d; S.escolha = ''; S.certeza = false;
+      S.cpf = cpf; S.comp = d.comp; S.dados = d; S.escolha = ''; S.obsTxt = ''; S.valor = 0; S.valorTxt = '';
       gravarSessao(cpf);
       desenhar();
     }).catch(function (e) { gravarSessao(''); telaEntrar(e.message); });
@@ -70,51 +71,81 @@
       '<div class="periodo">De ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</div></section>' +
       '<section class="card"><h2 style="font-size:18px">Suas viagens</h2>' +
       (lista || '<div class="nenhuma">Nenhuma puxada lançada neste mês ainda.</div>') + '</section>' +
-      '<section class="card conf" id="conf"></section>' +
-      '<p style="text-align:center;font-size:13px;color:#6b7280">Falta alguma viagem? Avise na confirmação do mês ou fale com o administrador.</p>';
+      '<section class="card conf" id="conf"></section><section class="card conf" id="valor"></section>' +
+      '<p style="text-align:center;font-size:13px;color:#6b7280">Você pode entrar aqui todos os dias. Faltou alguma viagem? Marque “Falta viagem ou tem erro” ou fale com o administrador.</p>';
     $('#btnSair').addEventListener('click', function () { gravarSessao(''); S = { cpf: '', comp: '', dados: null }; telaEntrar(); });
     $('#selComp').addEventListener('change', function () { carregar(S.cpf, this.value); });
-    desenharConfirmacao();
+    desenharConfirmacao(); desenharValor();
   }
 
   function desenharConfirmacao() {
-    var d = S.dados, box = $('#conf'), c = d.confirmacao, mes = R.nomeCompetencia(d.comp);
-    if (c) {
-      var ok = c.situacao === 'CONFIRMADO';
-      box.innerHTML = '<h2>Confirmação de ' + esc(mes) + '</h2><div class="enviado ' + (ok ? 'ok' : 'dif') + '"><b>' +
-        (ok ? '✔ Você confirmou suas viagens' : '⚠ Você informou que tem diferença') + '</b>' +
-        '<p>Enviado em ' + esc(horaBR(c.enviado_em)) + ' · ' + esc(c.viagens) + ' viagem(ns) na hora do envio.</p>' +
+    var d = S.dados, box = $('#conf'), c = d.confirmacao, mes = R.nomeCompetencia(d.comp), enviou = c && c.situacao;
+    var ultimo = '';
+    if (enviou) {
+      var ok = c.situacao === 'CONFIRMADO', mudou = Number(c.viagens) !== d.viagens.length;
+      ultimo = '<div class="enviado ' + (ok ? 'ok' : 'dif') + '"><b>' + (ok ? '✔ Você disse que está tudo certo' : '⚠ Você avisou que tem diferença') + '</b>' +
+        '<p>Último envio em ' + esc(horaBR(c.enviado_em)) + ', com ' + esc(c.viagens) + ' viagem(ns).' + (mudou ? ' Agora são <b>' + d.viagens.length + '</b>: confira de novo.' : '') + '</p>' +
         (c.obs ? '<p>Sua observação: “' + esc(c.obs) + '”</p>' : '') + '</div>';
-      return;
     }
     if (!d.podeConfirmar) {
-      box.innerHTML = '<h2>Confirmação de ' + esc(mes) + '</h2><p class="nota">O prazo para confirmar este mês terminou. Se precisar, fale com o administrador.</p>';
+      box.innerHTML = '<h2>Conferência de ' + esc(mes) + '</h2>' + ultimo + '<p class="nota">O prazo para conferir este mês terminou. Se precisar, fale com o administrador.</p>';
       return;
     }
-    box.innerHTML = '<h2>Confirme suas viagens de ' + esc(mes) + '</h2>' +
-      '<p class="nota" style="margin-top:0">Confira a lista acima. Você só pode enviar <b>1 vez por mês</b> — envie no fim do mês, depois da última viagem (até ' + R.dataBR(d.prazo) + ').</p>' +
+    box.innerHTML = '<h2>Suas viagens de ' + esc(mes) + ' estão certas?</h2>' + ultimo +
+      '<p class="nota">Pode conferir e enviar <b>todos os dias</b>, até ' + R.dataBR(d.prazo) + '. Vale sempre o último envio.</p>' +
       '<div class="opcoes"><label class="opcao ok' + (S.escolha === 'CONFIRMADO' ? ' marcada' : '') + '"><input type="radio" name="sit" value="CONFIRMADO"' + (S.escolha === 'CONFIRMADO' ? ' checked' : '') + '> Está tudo certo</label>' +
       '<label class="opcao dif' + (S.escolha === 'DIVERGENCIA' ? ' marcada' : '') + '"><input type="radio" name="sit" value="DIVERGENCIA"' + (S.escolha === 'DIVERGENCIA' ? ' checked' : '') + '> Falta viagem ou tem erro</label></div>' +
-      '<label style="font-size:14px;font-weight:700;color:#374151">Observação' + (S.escolha === 'DIVERGENCIA' ? ' (obrigatória)' : ' (opcional)') + '</label>' +
+      '<label for="obs" style="font-size:14px;font-weight:700;color:#374151">Observação' + (S.escolha === 'DIVERGENCIA' ? ' (obrigatória)' : ' (opcional)') + '</label>' +
       '<textarea id="obs" maxlength="500" placeholder="Ex.: falta a viagem do dia 03/12, mapa 314100">' + esc(S.obsTxt || '') + '</textarea>' +
-      (S.certeza ? '<div class="certeza"><b>Tem certeza?</b> Depois de enviar não dá para mudar este mês.' +
-        '<div class="linha-btn"><button class="btn" id="btnVoltar">Voltar</button><button class="btn principal" id="btnSim">Sim, enviar</button></div></div>'
-        : '<button class="btn principal" id="btnEnviar">Enviar confirmação</button>');
+      '<button class="btn principal" id="btnEnviar">Enviar conferência</button>';
     Array.prototype.forEach.call(box.querySelectorAll('input[name=sit]'), function (r) {
-      r.addEventListener('change', function () { S.escolha = r.value; S.obsTxt = $('#obs').value; S.certeza = false; desenharConfirmacao(); });
+      r.addEventListener('change', function () { S.escolha = r.value; S.obsTxt = $('#obs').value; desenharConfirmacao(); });
     });
     $('#obs').addEventListener('input', function () { S.obsTxt = this.value; });
-    if ($('#btnEnviar')) $('#btnEnviar').addEventListener('click', function () {
+    $('#btnEnviar').addEventListener('click', function () {
       if (!S.escolha) { aviso('Escolha "Está tudo certo" ou "Falta viagem ou tem erro".', 'erro'); return; }
       if (S.escolha === 'DIVERGENCIA' && String(S.obsTxt || '').trim().length < 5) { aviso('Escreva na observação o que está diferente.', 'erro'); return; }
-      S.certeza = true; desenharConfirmacao();
-    });
-    if ($('#btnVoltar')) $('#btnVoltar').addEventListener('click', function () { S.certeza = false; desenharConfirmacao(); });
-    if ($('#btnSim')) $('#btnSim').addEventListener('click', function () {
       var b = this; b.disabled = true; b.textContent = 'Enviando…';
       Api.puxadorConfirmar(S.cpf, S.comp, S.escolha, S.obsTxt || '').then(function (c) {
-        S.dados.confirmacao = c; S.dados.podeConfirmar = false; S.certeza = false;
-        desenharConfirmacao(); aviso('Confirmação enviada. Obrigado!', 'ok');
+        S.dados.confirmacao = c; S.escolha = ''; S.obsTxt = '';
+        desenharConfirmacao(); aviso('Conferência enviada. Obrigado!', 'ok');
+      }).catch(function (e) { b.disabled = false; b.textContent = 'Enviar conferência'; aviso(e.message, 'erro'); });
+    });
+  }
+
+  // ---------- valor por viagem: o puxador digita, 1 vez por mês ----------
+  function lerValor(t) {
+    t = String(t || '').replace(/[R$\s]/g, '');
+    if (!/^\d+([.,]\d+)*$/.test(t)) return 0;
+    if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); else if (!/^\d+\.\d{1,2}$/.test(t)) t = t.replace(/\./g, '');
+    return Math.round(Number(t) * 100) / 100 || 0;
+  }
+  function reais(v) { return 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function desenharValor() {
+    var d = S.dados, box = $('#valor'), c = d.confirmacao, mes = R.nomeCompetencia(d.comp);
+    if (c && c.valor != null) {
+      box.innerHTML = '<h2>Valor da sua viagem</h2><div class="enviado ok"><b>✔ Você informou ' + reais(c.valor) + ' por viagem</b><p>Enviado em ' + esc(horaBR(c.valor_em)) + '. O valor de ' + esc(mes) + ' já foi enviado.</p></div>';
+      return;
+    }
+    if (!d.podeValor) { box.hidden = true; return; }
+    box.innerHTML = '<h2>Confirme o valor da sua viagem</h2>' +
+      '<p class="nota" style="margin-top:0">Digite quanto você recebe por <b>uma</b> viagem. O valor só pode ser enviado <b>1 vez por mês</b>, até ' + R.dataBR(d.prazo) + '.</p>' +
+      '<div class="caixa-valor"><label for="vlr">R$</label><input id="vlr" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="0,00" aria-label="Valor de uma viagem em reais" value="' + esc(S.valorTxt || '') + '"' + (S.valor ? ' disabled' : '') + '></div>' +
+      (S.valor ? '<div class="certeza"><b>' + reais(S.valor) + ' por viagem, está certo?</b> Depois de enviar não dá para mudar neste mês.' +
+        '<div class="linha-btn"><button class="btn" id="vVoltar">Voltar</button><button class="btn principal" id="vSim">Sim, enviar</button></div></div>'
+        : '<button class="btn principal" id="vEnviar">Enviar valor</button>');
+    $('#vlr').addEventListener('input', function () { S.valorTxt = this.value; });
+    if (!S.valor) { $('#vEnviar').addEventListener('click', function () {
+      var v = lerValor(S.valorTxt);
+      if (!(v > 0 && v <= 10000)) { aviso('Digite o valor de uma viagem, por exemplo 50,00.', 'erro'); return; }
+      S.valor = v; desenharValor();
+    }); return; }
+    $('#vVoltar').addEventListener('click', function () { S.valor = 0; desenharValor(); });
+    $('#vSim').addEventListener('click', function () {
+      var b = this; b.disabled = true; b.textContent = 'Enviando…';
+      Api.puxadorValor(S.cpf, S.comp, S.valor).then(function (c) {
+        S.dados.confirmacao = c; S.dados.podeValor = false; S.valor = 0; S.valorTxt = '';
+        desenharValor(); aviso('Valor enviado. Obrigado!', 'ok');
       }).catch(function (e) { b.disabled = false; b.textContent = 'Sim, enviar'; aviso(e.message, 'erro'); });
     });
   }
