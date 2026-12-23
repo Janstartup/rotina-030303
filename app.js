@@ -295,7 +295,7 @@
       }
     }
     var e = p.equipe || {};
-    [['mot', e.mot], ['aj1', e.aj1], ['aj2', e.aj2]].forEach(function (x) {
+    [['mot', e.mot], ['aj1', e.aj1], ['aj2', e.aj2]].concat(e.mot2 ? [['mot2', e.mot2]] : []).forEach(function (x) {
       var t = R.norm(x[1]);
       if (t === 'NAO SABE') return;
       if (!t) { out[x[0]] = { cod: null, nome: '' }; return; }
@@ -309,7 +309,8 @@
   // "não sabe": romaneio online, depois a matriz do dia (só motorista), depois a 03.11.29 (quem escolhe é o servidor)
   function completarPelasBases(eq, p) {
     var b = p.base; if (!b) return;
-    if (b.mot && (!eq.mot || (!eq.mot.nome && eq.mot.cod == null))) eq.mot = { cod: b.mot.cod, nome: b.mot.nome, daBase: true };
+    var doisIguais = b.mot && eq.mot2 && R.mesmaPessoa({ slot: 'mot', cod: b.mot.cod, nome: b.mot.nome }, { slot: 'mot', cod: eq.mot2.cod, nome: eq.mot2.nome });
+    if (b.mot && !doisIguais && (!eq.mot || (!eq.mot.nome && eq.mot.cod == null))) eq.mot = { cod: b.mot.cod, nome: b.mot.nome, daBase: true };
     var ja = ['aj1', 'aj2', 'aj3'].map(function (k) { return eq[k]; }).filter(function (x) { return x && (x.nome || x.cod != null); });
     var sobra = (b.ajs || []).filter(function (a) { return !ja.some(function (x) { return (x.cod != null && a.cod != null) ? Number(x.cod) === Number(a.cod) : R.nomesConferem(x.nome, a.nome); }); });
     ['aj1', 'aj2'].forEach(function (k) { if (!eq[k] && sobra.length) { var a = sobra.shift(); eq[k] = { cod: a.cod, nome: a.nome, daBase: true }; } });
@@ -355,7 +356,7 @@
       '<div class="pedido-topo"><b>' + esc(p.tipo) + '</b><span class="st">' + esc(CHAT_STATUS[p.status] || p.status) + '</span></div>' +
       '<small>' + esc(p.protocolo) + ' · ' + esc(p.data) + ' ' + esc(p.hora || '') + ' · mapa ' + esc(p.mapa || '—') + '</small>' +
       '<div>Pedido de <b>' + esc(p.nome) + '</b> (' + esc(p.funcao) + ' ' + esc(p.codigo) + ')' + (p.identificado === 'SIM' ? '' : ' · <i>não identificado</i>') + '</div>' +
-      ((eq.mot || eq.aj1 || eq.aj2) ? '<div>Equipe informada: Mot. <b>' + esc(eq.mot || '—') + '</b> · Aj.1 <b>' + esc(eq.aj1 || '—') + '</b> · Aj.2 <b>' + esc(eq.aj2 || '—') + '</b></div>' : '') +
+      ((eq.mot || eq.aj1 || eq.aj2) ? '<div>Equipe informada: Mot. <b>' + esc(eq.mot || '—') + '</b>' + (eq.mot2 ? ' · Mot. 2 <b>' + esc(eq.mot2) + '</b>' : '') + ' · Aj.1 <b>' + esc(eq.aj1 || '—') + '</b> · Aj.2 <b>' + esc(eq.aj2 || '—') + '</b></div>' : '') +
       (p.naoFez ? '<div class="nao-fez">Diz que <b>não fez</b> este mapa</div>' : '') + textoBases(p) +
       (p.descricao ? '<div>💬 "' + esc(p.descricao) + '"</div>' : '') +
       (p.tratadoPor ? '<small>Último tratamento: ' + esc(p.tratadoPor) + ' · ' + esc(p.tratadoEm || '') + '</small>' : '') +
@@ -406,7 +407,7 @@
     var r = r0 !== undefined ? r0 : registroDoMapa(p.mapa);
     if (r) { // linha já existe: troca a equipe
       var novo = copia(r);
-      ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) {
+      ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) {
         if (!eq[k] || (eq[k].daBase && (r[k + '_nome'] || r[k + '_cod'] != null))) return; // o que o pedido não sabe não troca o que já está na linha
         novo[k + '_cod'] = eq[k].cod; novo[k + '_nome'] = eq[k].nome;
       });
@@ -418,7 +419,7 @@
       salvarRegistro(novo, 'Equipe do pedido aplicada.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
     } else { // mapa não está na rotina: abre o formulário já preenchido
       var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: (p.base && p.base.data) || eq._data || R.brParaISO(p.dataMapa) || R.brParaISO(p.data), _data: (p.base && p.base.data) ? 'Data: ' + p.base.dataDe : p.dataMapa ? 'Data do pedido, confira' : 'Dia do pedido, confira a data do mapa', placa: eq._placa || '', _placa: p.placa || (p.base && p.base.placa) };
-      ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
+      ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
       abrirFormRegistro(null, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Linha criada pelo site da ROTINA'); });
     }
   }
