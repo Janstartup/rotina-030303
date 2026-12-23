@@ -3123,20 +3123,17 @@
     var ult = dias[dias.length - 1], e = S.lancExp || { de: ult, ate: ult };
     el.innerHTML = '<div class="lanc-barra lanc-promax"><div class="lanc-promax-tit"><b>Exportar a 03.11.29 já preenchida</b><br><small>Excel no formato da ROTINA, uma aba por dia, sem digitar mapa por mapa.</small></div>' +
       '<label>De<input type="date" id="lpDe" value="' + esc(e.de) + '"></label><label>Até<input type="date" id="lpAte" value="' + esc(e.ate) + '"></label>' +
-      '<button class="btn" type="button" id="lpVer">' + icone('lupa') + 'Visualizar</button><button class="btn verde" type="button" id="lpExcel">' + icone('baixar') + 'Exportar Excel Promax</button><div class="lanc-previa" id="lpInfo"></div></div>';
+      '<button class="btn verde" type="button" id="lpVer">' + icone('lupa') + 'Visualizar e exportar Excel Promax</button><div class="lanc-previa" id="lpInfo"></div></div>';
     function info() {
       var p = lancPromax($('#lpDe').value, $('#lpAte').value), n = p.linhas.length;
-      $('#lpExcel').disabled = $('#lpVer').disabled = !n;
+      $('#lpVer').disabled = !n;
       $('#lpInfo').innerHTML = '<b>' + n + (n === 1 ? ' mapa' : ' mapas') + '</b>' + (p.spot || p.semCarga ? '. Ficam fora: ' + [p.spot && p.spot + ' de spot ou freteiro', p.semCarga && p.semCarga + ' sem carregamento'].filter(Boolean).join(' e ') : '') +
         (p.semMot.length ? '<br>Sem motorista no Promax, vão com o aviso VERIFICAR: ' + esc(p.semMot.join(', ')) : '') +
         (p.semCad.length ? '<br><span class="conf-erro-txt">Códigos fora do cadastro, vão sem o nome: ' + esc(p.semCad.join(', ')) + '</span>' : '');
       return p;
     }
     ['#lpDe', '#lpAte'].forEach(function (q) { $(q).addEventListener('change', function () { S.lancExp = { de: $('#lpDe').value, ate: $('#lpAte').value }; info(); }); });
-    $('#lpExcel').addEventListener('click', function () {
-      var x = saida(); if (x.dias.length) baixarPromax(x);
-    });
-    $('#lpVer').addEventListener('click', function () { var x = saida(); if (x.dias.length) verPromax(x, x.dias[x.dias.length - 1], false); });
+    $('#lpVer').addEventListener('click', function () { var x = saida(); if (x.dias.length) verPromax(x, x.dias[x.dias.length - 1], ''); });
     function saida() { // o que vai para o Excel
       var ds = {}, l = info().linhas.map(function (r) { ds[r.data] = 1; return LC.saida(r, lancIndice()); });
       return { linhas: l, dias: Object.keys(ds).sort() };
@@ -3157,24 +3154,57 @@
     if (/VERIFICAR/.test(r.obs || '')) f.push('VERIFICAR');
     return f;
   }
-  // as mesmas linhas, colunas e ordem do Excel, um dia de cada vez
-  function verPromax(x, dia, soAviso) {
-    var todas = linhasDoDia(x.linhas, dia), com = todas.filter(function (r) { return faltaNoExcel(r).length; }), l = soAviso ? com : todas;
+  // OK que o gestor marcou na visualização: fica guardado neste navegador e cai sozinho se a linha mudar
+  function marcasOk() {
+    if (!S.vpOk) { try { S.vpOk = JSON.parse(localStorage.getItem('rotina_ok_promax') || '{}') || {}; } catch (e) { S.vpOk = {}; } }
+    return S.vpOk;
+  }
+  function assinaturaLinha(r) { return [r.data, r.placa].concat(['mot', 'mot2', 'aj1', 'aj2', 'aj3'].map(function (k) { return r[k + '_cod'] == null ? '' : r[k + '_cod']; })).join('|'); }
+  function temOk(r) { return r.mot_cod != null && marcasOk()[r.mapa] === assinaturaLinha(r); }
+  function marcarOk(linhas, sim) {
+    var m = marcasOk();
+    linhas.forEach(function (r) { delete m[r.mapa]; if (sim && r.mot_cod != null) m[r.mapa] = assinaturaLinha(r); });
+    var k = Object.keys(m); k.slice(0, Math.max(0, k.length - 3000)).forEach(function (x) { delete m[x]; });
+    try { localStorage.setItem('rotina_ok_promax', JSON.stringify(m)); } catch (e) { /* vale só até fechar a página */ }
+  }
+  // como a linha sai no Excel: com OK, PROMAX = OK; sem OK, o mapa vai junto com VERIFICAR na OBS
+  function linhaDoExcel(r) {
+    var o = r.obs || '';
+    if (temOk(r)) return Object.assign({}, r, { promax: 'OK', obs: /VERIFICAR$/.test(o) ? (/RECARGA/.test(o) ? 'RECARGA' : '') : o });
+    return Object.assign({}, r, { promax: '', obs: /VERIFICAR$/.test(o) ? o : [o, 'VERIFICAR'].filter(Boolean).join(' - ') });
+  }
+  // as mesmas linhas, colunas e ordem do Excel, um dia de cada vez; mostra: '' todos, 'ok' ou 'sem'
+  function verPromax(x, dia, mostra) {
+    var todas = linhasDoDia(x.linhas, dia), ok = todas.filter(temOk), sem = todas.filter(function (r) { return !temOk(r); }), l = mostra === 'ok' ? ok : mostra === 'sem' ? sem : todas;
+    var limpos = sem.filter(function (r) { return !faltaNoExcel(r).length; }), nOk = x.linhas.filter(temOk).length, nSem = x.linhas.length - nOk;
     function c(v) { return '<td>' + esc(v == null ? '' : v) + '</td>'; }
     function cod(v) { return '<td class="vp-cod">' + esc(v == null ? '' : v) + '</td>'; }
-    abrirModal('Visualizar antes de exportar', '<div class="vp-dias">' + x.dias.map(function (d) { return '<button type="button" class="btn pequeno' + (d === dia ? ' principal' : '') + '" data-vpdia="' + d + '">' + R.dataBR(d).slice(0, 5) + ' · ' + linhasDoDia(x.linhas, d).length + '</button>'; }).join('') + '</div>' +
-      '<p class="vp-res"><b>' + R.dataBR(dia) + ': ' + todas.length + (todas.length === 1 ? ' mapa' : ' mapas') + '</b>, na ordem em que saem no Excel.' + (com.length ? ' <label><input type="checkbox" id="vpSo"' + (soAviso ? ' checked' : '') + '> Mostrar só os que têm algo para conferir (' + com.length + ')</label>' : ' Nenhum com algo para conferir.') + '</p>' +
-      '<div class="vp-rola"><table class="vp-tab"><thead><tr>' + ['MOTORISTA', 'CÓD', 'MOTORISTA 2', 'CÓD 2', 'DATA', 'MAPA', 'PLACA', 'AJUDANTE 1', 'CÓD. 1', 'AJUDANTE 2', 'CÓD. 2', 'AJUDANTE 3', 'CÓD. 3', 'PROMAX', 'OBS', 'Conferir (não vai no Excel)'].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      l.map(function (r) {
-        var f = faltaNoExcel(r);
-        return '<tr' + (f.length ? ' class="vp-aviso"' : '') + '>' + c(r.mot_nome) + cod(r.mot_cod) + c(r.mot2_nome) + cod(r.mot2_cod) + c(R.dataBR(r.data)) + c(r.mapa) + c(r.placa) + c(r.aj1_nome) + cod(r.aj1_cod) + c(r.aj2_nome) + cod(r.aj2_cod) + c(r.aj3_nome) + cod(r.aj3_cod) +
-          '<td class="' + (r.promax === 'OK' ? 'vp-ok' : '') + '">' + (r.promax === 'OK' ? 'OK' : '') + '</td><td class="' + (/VERIFICAR$/.test(r.obs || '') ? 'vp-ver' : r.obs === 'RECARGA' ? 'vp-rec' : '') + '">' + esc(r.obs || '') + '</td><td>' + esc(f.join(', ')) + '</td></tr>';
-      }).join('') + '</tbody></table></div><p class="conf-ajuda">Para mudar um mapa, feche, digite o número dele no Lançamento rápido, clique em Adicionar e arrume na lista. A linha da lista vale no lugar da 03.11.29.</p>',
-      '<button class="btn" data-fechar-modal>Fechar</button><button class="btn verde" id="vpExcel">' + icone('baixar') + 'Exportar Excel Promax' + (x.dias.length > 1 ? ' (' + x.dias.length + ' dias)' : '') + '</button>');
+    function filtro(k, n) { return '<button type="button" class="btn pequeno' + (mostra === k ? ' principal' : '') + '" data-vpver="' + k + '">' + n + '</button>'; }
+    abrirModal('Visualizar e dar OK antes de exportar', '<div class="vp-dias">' + x.dias.map(function (d) {
+      var ld = linhasDoDia(x.linhas, d); return '<button type="button" class="btn pequeno' + (d === dia ? ' principal' : '') + '" data-vpdia="' + d + '">' + R.dataBR(d).slice(0, 5) + ' · ' + ld.filter(temOk).length + ' de ' + ld.length + ' com OK</button>'; }).join('') + '</div>' +
+      '<div class="vp-dias vp-res">' + filtro('', 'Todos (' + todas.length + ')') + filtro('ok', 'Com OK (' + ok.length + ')') + filtro('sem', 'Sem OK, verificar (' + sem.length + ')') + '<span class="vp-esp"></span>' +
+      (limpos.length ? '<button type="button" class="btn pequeno" id="vpTodos">Dar OK nos ' + limpos.length + ' sem aviso</button>' : '') + '</div>' +
+      '<div class="vp-rola"><table class="vp-tab"><thead><tr>' + ['OK', 'Aviso (não vai no Excel)', 'MOTORISTA', 'CÓD', 'MOTORISTA 2', 'CÓD 2', 'DATA', 'MAPA', 'PLACA', 'AJUDANTE 1', 'CÓD. 1', 'AJUDANTE 2', 'CÓD. 2', 'AJUDANTE 3', 'CÓD. 3', 'PROMAX', 'OBS'].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      (l.map(function (r) {
+        var f = faltaNoExcel(r), e = linhaDoExcel(r), m = r.mot_cod != null;
+        return '<tr' + (f.length ? ' class="vp-aviso"' : '') + '><td class="vp-marca"><input type="checkbox" data-vpok="' + esc(r.mapa) + '" aria-label="OK no mapa ' + esc(r.mapa) + '"' + (temOk(r) ? ' checked' : '') + (m ? '' : ' disabled title="Sem motorista: lance este mapa na lista antes de dar OK"') + '></td><td class="vp-txt">' + esc(f.join(', ')) + '</td>' +
+          c(r.mot_nome) + cod(r.mot_cod) + c(r.mot2_nome) + cod(r.mot2_cod) + c(R.dataBR(r.data)) + c(r.mapa) + c(r.placa) + c(r.aj1_nome) + cod(r.aj1_cod) + c(r.aj2_nome) + cod(r.aj2_cod) + c(r.aj3_nome) + cod(r.aj3_cod) +
+          '<td class="' + (e.promax ? 'vp-ok' : '') + '">' + e.promax + '</td><td class="' + (/VERIFICAR$/.test(e.obs) ? 'vp-ver' : e.obs === 'RECARGA' ? 'vp-rec' : '') + '">' + esc(e.obs) + '</td></tr>';
+      }).join('') || '<tr><td colspan="17">Nenhum mapa aqui.</td></tr>') + '</tbody></table></div><p class="conf-ajuda">Quem fica sem OK também vai no Excel, com VERIFICAR na OBS, para nenhum mapa sumir. Para mudar um mapa, feche, digite o número dele no Lançamento rápido, clique em Adicionar e arrume na lista. Se a linha mudar, o OK dela sai.</p>',
+      '<button class="btn" data-fechar-modal>Fechar</button><button class="btn verde" id="vpExcel">' + icone('baixar') + 'Exportar Excel: ' + nOk + ' com OK e ' + nSem + ' para verificar</button>');
     $('#modal .modal-caixa').classList.add('larga', 'vp-caixa');
-    $$('[data-vpdia]').forEach(function (b) { b.addEventListener('click', function () { verPromax(x, b.dataset.vpdia, false); }); });
-    if ($('#vpSo')) $('#vpSo').addEventListener('change', function () { verPromax(x, dia, this.checked); });
-    $('#vpExcel').addEventListener('click', function () { fecharModal(); baixarPromax(x); });
+    function refaz(d, k) { // não perde o lugar da tabela
+      var e = $('.vp-rola'), y = d === dia && k === mostra ? [e.scrollTop, e.scrollLeft] : [0, e.scrollLeft];
+      verPromax(x, d, k); e = $('.vp-rola'); e.scrollTop = y[0]; e.scrollLeft = y[1];
+    }
+    $$('[data-vpdia]').forEach(function (b) { b.addEventListener('click', function () { refaz(b.dataset.vpdia, mostra); }); });
+    $$('[data-vpver]').forEach(function (b) { b.addEventListener('click', function () { refaz(dia, b.dataset.vpver); }); });
+    $$('[data-vpok]').forEach(function (i) { i.addEventListener('change', function () {
+      marcarOk(todas.filter(function (r) { return String(r.mapa) === i.dataset.vpok; }), i.checked); refaz(dia, mostra);
+      var n = $('[data-vpok="' + i.dataset.vpok + '"]'); if (n) n.focus({ preventScroll: true });
+    }); });
+    if ($('#vpTodos')) $('#vpTodos').addEventListener('click', function () { marcarOk(limpos, true); refaz(dia, mostra); });
+    $('#vpExcel').addEventListener('click', function () { fecharModal(); baixarPromax({ linhas: x.linhas.map(linhaDoExcel), dias: x.dias }); });
   }
   function lancAvisos(r) {
     var L = lanc(), b = LC.buscar(lancIndice(), r.mapa), out = [], f = LC.faltando(r);
