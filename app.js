@@ -3269,7 +3269,7 @@
     var cab = '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Puxadores</h2>' +
       '<p class="conf-ajuda">Puxadas lançadas no formulário dos puxadores no mês dos mapas, a conferência que cada um enviou (pode ser todo dia) e o valor por viagem que ele informou (1 vez por mês). Os puxadores entram com o CPF e não veem os valores do PAINEL.</p></div>' +
       '<div class="acoes"><a class="btn principal" href="' + esc(linkPuxadores()) + '" target="_blank" rel="noopener">Abrir Consulta dos Puxadores ↗</a>' +
-      (gestor ? '<button class="btn" id="pxNovo">+ Puxador</button><button class="btn" id="pxNova">+ Viagem</button>' : '') + '<button class="btn" id="pxCopiar">Copiar link</button><button class="btn" id="pxExp">' + icone('baixar') + 'Exportar Excel</button><button class="btn" id="pxAtu">Atualizar</button></div></div>';
+      (gestor ? '<button class="btn" id="pxNovo">+ Puxador</button><button class="btn" id="pxNova">+ Viagem</button><button class="btn" id="pxNovoMapa">+ Mapa com valor</button>' : '') + '<button class="btn" id="pxCopiar">Copiar link</button><button class="btn" id="pxExp">' + icone('baixar') + 'Exportar Excel</button><button class="btn" id="pxAtu">Atualizar</button></div></div>';
     if (S.pux.carregando || S.pux.erro) {
       $('#conteudo').innerHTML = '<div class="pagina">' + cab + (S.pux.erro ? '<div class="conf-erro"><b>Não consegui ler a planilha dos puxadores.</b><br>' + esc(S.pux.erro) + '</div>' : '<div class="carregando">Lendo a planilha dos puxadores…</div>') + '</div>';
       ligarTopoPux(); return;
@@ -3283,17 +3283,17 @@
     if (comValores) kp.push([moeda(d.puxadores.reduce(function (a, p) { return a + (p.rem ? p.rem.valorFinal : 0); }, 0)), 'Total a pagar (só gestores)']);
     var lista = d.puxadores.filter(function (p) { return !f || R.norm([p.nome, p.promax, p.cidade].join(' ')).indexOf(R.norm(f)) >= 0; })
       .sort(function (a, b) { return b.viagens.length - a.viagens.length || (a.nome < b.nome ? -1 : 1); });
-    var adm = perfil() === 'ADMIN';
+    var adm = perfil() === 'ADMIN', comMapa = comValores && d.puxadores.some(function (p) { return p.rem && (p.rem.porMapa || p.rem.caixa); });
     var linhas = lista.map(function (p, k) {
       var c = p.confirmacao && p.confirmacao.situacao ? p.confirmacao : null, st = !c ? '<span class="px-st pend">Pendente</span>' : c.situacao === 'CONFIRMADO' ? '<span class="px-st ok">✔ Confirmou</span>' : '<span class="px-st dif">⚠ Diferença</span>';
       var h = '<tr class="px-linha" data-px="' + esc(p.promax) + '"><td><b>' + esc(p.promax || '—') + '</b></td><td>' + esc(p.cidade) + '</td><td>' + esc(p.nome) + (p.temCpf || p.cpfCadastro ? '' : ' <small class="px-semcpf">sem CPF, não entra na consulta</small>') + (p.site ? '<small class="no-rh">' + (p.site === 'novo' ? 'Só no site, fora do PAINEL do Excel' : 'Cidade e valor do site, o PAINEL do Excel está diferente') + '</small>' : '') + '</td>' +
         '<td class="px-num">' + p.viagens.length + '</td>' +
-        (comValores ? '<td class="px-r">' + (p.rem ? moedasPux(p) : '') + '</td><td class="px-r">' + (p.rem ? moeda(p.rem.pontos) : '') + '</td><td class="px-r">' + (p.rem && p.rem.combustivel ? moeda(p.rem.combustivel) : '—') + '</td><td class="px-r"><b>' + (p.rem ? moeda(p.rem.valorFinal) : '') + '</b></td>' : '') +
+        (comValores ? '<td class="px-r">' + (p.rem ? moedasPux(p) : '') + '</td><td class="px-r">' + (p.rem ? moeda(p.rem.pontos) : '') + '</td>' + (comMapa ? '<td class="px-r">' + (p.rem && p.rem.porMapa ? moeda(p.rem.porMapa) + '<small class="no-rh">' + p.rem.mapas.length + ' mapa(s)</small>' : '—') + '</td><td class="px-r">' + (p.rem && p.rem.caixa ? moeda(p.rem.caixa.total) + '<small class="no-rh">' + num(p.rem.caixa.caixas) + ' caixas</small>' : '—') + '</td>' : '') + '<td class="px-r">' + (p.rem && p.rem.combustivel ? moeda(p.rem.combustivel) : '—') + '</td><td class="px-r"><b>' + (p.rem ? moeda(p.rem.valorFinal) : '') + '</b></td>' : '') +
         '<td>' + st + (c ? '<small class="px-quando">' + esc(String(c.enviado_em).slice(8, 10) + '/' + String(c.enviado_em).slice(5, 7) + ' ' + String(c.enviado_em).slice(11, 16)) + ' · ' + esc(c.viagens) + ' viag.' + (Number(c.viagens) !== p.viagens.length ? ' (agora ' + p.viagens.length + ')' : '') + '</small>' : '') + '</td>' +
         (comValores ? '<td>' + valorInformado(p) + '</td>' : '') +
         '<td>' + esc(c && c.obs || '') + '</td><td class="px-acoes">' + (adm && p.confirmacao && p.confirmacao.valor != null ? '<button class="btn pequeno" data-liberar="' + esc(p.promax) + '" title="Apaga o valor informado para ele poder enviar de novo">Liberar valor</button> ' : '') +
         (gestor ? '<button class="btn pequeno" data-px-cad="' + p.linha + '">Editar</button> ' : '') + '<button class="btn pequeno" data-ver="' + esc(p.promax) + '">' + (aberto[p.promax] ? 'Fechar' : 'Ver viagens') + '</button> <button class="btn pequeno" data-pxind="' + k + '">Consulta</button></td></tr>';
-      if (aberto[p.promax]) h += '<tr class="px-det"><td colspan="' + (comValores ? 12 : 7) + '">' + tabelaViagensPux(p.viagens, gestor) + '</td></tr>';
+      if (aberto[p.promax]) h += '<tr class="px-det"><td colspan="' + (comMapa ? 14 : comValores ? 12 : 7) + '">' + tabelaViagensPux(p.viagens, gestor) + ganhosPux(p, d.de, d.ate) + '</td></tr>';
       return h;
     }).join('');
     var alertas = '';
@@ -3304,8 +3304,8 @@
       '<div class="conf-kpis px-kpis' + (comValores ? ' seis' : '') + '">' + kp.map(function (k) { return '<div class="conf-kpi tem"><b style="color:var(--verde-inst)">' + (typeof k[0] === 'number' ? num(k[0]) : k[0]) + '</b><span>' + k[1] + '</span></div>'; }).join('') + '</div>' + alertas +
       '<div class="conf-filtros"><label class="busca">' + icone('lupa') + '<input id="pxBusca" placeholder="Nome, PROMAX ou cidade…" value="' + esc(f) + '"></label>' +
       '<span class="conf-periodo">Competência ' + esc(R.nomeCompetencia(d.comp)) + ' · ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</span></div>' +
-      '<div class="tabela-wrap"><table class="lista conf-tabela px-tabela"><tr><th>PROMAX</th><th>Cidade</th><th>Puxador</th><th>Viagens</th>' + (comValores ? '<th>Pontos/viagem</th><th>Pontos</th><th>Combustível</th><th>Valor final</th>' : '') + '<th>Conferência</th>' + (comValores ? '<th>Valor que ele informou</th>' : '') + '<th>Observação do puxador</th><th></th></tr>' +
-      (linhas || '<tr><td colspan="12" class="conf-vazio">Nenhum puxador encontrado.</td></tr>') + '</table></div>' +
+      '<div class="tabela-wrap"><table class="lista conf-tabela px-tabela"><tr><th>PROMAX</th><th>Cidade</th><th>Puxador</th><th>Viagens</th>' + (comValores ? '<th>Pontos/viagem</th><th>Pontos</th>' + (comMapa ? '<th>Por mapa</th><th>Por caixa</th>' : '') + '<th>Combustível</th><th>Valor final</th>' : '') + '<th>Conferência</th>' + (comValores ? '<th>Valor que ele informou</th>' : '') + '<th>Observação do puxador</th><th></th></tr>' +
+      (linhas || '<tr><td colspan="14" class="conf-vazio">Nenhum puxador encontrado.</td></tr>') + '</table></div>' +
       (d.semCadastro.length ? '<h3 class="px-sub">Viagens de quem não está na lista</h3>' + d.semCadastro.map(function (x) { return '<p class="px-nome-fora"><b>' + esc(x.nome) + '</b>' + (!gestor ? '' : parPux(d, x.nome) ? ' <button class="btn pequeno" data-px-junta="' + esc(x.nome) + '">Juntar com ' + esc(parPux(d, x.nome).nome) + '</button>' : ' <button class="btn pequeno" data-px-fora="' + esc(x.nome) + '">Informar cidade e valor</button>') + '</p>' + tabelaViagensPux(x.viagens, gestor); }).join('') : '') +
       ((d.excluidas || []).length ? '<h3 class="px-sub">Viagens excluídas</h3>' + tabelaViagensPux(d.excluidas, gestor, true) : '') + '</div>';
     ligarTopoPux(); ligarEdicaoPux(d); ligarAbasPux();
@@ -3369,23 +3369,26 @@
       var nd = Object.keys(dias).length, media = ativos.length ? ativos.reduce(function (a, x) { return a + dentro(x.viagens); }, 0) / ativos.length : 0, pend = pendenciasPux(vs), c = p.confirmacao;
       function n1(v) { return v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
       function tops(k) { var m = {}; vs.forEach(function (v) { if (v[k]) m[v[k]] = (m[v[k]] || 0) + 1; }); return Object.keys(m).sort(function (a, b) { return m[b] - m[a]; }).slice(0, 3).map(function (x) { return esc(x) + ' (' + m[x] + ')'; }).join('<br>') || '—'; }
-      var porCid = cids.map(function (x) { var n = cids.length > 1 ? vs.filter(function (v) { return v.cidade === x.cidade; }).length : vs.length; return { c: x, n: n, total: p.rem ? x.valor * n : 0 }; });
-      var total = porCid.reduce(function (a, x) { return a + x.total; }, 0), inteiro = I.de === d.de && I.ate === d.ate;
+      var contam = vs.filter(function (v) { return !v.noMapa; });
+      var porCid = cids.map(function (x) { var n = cids.length > 1 ? contam.filter(function (v) { return v.cidade === x.cidade; }).length : contam.length; return { c: x, n: n, total: p.rem ? x.valor * n : 0 }; });
+      var g = ganhosNoPeriodo(p, I.de, I.ate), total = porCid.reduce(function (a, x) { return a + x.total; }, 0) + g.porMapa + g.porCaixa, inteiro = I.de === d.de && I.ate === d.ate;
       return '<div class="bloco ind-topo"><div><h3>' + esc(p.nome) + '</h3><p>Puxador · PROMAX <b>' + esc(p.promax || '—') + '</b> · ' + esc(p.cidade || 'fora da lista') + '<br>Viagens de <b>' + R.dataBR(I.de) + '</b> a <b>' + R.dataBR(I.ate) + '</b></p></div>' +
         '<div class="acoes"><button class="btn verde-claro" id="piImagem">' + icone('imagem') + 'Copiar imagem</button><button class="btn principal" id="piFolha">' + icone('doc') + 'Ver PDF para imprimir</button><button class="btn" id="piExcel">' + icone('baixar') + 'Exportar Excel</button>' +
-        (!gestor ? '' : p.fora ? '<button class="btn" data-px-fora="' + esc(p.nome) + '">Informar cidade e valor</button>' : '<button class="btn" data-px-cad="' + p.linha + '">Editar cidade e valor</button>') + '</div></div>' +
+        (!gestor ? '' : p.fora ? '<button class="btn" data-px-fora="' + esc(p.nome) + '">Informar cidade e valor</button>' : '<button class="btn" data-px-cad="' + p.linha + '">Editar cidade e valor</button><button class="btn" data-px-mapa="' + esc(p.promax) + '|">+ Mapa com valor</button>') + '</div></div>' +
         '<div class="cartoes"><div class="cartao"><span>Viagens</span><b>' + vs.length + '</b></div><div class="cartao"><span>Dias com viagem</span><b>' + nd + '</b></div>' +
         '<div class="cartao"><span>Dias com mais de 1 viagem</span><b>' + Object.keys(dias).filter(function (k) { return dias[k] > 1; }).length + '</b></div><div class="cartao"><span>Média dos puxadores</span><b>' + n1(media) + '</b></div>' +
-        '<div class="cartao' + (pend.length ? ' erro' : ' ok') + '"><span>Viagens para conferir</span><b>' + pend.length + '</b></div>' + (p.rem ? '<div class="cartao"><span>' + (inteiro ? 'Valor final' : 'Pontos no período') + ' (só gestores)</span><b>' + moeda(inteiro ? p.rem.valorFinal : total) + '</b></div>' : '') + '</div>' +
+        '<div class="cartao' + (pend.length ? ' erro' : ' ok') + '"><span>Viagens para conferir</span><b>' + pend.length + '</b></div>' + (p.rem ? '<div class="cartao"><span>' + (inteiro ? 'Valor final' : 'Total no período') + ' (só gestores)</span><b>' + moeda(inteiro ? p.rem.valorFinal : total) + '</b></div>' : '') + '</div>' +
         '<div class="duas-colunas"><div class="bloco"><h3>Desempenho</h3><table class="ind-tab"><tr><th>Viagens por dia</th><td>' + n1(nd ? vs.length / nd : 0) + '</td></tr>' +
         '<tr><th>Comparado com a média</th><td>' + (vs.length && media ? n1(Math.abs(vs.length - media)) + ' viagem(ns) ' + (vs.length >= media ? 'acima' : 'abaixo') : '—') + '</td></tr>' +
         '<tr><th>Motoristas que mais atendeu</th><td>' + tops('motorista') + '</td></tr><tr><th>Placas mais usadas</th><td>' + tops('placa') + '</td></tr>' +
         (porCid.length ? '<tr><th>Por cidade</th><td>' + porCid.map(function (x) { return esc(x.c.cidade || '—') + ': ' + x.n + (p.rem ? ' x ' + moeda(x.c.valor) + ' = <b>' + moeda(x.total) + '</b>' : ''); }).join('<br>') + '</td></tr>' : '') +
+        (g.mapas.length ? '<tr><th>Mapas com valor</th><td>' + g.mapas.length + ' mapa(s) = <b>' + moeda(g.porMapa) + '</b></td></tr>' : '') +
+        (g.caixa ? '<tr><th>Produtividade</th><td>' + num(g.caixas) + ' caixas x ' + moeda(g.caixa.valor) + ' = <b>' + moeda(g.porCaixa) + '</b></td></tr>' : '') +
         (p.rem && p.rem.combustivel ? '<tr><th>Combustível</th><td>' + moeda(p.rem.combustivel) + ' no mês</td></tr>' : '') + '</table></div>' +
         '<div class="bloco"><h3>Conferência e pendências</h3><p>' + (c && c.situacao ? (c.situacao === 'CONFIRMADO' ? 'Ele conferiu e disse que está tudo certo' : 'Ele informou diferença') + ' em ' + esc(R.dataBR(String(c.enviado_em).slice(0, 10))) + ', com ' + esc(c.viagens) + ' viagem(ns).' + (c.obs ? '<br>💬 "' + esc(c.obs) + '"' : '') : 'Ele ainda não conferiu as viagens deste mês.') + '</p>' +
         (p.rem ? '<p>Valor que ele informou: ' + valorInformado(p) + '</p>' : '') +
         (pend.length ? '<ul class="alertas ind-pend">' + pend.map(function (x) { return '<li class="erro"' + (gestor ? ' data-px-edit="' + x.v.linha + '"' : '') + '><b>Mapa ' + esc(x.v.mapa || '—') + ' · ' + R.dataBR(x.v.data) + '</b>' + esc(x.t.join(' | ')) + '</li>'; }).join('') + '</ul>' : '<p>Nenhuma viagem com problema.</p>') + '</div></div>' +
-        '<div class="tabela-wrap" style="margin-top:16px">' + tabelaViagensPux(vs, gestor) + '</div>';
+        '<div class="tabela-wrap" style="margin-top:16px">' + tabelaViagensPux(vs, gestor) + '</div>' + ganhosPux(p, I.de, I.ate);
     }
     var mudou = I.de !== d.de || I.ate !== d.ate;
     $('#conteudo').innerHTML = '<div class="pagina">' + cab + abasPux() + '<form class="ind-form" id="piForm" autocomplete="off"><label>Código PROMAX ou nome<input id="piTermo" value="' + esc(I.termo) + '"></label>' +
@@ -3430,6 +3433,8 @@
     $$('[data-px-junta]').forEach(function (b) { b.addEventListener('click', function () { juntarPux(d, b.dataset.pxJunta); }); });
     if ($('#pxNova')) $('#pxNova').addEventListener('click', function () { formViagemPux(d, null); });
     $$('[data-px-cad]').forEach(function (b) { b.addEventListener('click', function () { formCadastroPux(d.puxadores.filter(function (p) { return String(p.linha) === b.dataset.pxCad; })[0], d); }); });
+    if ($('#pxNovoMapa')) $('#pxNovoMapa').addEventListener('click', function () { formMapaPux(d, '', null); });
+    $$('[data-px-mapa]').forEach(function (b) { b.addEventListener('click', function () { var k = b.dataset.pxMapa.split('|'), p = d.puxadores.filter(function (x) { return x.promax === k[0]; })[0]; formMapaPux(d, k[0], p.rem.mapas.filter(function (m) { return m.mapa === k[1]; })[0] || null); }); });
     $$('[data-px-edit]').forEach(function (b) { b.addEventListener('click', function () { formViagemPux(d, viagem(b.dataset.pxEdit)); }); });
     $$('[data-px-volta]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -3437,6 +3442,68 @@
         Api.puxadorExcluirViagem({ linha: v.linha, antes: v, restaurar: true }).then(function () { recarregarPux('Viagem restaurada.'); }).catch(function (e) { b.disabled = false; falhou(e); });
       });
     });
+  }
+  // o que ele ganha além das viagens (só gestores): mapas com valor próprio e, para quem também é da distribuição, caixas x valor por caixa
+  function ganhosNoPeriodo(p, de, ate) {
+    function dentro(m) { return m.data >= de && m.data <= ate; }
+    function soma(l, k) { return l.reduce(function (a, m) { return a + m[k]; }, 0); }
+    var r = p.rem || {}, ms = (r.mapas || []).filter(dentro), cx = r.caixa || null, cm = cx ? cx.mapas.filter(dentro) : [], n = soma(cm, 'caixas');
+    return { mapas: ms, porMapa: soma(ms, 'valor'), caixa: cx, mapasCx: cm, caixas: n, porCaixa: cx ? Math.round(n * cx.valor * 100) / 100 : 0 };
+  }
+  function ganhosPux(p, de, ate) {
+    var g = ganhosNoPeriodo(p, de, ate), h = '', ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
+    if (g.mapas.length) h += '<h4 class="px-ganho">Mapas com valor: ' + moeda(g.porMapa) + '</h4><table class="px-viagens"><tr><th>Data</th><th>Mapa</th><th>Valor</th><th>Viagem</th><th>Observação</th><th></th></tr>' + g.mapas.map(function (m) {
+      return '<tr><td>' + R.dataBR(m.data) + '</td><td>' + esc(m.mapa) + '</td><td>' + moeda(m.valor) + '</td><td>' + (m.modo === 'TROCA' ? 'No lugar da viagem' : 'Além da viagem') + '</td><td>' + esc(m.obs) + '</td><td>' + (ed ? '<button class="btn pequeno" data-px-mapa="' + esc(p.promax + '|' + m.mapa) + '">Editar</button>' : '') + '</td></tr>'; }).join('') + '</table>';
+    if (g.caixa) h += '<h4 class="px-ganho">Produtividade na distribuição: ' + moeda(g.porCaixa) + '</h4><p class="conf-ajuda">' + num(g.caixas) + ' caixas x ' + moeda(g.caixa.valor) + '. Mapas da ROTINA em que ele é o motorista (código ' + g.caixa.cod + '), com as caixas carregadas da 03.11.20.</p>' +
+      (g.mapasCx.length ? '<table class="px-viagens"><tr><th>Data</th><th>Mapa</th><th>Placa</th><th>Caixas</th><th>Valor</th></tr>' + g.mapasCx.map(function (m) {
+        return '<tr><td>' + R.dataBR(m.data) + '</td><td>' + esc(m.mapa) + '</td><td>' + esc(m.placa) + '</td><td>' + (m.caixas ? num(m.caixas) : '<small class="px-semcpf">sem caixas na 03.11.20</small>') + '</td><td>' + moeda(m.caixas * g.caixa.valor) + '</td></tr>'; }).join('') + '</table>' : '<p class="conf-ajuda">Nenhum mapa dele como motorista neste período.</p>');
+    return h;
+  }
+  function formMapaPux(d, promax, m0) {
+    var m = m0 || { data: '', mapa: '', valor: '', modo: '', obs: '' }, l = d.puxadores.filter(function (p) { return p.promax; }).sort(function (a, b) { return a.nome < b.nome ? -1 : 1; });
+    abrirModal(m0 ? 'Editar mapa com valor' : 'Mapa com valor', '<div id="errosForm"></div><p>Para o mapa que tem um valor próprio, por exemplo 150,00. Ele entra no total do puxador junto com as viagens.</p><div class="form-grade">' +
+      '<div class="campo c6"><label>Puxador *</label><select id="pmQuem"' + (m0 ? ' disabled' : '') + '><option value="">Escolha</option>' + l.map(function (p) { return '<option value="' + esc(p.promax) + '"' + (p.promax === promax ? ' selected' : '') + '>' + esc(p.promax + ' - ' + p.nome) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo"><label>Mapa *</label><input id="pmMapa" inputmode="numeric" maxlength="6" value="' + esc(m.mapa) + '"></div>' +
+      '<div class="campo"><label>Data do mapa *</label><input type="date" id="pmData" value="' + esc(m.data) + '"></div>' +
+      '<div class="campo"><label>Valor do mapa (R$) *</label><input id="pmValor" inputmode="decimal" placeholder="0,00" autocomplete="off" value="' + esc(valorTxt(m.valor)) + '"></div>' +
+      '<div class="campo c6" id="pmModoCx" hidden><label>Esse mapa também está nas viagens dele</label><select id="pmModo"><option value="SOMA">Ganha os dois: a viagem e o mapa</option><option value="TROCA"' + (m.modo === 'TROCA' ? ' selected' : '') + '>Ganha só o valor do mapa, no lugar da viagem</option></select></div>' +
+      '<div class="campo c6"><label>Observação</label><input id="pmObs" value="' + esc(m.obs) + '"></div></div>',
+      (m0 ? '<button class="btn perigo" id="pmExcluir" style="margin-right:auto">Tirar este mapa</button>' : '') + '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="pmSalvar">Salvar</button>');
+    function nMapa() { var t = $('#pmMapa').value.replace(/\D/g, ''); return t ? String(Number(t)) : ''; }
+    function viagemDele() { var p = l.filter(function (x) { return x.promax === $('#pmQuem').value; })[0], n = nMapa(); return p && n ? p.viagens.filter(function (v) { return String(Number(v.mapa)) === n; })[0] : null; }
+    function ver() {
+      var v = viagemDele(), r = registroDoMapa(nMapa());
+      $('#pmModoCx').hidden = !v;
+      if (!$('#pmData').value && (v || r)) $('#pmData').value = (v || r).data;
+    }
+    $('#pmMapa').addEventListener('input', ver); $('#pmQuem').addEventListener('change', ver); ver();
+    $('#pmSalvar').addEventListener('click', function () {
+      var b = this, x = { antes: m0 ? m0.mapa : '', promax: $('#pmQuem').value, data: $('#pmData').value, mapa: nMapa(), valor: lerValor($('#pmValor').value), modo: viagemDele() ? $('#pmModo').value : 'SOMA', obs: $('#pmObs').value.trim() };
+      if (!x.promax || !x.mapa || !x.data) { errosNoForm('Preencha o puxador, o mapa e a data.'); return; }
+      if (!(x.valor > 0)) { errosNoForm('Digite o valor do mapa, por exemplo 150,00.'); return; }
+      b.disabled = true;
+      Api.puxadorSalvarMapa(x).then(function () { recarregarPux((m0 ? 'Mapa alterado.' : 'Mapa incluído no total do puxador.') + (x.data < d.de || x.data > d.ate ? ' A data é de outra competência: veja no mês dela.' : '')); }).catch(function (e) { b.disabled = false; errosNoForm(e.message); });
+    });
+    if (m0) $('#pmExcluir').addEventListener('click', function () {
+      confirmar('Tirar o valor do mapa ' + m0.mapa + ' (' + moeda(m0.valor) + ')? Para voltar, é preciso lançar de novo.', 'Tirar').then(function (ok) {
+        if (ok) Api.puxadorExcluirMapa({ promax: promax, mapa: m0.mapa }).then(function () { recarregarPux('Mapa tirado do total.'); }).catch(falhou);
+      });
+    });
+  }
+  // puxador que também dirige na distribuição: valor por caixa pelo tempo de casa, como na planilha de Remuneração
+  var NIVEIS_CX = [[0.22, 'Nível 1 (novo)'], [0.24, 'Nível 2 (intermediário)'], [0.26, 'Nível 3 (sênior)'], [0.29, 'Nível 4 (veterano)']];
+  function blocoCaixa(caixa, atual, quemEh) {
+    caixa.innerHTML = '<label class="px-tambem"><input type="checkbox" id="pcCaixa"' + (atual ? ' checked' : '') + '> Também é motorista da distribuição: ganha por caixa + viagens</label><div class="pux-cid" id="pcCaixaCx" hidden><div class="campo"><label>Código dele como motorista</label><input id="pcCodMot" inputmode="numeric" value="' + (atual ? atual.cod : '') + '"></div>' +
+      '<div class="campo"><label>Valor por caixa (R$)</label><input id="pcValCx" list="dlNiveis" inputmode="decimal" autocomplete="off" value="' + (atual ? valorTxt(atual.valor) : '') + '"><datalist id="dlNiveis">' + NIVEIS_CX.map(function (n) { return '<option value="' + valorTxt(n[0]) + '">' + n[1] + '</option>'; }).join('') + '</datalist></div></div><p id="pcCaixaInfo" hidden>0,22 nível 1 (novo) · 0,24 nível 2 · 0,26 nível 3 · 0,29 nível 4 (veterano), da planilha de Remuneração. O valor vale para todos os meses.</p>';
+    function ver() {
+      var on = $('#pcCaixa').checked; $('#pcCaixaCx').hidden = $('#pcCaixaInfo').hidden = !on;
+      if (on && !$('#pcCodMot').value) { var m = quemEh(); if (m) $('#pcCodMot').value = m; }
+    }
+    $('#pcCaixa').addEventListener('change', ver); ver();
+    return {
+      erro: function () { return !$('#pcCaixa').checked ? '' : !Number($('#pcCodMot').value.replace(/\D/g, '')) ? 'Informe o código dele como motorista.' : !(lerValor($('#pcValCx').value) > 0) ? 'Digite o valor por caixa, por exemplo 0,26.' : ''; },
+      ler: function () { return $('#pcCaixa').checked ? { cod: Number($('#pcCodMot').value.replace(/\D/g, '')), valor: lerValor($('#pcValCx').value) } : null; }
+    };
   }
   function errosNoForm(e) { $('#errosForm').innerHTML = '<div class="erros-form">' + esc(e) + '</div>'; }
   function formViagemPux(d, v0) {
@@ -3548,11 +3615,15 @@
         '<div class="campo c6"><label>Nome dele no formulário dos puxadores</label><select id="pcNome"></select><small>Precisa ser o mesmo nome do formulário, para as viagens contarem para ele.</small></div>' : '') +
       '<div class="campo c3"><label>PROMAX *</label><input id="pcPromax" inputmode="numeric" value="' + esc(p.promax || '') + '"></div>' +
       '<div class="campo c3"><label>' + (p.temCpf ? 'Novo CPF (vazio mantém o atual)' : novo || p.cpfCadastro ? 'CPF (vazio usa o do cadastro)' : 'CPF (falta cadastrar)') + '</label><input id="pcCpf" inputmode="numeric" maxlength="14" autocomplete="off"></div>' +
-      '<div class="pux-bloco"><h4>Cidade e valor por viagem</h4><div id="pcCidades"></div><p>' + AVISO_VALOR + '</p></div></div>',
+      '<div class="pux-bloco"><h4>Cidade e valor por viagem</h4><div id="pcCidades"></div><p>' + AVISO_VALOR + '</p></div><div class="pux-bloco"><h4>Produtividade na distribuição</h4><div id="pcCaixaBloco"></div></div></div>',
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="pcSalvar">Salvar</button>');
     var precos = {};
     d.puxadores.forEach(function (x) { (x.cidades || []).forEach(function (c) { if (c.cidade && c.valor && precos[c.cidade] == null) precos[c.cidade] = c.valor; }); });
     var bc = blocoCidades($('#pcCidades'), p.cidades || [], precos);
+    var bx = blocoCaixa($('#pcCaixaBloco'), p.rem && p.rem.caixa, function () { // cadastro de motorista da mesma pessoa
+      var n = (quem ? quem.nome : p.nome || '').split(' - ')[0], l = n ? S.dados.colaboradores.filter(function (c) { return R.norm(c.funcao) === 'MOTORISTA' && R.nomesConferem(c.nome, n); }) : [];
+      return l.length === 1 ? l[0].cod : '';
+    });
     if (novo) {
       var verNomes = function (escolha) {
         if (!$('#pcNome')) return;
@@ -3576,13 +3647,13 @@
       if (novo && !quem) { errosNoForm('Escolha na lista quem é o puxador. Se a pessoa não aparece, inclua antes em Colaboradores.'); return; }
       if (!promax) { errosNoForm('Informe o código PROMAX.'); return; }
       if (cpf && cpf.length !== 11) { errosNoForm('O CPF precisa ter 11 números.'); return; }
-      if (bc.erro()) { errosNoForm(bc.erro()); return; }
+      if (bc.erro() || bx.erro()) { errosNoForm(bc.erro() || bx.erro()); return; }
       var px = novo ? acharColaborador('PUXADOR', promax) : null;
       if (px && px !== quem && !R.nomesConferem(px.nome, quem.nome)) { errosNoForm('O código ' + promax + ' de puxador já é de ' + px.nome + '.'); return; }
       b.disabled = true;
       var nome = novo ? $('#pcNome').value || quem.nome : p.nome;
       if (novo && !cpf) cpf = fichaDe(quem).cpf || '';
-      Api.puxadorSalvarCadastro({ linha: p.linha || null, nome: nome, promax: String(promax), cpf: cpf, cidades: bc.ler() }).then(function (r) {
+      Api.puxadorSalvarCadastro({ linha: p.linha || null, nome: nome, promax: String(promax), cpf: cpf, cidades: bc.ler(), caixa: bx.ler() }).then(function (r) {
         var fim = r && r.painel === false ? ' Ficou salvo no site: o PAINEL do Excel é protegido.' : '';
         if (!novo) { recarregarPux('Puxador alterado.' + fim); return; }
         return virarPuxador(quem, promax).then(function () { recarregarPux('Puxador incluído, com cidade e valor.' + fim); })
@@ -3612,15 +3683,17 @@
     });
     $('#pxExp').addEventListener('click', function () {
       var d = S.pux && S.pux.dados; if (!d) return;
-      var cv = d.puxadores.some(function (p) { return p.rem; });
+      var cv = d.puxadores.some(function (p) { return p.rem; }), mv = [], cm = [];
+      if (cv) d.puxadores.forEach(function (p) { if (!p.rem) return; p.rem.mapas.forEach(function (m) { mv.push([p.promax, p.nome, R.dataBR(m.data), m.mapa, m.valor, m.modo === 'TROCA' ? 'NO LUGAR DA VIAGEM' : 'ALÉM DA VIAGEM', m.obs]); }); if (p.rem.caixa) p.rem.caixa.mapas.forEach(function (m) { cm.push([p.promax, p.nome, R.dataBR(m.data), m.mapa, m.placa, m.caixas, p.rem.caixa.valor, Math.round(m.caixas * p.rem.caixa.valor * 100) / 100]); }); });
       var res = d.puxadores.map(function (p) { var c = p.confirmacao && p.confirmacao.situacao ? p.confirmacao : null, r = p.rem, b = valorBate(p);
-        return [p.promax, p.cidade, p.nome, p.viagens.length].concat(cv ? [r ? r.matricula : '', r ? (valoresPux(p).length > 1 ? valoresPux(p).join(' / ') : r.pontosViagem) : '', r ? r.pontos : '', r ? r.combustivel : '', r ? r.valorFinal : ''] : [])
+        return [p.promax, p.cidade, p.nome, p.viagens.length].concat(cv ? [r ? r.matricula : '', r ? (valoresPux(p).length > 1 ? valoresPux(p).join(' / ') : r.pontosViagem) : '', r ? r.pontos : '', r ? r.porMapa : '', r && r.caixa ? r.caixa.total : '', r ? r.combustivel : '', r ? r.valorFinal : ''] : [])
           .concat([c ? (c.situacao === 'CONFIRMADO' ? 'CONFERIU' : 'DIFERENÇA') : 'PENDENTE', c ? c.enviado_em : '', c ? c.obs : '']).concat(cv ? [b == null ? '' : p.confirmacao.valor, b == null ? 'NÃO ENVIOU' : b ? 'BATE' : 'NÃO BATE'] : []); });
       var vs = []; d.puxadores.forEach(function (p) { p.viagens.forEach(function (v) { vs.push([p.promax, p.nome, R.dataBR(v.data), v.motorista, v.mapa, v.placa, v.obs]); }); });
       d.semCadastro.forEach(function (x) { x.viagens.forEach(function (v) { vs.push(['', x.nome + ' (fora da lista)', R.dataBR(v.data), v.motorista, v.mapa, v.placa, v.obs]); }); });
       exportar('Puxadores ' + d.comp + '.xlsx', [
-        { nome: 'Resumo', cabecalho: ['PROMAX', 'CIDADE', 'PUXADOR', 'VIAGENS'].concat(cv ? ['MATRÍCULA', 'PONTOS POR VIAGEM', 'PONTOS', 'COMBUSTÍVEL', 'VALOR FINAL'] : []).concat(['CONFERÊNCIA', 'ENVIADO EM', 'OBSERVAÇÃO']).concat(cv ? ['VALOR INFORMADO POR VIAGEM', 'COMPARADO COM O PAINEL'] : []), linhas: res },
-        { nome: 'Viagens', cabecalho: ['PROMAX', 'PUXADOR', 'DATA', 'MOTORISTA ENTREGA', 'MAPA', 'PLACA', 'OBSERVAÇÃO'], linhas: vs }]);
+        { nome: 'Resumo', cabecalho: ['PROMAX', 'CIDADE', 'PUXADOR', 'VIAGENS'].concat(cv ? ['MATRÍCULA', 'PONTOS POR VIAGEM', 'PONTOS', 'POR MAPA', 'POR CAIXA', 'COMBUSTÍVEL', 'VALOR FINAL'] : []).concat(['CONFERÊNCIA', 'ENVIADO EM', 'OBSERVAÇÃO']).concat(cv ? ['VALOR INFORMADO POR VIAGEM', 'COMPARADO COM O PAINEL'] : []), linhas: res },
+        { nome: 'Viagens', cabecalho: ['PROMAX', 'PUXADOR', 'DATA', 'MOTORISTA ENTREGA', 'MAPA', 'PLACA', 'OBSERVAÇÃO'], linhas: vs }].concat(mv.length ? [{ nome: 'Mapas com valor', cabecalho: ['PROMAX', 'PUXADOR', 'DATA', 'MAPA', 'VALOR', 'VIAGEM', 'OBSERVAÇÃO'], linhas: mv }] : [])
+        .concat(cm.length ? [{ nome: 'Produtividade', cabecalho: ['PROMAX', 'PUXADOR', 'DATA', 'MAPA', 'PLACA', 'CAIXAS', 'VALOR POR CAIXA', 'TOTAL'], linhas: cm }] : []));
     });
   }
 

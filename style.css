@@ -692,3 +692,7 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .no-rh { display: block; font-size: 11px; color: #555; }
 .ficha-assoc { grid-column: 1 / -1; font-size: 13px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .pv-cad { margin-top: 6px; font-size: 13px; }
+
+.px-ganho { margin: 14px 0 6px; font-size: 13.5px; color: #116b31; }
+.px-tambem { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; font-weight: 600; }
+.px-tambem input { width: auto; }
