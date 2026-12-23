@@ -1845,7 +1845,7 @@
         S.xadrezMes = mes;
       }));
       if (colabs.length && $('#chkColabs') && $('#chkColabs').checked) tarefas.push(Api.salvarColaboradores(colabs, 'Importação de ' + nomeArq + ': ' + colabs.length + ' colaboradores').then(function () {
-        var chave = {};
+        var chave = {}; manterAssociados(colabs);
         S.dados.colaboradores.forEach(function (c, i) { chave[c.funcao + '|' + c.cod] = i; });
         colabs.forEach(function (c) { var k = c.funcao + '|' + c.cod; if (chave[k] == null) S.dados.colaboradores.push(c); else S.dados.colaboradores[chave[k]] = c; });
       }));
@@ -2254,13 +2254,15 @@
         cont[f + '|' + p.cod] = (cont[f + '|' + p.cod] || 0) + 1;
       });
     });
-    var lista = S.dados.colaboradores.slice();
+    // cadastro associado (o do RH) não tem linha própria: aparece junto do que vale na distribuição
+    var lista = S.dados.colaboradores.filter(function (c) { return !principalDe(c); });
+    function mapasDe(c) { return [c].concat(ligadosDe(c)).reduce(function (t, x) { return t + (cont[chaveColab(x)] || 0); }, 0); }
     if (S.colabFuncao) lista = lista.filter(function (c) { return R.norm(c.funcao) === S.colabFuncao; });
-    if (S.colabBusca) { var t = R.norm(S.colabBusca); lista = lista.filter(function (c) { return (c.cod + ' ' + R.norm(c.nome)).indexOf(t) >= 0; }); }
+    if (S.colabBusca) { var t = R.norm(S.colabBusca); lista = lista.filter(function (c) { return [c].concat(ligadosDe(c)).some(function (x) { return (x.cod + ' ' + R.norm(x.nome)).indexOf(t) >= 0; }); }); }
     lista.sort(function (a, b) {
       if (S.colabOrdem === 'cod') return a.cod - b.cod;
       if (S.colabOrdem === 'admissao') { var x = fichaDe(a).admissao || '9', y = fichaDe(b).admissao || '9'; if (x !== y) return x < y ? -1 : 1; }
-      if (S.colabOrdem === 'mapas') return (cont[R.norm(b.funcao) + '|' + b.cod] || 0) - (cont[R.norm(a.funcao) + '|' + a.cod] || 0);
+      if (S.colabOrdem === 'mapas') return mapasDe(b) - mapasDe(a);
       return a.nome < b.nome ? -1 : 1;
     });
     var porPag = 50, pags = Math.max(1, Math.ceil(lista.length / porPag));
@@ -2275,7 +2277,8 @@
       '<button class="btn" id="cExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' + (ed ? htmlCadastroRapido() : '') +
       '<div class="tabela-wrap"><table class="lista"><tr><th data-o="cod">Cód.</th><th data-o="nome">Nome</th><th>Função</th><th>Situação</th>' + (ed ? '<th>CPF</th><th data-o="admissao">Admissão</th>' : '') + '<th data-o="mapas">Mapas em ' + R.nomeCompetencia(S.comp) + '</th><th></th></tr>' +
       pag.map(function (c, i) {
-        return '<tr class="clicavel" data-k="' + esc(R.norm(c.funcao) + '|' + c.cod) + '" data-i="' + ((S.colabPagina - 1) * porPag + i) + '"><td class="cod">' + c.cod + '</td><td>' + esc(c.nome) + '</td><td>' + esc(c.funcao) + '</td><td>' + esc(c.status) + '</td>' + (ed ? '<td class="cel-cpf" data-cel="cpf">' + celFicha(c, 'cpf') + '</td><td data-cel="admissao">' + celFicha(c, 'admissao') + '</td>' : '') + '<td>' + (cont[R.norm(c.funcao) + '|' + c.cod] || 0) + '</td><td>' + (R.norm(c.funcao) === 'PUXADOR' ? '' : '<button class="btn pequeno" data-ind="' + R.norm(c.funcao) + '|' + c.cod + '">Ver mapas</button>') + '</td></tr>';
+        var lig = ligadosDe(c), comMapas = [c].concat(lig).filter(function (x) { return R.norm(x.funcao) !== 'PUXADOR'; })[0];
+        return '<tr class="clicavel" data-k="' + esc(R.norm(c.funcao) + '|' + c.cod) + '" data-i="' + ((S.colabPagina - 1) * porPag + i) + '"><td class="cod">' + c.cod + '</td><td>' + esc(c.nome) + '</td><td>' + esc(c.funcao) + lig.map(function (x) { return '<small class="no-rh">No RH: ' + esc(R.norm(x.funcao).toLowerCase()) + (Number(x.cod) !== Number(c.cod) ? ' ' + x.cod : '') + '</small>'; }).join('') + '</td><td>' + esc(c.status) + '</td>' + (ed ? '<td class="cel-cpf" data-cel="cpf">' + celFicha(c, 'cpf') + '</td><td data-cel="admissao">' + celFicha(c, 'admissao') + '</td>' : '') + '<td>' + mapasDe(c) + '</td><td>' + (comMapas ? '<button class="btn pequeno" data-ind="' + R.norm(comMapas.funcao) + '|' + comMapas.cod + '">Ver mapas</button> ' : '') + (ed && parDe(c) ? '<button class="btn pequeno" data-assoc="' + ((S.colabPagina - 1) * porPag + i) + '">Associar</button>' : '') + '</td></tr>';
       }).join('') + '</table></div>' +
       '<div class="paginacao">' + lista.length + ' colaboradores · <button class="btn pequeno" id="cAnt"' + (S.colabPagina <= 1 ? ' disabled' : '') + '>‹</button> Página ' + S.colabPagina + ' de ' + pags + ' <button class="btn pequeno" id="cProx"' + (S.colabPagina >= pags ? ' disabled' : '') + '>›</button></div></div>';
     $$('[data-f]').forEach(function (b) { b.addEventListener('click', function () { S.colabFuncao = b.dataset.f; S.colabPagina = 1; telaColaboradores(); }); });
@@ -2292,18 +2295,61 @@
     $('#cAnt').addEventListener('click', function () { S.colabPagina--; telaColaboradores(); });
     $('#cProx').addEventListener('click', function () { S.colabPagina++; telaColaboradores(); });
     $('#cExp').addEventListener('click', function () {
-      exportar('Colaboradores.xlsx', [{ nome: 'Colaboradores', cabecalho: ['CÓD', 'NOME', 'FUNÇÃO', 'SITUAÇÃO', 'MAPAS ' + S.comp], linhas: lista.map(function (c) { return [c.cod, c.nome, c.funcao, c.status, cont[R.norm(c.funcao) + '|' + c.cod] || 0]; }) }]);
+      exportar('Colaboradores.xlsx', [{ nome: 'Colaboradores', cabecalho: ['CÓD', 'NOME', 'FUNÇÃO', 'SITUAÇÃO', 'MAPAS ' + S.comp, 'NO RH'], linhas: lista.map(function (c) { return [c.cod, c.nome, c.funcao, c.status, mapasDe(c), ligadosDe(c).map(function (x) { return x.funcao + ' ' + x.cod; }).join(', ')]; }) }]);
     });
     if (ed) {
       ligarCadastroRapido(); carregarFichas();
       $('#cImport').addEventListener('click', abrirImportarCadastro);
+      $$('[data-assoc]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); formAssociar(lista[+b.dataset.assoc]); }); });
       $$('tr[data-i]').forEach(function (tr) { tr.addEventListener('click', function () { formColaborador(lista[+tr.dataset.i]); }); });
     }
+  }
+  // a mesma pessoa em dois cadastros: vale o da distribuição (principal); o do RH guarda em "associado" a chave dele
+  function chaveColab(c) { return R.norm(c.funcao) + '|' + Number(c.cod); }
+  function principalDe(c) { return c.associado ? S.dados.colaboradores.filter(function (x) { return x !== c && chaveColab(x) === c.associado; })[0] || null : null; }
+  function ligadosDe(c) { var k = chaveColab(c); return S.dados.colaboradores.filter(function (x) { return x.associado === k; }); }
+  function manterAssociados(lista) { lista.forEach(function (c) { var a = acharColaborador(R.norm(c.funcao), c.cod); if (a && a.associado) c.associado = a.associado; }); }
+  // outro cadastro, ainda solto, que parece ser da mesma pessoa
+  function parDe(c) {
+    return FUNCOES.map(function (f) { return f[0] === R.norm(c.funcao) ? null : mesmaEmOutraFuncao(c, f[0]); }).filter(function (x) { return x && !principalDe(x) && x.associado !== chaveColab(c); })[0] || null;
+  }
+  function nomeColab(c) { return c.cod + ' - ' + c.nome + ' (' + R.norm(c.funcao).toLowerCase() + ')'; }
+  function formAssociar(c) {
+    var ops = S.dados.colaboradores.filter(function (x) { return x !== c && !principalDe(x); }).sort(function (a, b) { return a.nome < b.nome ? -1 : 1; }), par = parDe(c);
+    abrirModal('Associar dois cadastros',
+      '<div id="errosForm"></div><p>Use quando a mesma pessoa tem dois cadastros. Ela passa a ter uma linha só, com a função que vale na distribuição. O outro cadastro fica guardado como o do RH.</p>' +
+      '<div class="form-grade"><div class="campo c6"><label>Cadastro</label><input value="' + esc(nomeColab(c)) + '" disabled></div>' +
+      '<div class="campo c6"><label>Associar com (digite o código ou o nome)</label><input id="asOutro" list="dlAssoc" autocomplete="off" value="' + (par ? esc(nomeColab(par)) : '') + '"></div></div>' +
+      '<datalist id="dlAssoc">' + ops.map(function (x) { return '<option value="' + esc(nomeColab(x)) + '">'; }).join('') + '</datalist><div id="asVale"></div>',
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="asSalvar">Associar</button>');
+    function outro() { var t = R.norm($('#asOutro').value); return ops.filter(function (x) { return R.norm(nomeColab(x)) === t; })[0] || null; }
+    function ver() {
+      var o = outro(); $('#asSalvar').disabled = !o; if (!o) { $('#asVale').innerHTML = ''; return; }
+      var i = R.norm(o.funcao) === 'PUXADOR' && R.norm(c.funcao) !== 'PUXADOR' ? 1 : 0;
+      $('#asVale').innerHTML = '<div class="ficha-tit">Qual vale na distribuição?</div><div class="funcoes">' + [c, o].map(function (x, n) {
+        return '<div class="funcao"><label><input type="radio" name="asV" value="' + n + '"' + (n === i ? ' checked' : '') + '>' + esc(x.funcao) + ' ' + esc(x.cod) + ' - ' + esc(x.nome) + '</label></div>'; }).join('') + '</div>' +
+        (R.nomesConferem(o.nome, c.nome) ? '' : '<p class="px-semcpf">Os nomes são diferentes. Confira se é a mesma pessoa.</p>');
+    }
+    $('#asOutro').addEventListener('input', ver); ver();
+    $('#asSalvar').addEventListener('click', function () {
+      var b = this, o = outro(); if (!o) return;
+      var vale = $('[name=asV]:checked').value === '1' ? o : c, rh = vale === c ? o : c;
+      b.disabled = true; b.textContent = 'Salvando…';
+      gravarAssociacao(vale, rh, false).then(function () { fecharModal(); telaColaboradores(); aviso('Associados. Vale ' + vale.funcao.toLowerCase() + ' ' + vale.cod + '.', 'ok'); })
+        .catch(function (e) { b.disabled = false; b.textContent = 'Associar'; $('#errosForm').innerHTML = '<div class="erros-form">' + esc(e.message) + '</div>'; });
+    });
+  }
+  function gravarAssociacao(vale, rh, desfazer) {
+    return Api.associarColaboradores({ funcao: R.norm(vale.funcao), cod: vale.cod }, { funcao: R.norm(rh.funcao), cod: rh.cod }, desfazer).then(function () {
+      if (desfazer) rh.associado = '';
+      else { ligadosDe(rh).forEach(function (x) { x.associado = chaveColab(vale); }); vale.associado = ''; rh.associado = chaveColab(vale); }
+      S.fichas = null; S.recarregar = true;
+    });
   }
   // CPF e admissão da lista: só para gestores e só na memória, nunca guardados no navegador
   function fichaDe(c) { return (S.fichas && S.fichas[R.norm(c.funcao) + '|' + Number(c.cod)]) || {}; }
   function cpfBR(v) { return /^\d{11}$/.test(v || '') ? v.slice(0, 3) + '.' + v.slice(3, 6) + '.' + v.slice(6, 9) + '-' + v.slice(9) : v || ''; }
-  function celFicha(c, k) { if (!S.fichas) return '…'; var v = fichaDe(c)[k]; return esc(v ? (k === 'cpf' ? cpfBR(v) : R.dataBR(v)) : '—'); }
+  function celFicha(c, k) { if (!S.fichas) return '…'; var v = [c].concat(ligadosDe(c)).map(function (x) { return fichaDe(x)[k]; }).filter(Boolean)[0]; return esc(v ? (k === 'cpf' ? cpfBR(v) : R.dataBR(v)) : '—'); }
   function lerFichas() {
     return Api.fichasResumo().then(function (l) { var m = {}; l.forEach(function (f) { m[R.norm(f.funcao) + '|' + Number(f.cod)] = f; }); S.fichas = m; return l; });
   }
@@ -2361,11 +2407,12 @@
   // a mesma pessoa em outra função: mesmo CPF, mesmo nome ou mesmo código com nome parecido
   function mesmaEmOutraFuncao(c, funcao) {
     var cpf = fichaDe(c).cpf, l = S.dados.colaboradores.filter(function (x) { return R.norm(x.funcao) === funcao; });
-    return l.filter(function (x) { return cpf && fichaDe(x).cpf === cpf; })[0] || l.filter(function (x) { return R.norm(x.nome) === R.norm(c.nome); })[0] ||
+    return l.filter(function (x) { return x.associado === chaveColab(c) || c.associado === chaveColab(x); })[0] || l.filter(function (x) { return cpf && fichaDe(x).cpf === cpf; })[0] || l.filter(function (x) { return R.norm(x.nome) === R.norm(c.nome); })[0] ||
       l.filter(function (x) { return Number(x.cod) === Number(c.cod) && R.nomesConferem(x.nome, c.nome); })[0] || null;
   }
   function formColaborador(c0) {
-    var c = copia(c0), funcao = R.norm(c.funcao), situacoes = ['Ativo', 'Afastado', 'Férias', 'Bloqueado', 'Inativo'], tem = {};
+    c0 = principalDe(c0) || c0;
+    var ligados = ligadosDe(c0), c = copia(c0), funcao = R.norm(c.funcao), situacoes = ['Ativo', 'Afastado', 'Férias', 'Bloqueado', 'Inativo'], tem = {};
     if (c.status && situacoes.indexOf(c.status) < 0) situacoes.unshift(c.status);
     FUNCOES.forEach(function (f) { tem[f[0]] = f[0] === funcao ? c0 : mesmaEmOutraFuncao(c0, f[0]); });
     abrirModal('Ficha do colaborador',
@@ -2375,9 +2422,11 @@
       '<div class="ficha-tit">Função e código PROMAX (pode marcar mais de uma)</div><div class="funcoes">' +
       FUNCOES.map(function (f) {
         var x = tem[f[0]];
-        return '<div class="funcao' + (x ? ' marcada' : '') + '"><label><input type="checkbox" data-fn="' + f[0] + '"' + (x ? ' checked' : '') + '>' + f[1] + '</label>' +
+        return '<div class="funcao' + (x ? ' marcada' : '') + '"><label><input type="checkbox" data-fn="' + f[0] + '"' + (x ? ' checked' : '') + '>' + f[1] + (ligados.indexOf(x) >= 0 ? ' (no RH)' : '') + '</label>' +
           '<input class="fn-cod" data-fncod="' + f[0] + '" inputmode="numeric" aria-label="Código de ' + f[1].toLowerCase() + '" placeholder="Código" value="' + (x ? esc(x.cod) : '') + '"' + (x ? ' disabled' : ' hidden') + '></div>';
       }).join('') + '</div>' +
+      '<div class="ficha-assoc">' + ligados.map(function (x, i) { return '<div>Associado ao cadastro do RH: <b>' + esc(nomeColab(x)) + '</b>. Na distribuição vale ' + esc(funcao.toLowerCase()) + '. <button type="button" class="btn pequeno" data-desassoc="' + i + '">Desfazer</button></div>'; }).join('') +
+      '<button type="button" class="btn pequeno" id="fcAssociar">Associar a outro cadastro</button></div>' +
       '<div class="pux-bloco" id="fcPux" hidden></div>' +
       '<div class="ficha-tit" id="fcAviso">Carregando a ficha…</div>' +
       Cadastro.CAMPOS.map(function (k) {
@@ -2388,6 +2437,15 @@
       '<button class="btn perigo" id="fcExcluir" style="margin-right:auto">Excluir</button>' +
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="fcSalvar">Salvar</button>');
     var titulo = $('#fcAviso'), lida = false, px = null;
+    $('#fcAssociar').addEventListener('click', function () { formAssociar(c0); });
+    $$('[data-desassoc]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var x = ligados[+b.dataset.desassoc];
+        confirmar('Desfazer a associação de ' + nomeColab(c0) + ' com ' + nomeColab(x) + '? Os dois voltam a ter linha própria.', 'Desfazer').then(function (ok) {
+          if (ok) gravarAssociacao(c0, x, true).then(function () { fecharModal(); telaColaboradores(); aviso('Associação desfeita.', 'ok'); }).catch(falhou);
+        });
+      });
+    });
     function marcada(f) { return $('[data-fn="' + f + '"]').checked; }
     function codDe(f) { return Number($('[data-fncod="' + f + '"]').value.replace(/\D/g, '')); }
     Api.fichaColaborador(funcao, c.cod).then(function (f) {
@@ -2405,7 +2463,7 @@
         var p = d.puxador, sug = d.nomes.filter(function (n) { return R.nomesConferem(n, c.nome); });
         cx.innerHTML = '<h4>Puxador: cidade e valor por viagem</h4><div id="fcCidades"></div>' +
           (p ? '<p>No PAINEL: <b>' + esc(p.nome) + '</b>. ' + AVISO_VALOR + '</p>'
-            : '<p><b>Ainda não está no PAINEL dos puxadores.</b> Ao salvar com a cidade e o valor, ele entra lá.</p><div class="campo" style="margin-top:8px"><label>Nome dele no formulário dos puxadores</label><select id="fcNomePux"><option value="">Igual ao do cadastro</option>' +
+            : '<p><b>Ainda não está no PAINEL dos puxadores.</b> Ao salvar com a cidade e o valor, ele entra lá.' + (tem.PUXADOR ? '' : ' Na distribuição passa a valer puxador, e o cadastro de ' + esc(funcao.toLowerCase()) + ' fica como o do RH.') + '</p><div class="campo" style="margin-top:8px"><label>Nome dele no formulário dos puxadores</label><select id="fcNomePux"><option value="">Igual ao do cadastro</option>' +
               d.nomes.map(function (n) { return '<option' + (sug.length === 1 && sug[0] === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select><small>Precisa ser o mesmo nome do formulário, para as viagens contarem para ele.</small></div>');
         px = { painel: p, bloco: blocoCidades($('#fcCidades'), p ? p.cidades : [], d.precos) };
       }).catch(function (e) { px = { erro: e.message }; if (cx.isConnected) cx.innerHTML = '<h4>Puxador: cidade e valor por viagem</h4>Não consegui abrir: ' + esc(e.message); });
@@ -2445,6 +2503,7 @@
       if (!lida && (sair.length || salvar.some(function (s) { return s.funcao !== funcao; }))) erros.push('Espere a ficha terminar de carregar para mudar a função.');
       var usaPux = marcada('PUXADOR') && px && px.bloco && (px.bloco.mudou() || (!px.painel && !px.bloco.vazio()));
       if (marcada('PUXADOR') && px && px.lendo) erros.push('Espere a cidade e o valor do puxador carregarem.');
+      if (marcada('PUXADOR') && !tem.PUXADOR && px && px.bloco && px.bloco.vazio()) erros.push('Informe a cidade e o valor do puxador.');
       if (usaPux && px.bloco.erro()) erros.push(px.bloco.erro());
       if (erros.length) { $('#errosForm').innerHTML = '<div class="erros-form">' + erros.map(esc).join('<br>') + '</div>'; $('#errosForm').scrollIntoView({ block: 'nearest' }); return; }
       var dadosPux = usaPux ? { linha: px.painel ? px.painel.linha : null, nome: px.painel ? px.painel.nome : ($('#fcNomePux').value || nome), promax: px.painel ? px.painel.promax : codDe('PUXADOR'),
@@ -2458,7 +2517,11 @@
         sair.forEach(function (x) { passo = passo.then(function () { return Api.excluirColaborador(x.funcao, x.cod); }); });
         passo.then(function () {
           S.dados.colaboradores = S.dados.colaboradores.filter(function (x) { return x !== c0 && sair.indexOf(x) < 0; }).concat(salvar);
+          S.dados.colaboradores.forEach(function (x) { if (x.associado && !principalDe(x)) x.associado = ''; });
           if (S.fichas) fichas.forEach(function (f) { S.fichas[f.funcao + '|' + f.cod] = f; });
+          var np = marcada('PUXADOR') && !tem.PUXADOR && marcada(funcao) ? acharColaborador('PUXADOR', codDe('PUXADOR')) : null;
+          if (np) return gravarAssociacao(np, acharColaborador(funcao, c.cod), false).catch(falhou);
+        }).then(function () {
           S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso('Ficha salva.', 'ok');
         }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Salvar'; });
       }
@@ -2545,7 +2608,7 @@
       partes.forEach(function (p) { if (p.erro) return; if (p.rh) { fichas = fichas.concat(Cadastro.fichasRh(p.rh)); return; } var n = comparar(p); lista = lista.concat(n.lista); fichas = fichas.concat(n.fichas); });
       b.disabled = true; b.textContent = 'Importando…';
       Api.salvarColaboradores(lista, lista.length ? 'Importação do cadastro: ' + lista.length + ' colaboradores' : 'Admissão do arquivo do RH: ' + fichas.length + ' fichas', fichas, true).then(function () {
-        S.fichas = null;
+        S.fichas = null; manterAssociados(lista);
         lista.forEach(function (c) { var a = acharColaborador(c.funcao, c.cod); if (a) S.dados.colaboradores[S.dados.colaboradores.indexOf(a)] = c; else S.dados.colaboradores.push(c); });
         S.recarregar = true; recalcular(); fecharModal(); telaColaboradores(); aviso(lista.length ? lista.length + ' colaboradores importados.' : 'Admissão gravada em ' + fichas.length + ' fichas.', 'ok');
       }).catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Tentar de novo'; });
@@ -3206,7 +3269,7 @@
     var cab = '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Puxadores</h2>' +
       '<p class="conf-ajuda">Puxadas lançadas no formulário dos puxadores no mês dos mapas, a conferência que cada um enviou (pode ser todo dia) e o valor por viagem que ele informou (1 vez por mês). Os puxadores entram com o CPF e não veem os valores do PAINEL.</p></div>' +
       '<div class="acoes"><a class="btn principal" href="' + esc(linkPuxadores()) + '" target="_blank" rel="noopener">Abrir Consulta dos Puxadores ↗</a>' +
-      (gestor ? '<button class="btn" id="pxNova">+ Viagem</button>' : '') + '<button class="btn" id="pxCopiar">Copiar link</button><button class="btn" id="pxExp">' + icone('baixar') + 'Exportar Excel</button><button class="btn" id="pxAtu">Atualizar</button></div></div>';
+      (gestor ? '<button class="btn" id="pxNovo">+ Puxador</button><button class="btn" id="pxNova">+ Viagem</button>' : '') + '<button class="btn" id="pxCopiar">Copiar link</button><button class="btn" id="pxExp">' + icone('baixar') + 'Exportar Excel</button><button class="btn" id="pxAtu">Atualizar</button></div></div>';
     if (S.pux.carregando || S.pux.erro) {
       $('#conteudo').innerHTML = '<div class="pagina">' + cab + (S.pux.erro ? '<div class="conf-erro"><b>Não consegui ler a planilha dos puxadores.</b><br>' + esc(S.pux.erro) + '</div>' : '<div class="carregando">Lendo a planilha dos puxadores…</div>') + '</div>';
       ligarTopoPux(); return;
@@ -3223,7 +3286,7 @@
     var adm = perfil() === 'ADMIN';
     var linhas = lista.map(function (p, k) {
       var c = p.confirmacao && p.confirmacao.situacao ? p.confirmacao : null, st = !c ? '<span class="px-st pend">Pendente</span>' : c.situacao === 'CONFIRMADO' ? '<span class="px-st ok">✔ Confirmou</span>' : '<span class="px-st dif">⚠ Diferença</span>';
-      var h = '<tr class="px-linha" data-px="' + esc(p.promax) + '"><td><b>' + esc(p.promax || '—') + '</b></td><td>' + esc(p.cidade) + '</td><td>' + esc(p.nome) + (p.temCpf ? '' : ' <small class="px-semcpf">sem CPF no PAINEL</small>') + '</td>' +
+      var h = '<tr class="px-linha" data-px="' + esc(p.promax) + '"><td><b>' + esc(p.promax || '—') + '</b></td><td>' + esc(p.cidade) + '</td><td>' + esc(p.nome) + (p.temCpf || p.cpfCadastro ? '' : ' <small class="px-semcpf">sem CPF, não entra na consulta</small>') + '</td>' +
         '<td class="px-num">' + p.viagens.length + '</td>' +
         (comValores ? '<td class="px-r">' + (p.rem ? moedasPux(p) : '') + '</td><td class="px-r">' + (p.rem ? moeda(p.rem.pontos) : '') + '</td><td class="px-r">' + (p.rem && p.rem.combustivel ? moeda(p.rem.combustivel) : '—') + '</td><td class="px-r"><b>' + (p.rem ? moeda(p.rem.valorFinal) : '') + '</b></td>' : '') +
         '<td>' + st + (c ? '<small class="px-quando">' + esc(String(c.enviado_em).slice(8, 10) + '/' + String(c.enviado_em).slice(5, 7) + ' ' + String(c.enviado_em).slice(11, 16)) + ' · ' + esc(c.viagens) + ' viag.' + (Number(c.viagens) !== p.viagens.length ? ' (agora ' + p.viagens.length + ')' : '') + '</small>' : '') + '</td>' +
@@ -3234,8 +3297,8 @@
       return h;
     }).join('');
     var alertas = '';
-    if (d.semCadastro.length) alertas += '<div class="px-alerta"><b>Puxadores do formulário que não estão no PAINEL</b> (não conseguem entrar na consulta e não entram na contagem do Excel): ' +
-      d.semCadastro.map(function (x) { return esc(x.nome) + ' (' + x.viagens.length + ')'; }).join(', ') + '. Se o nome só foi escolhido errado, corrija em Editar na viagem, no fim desta página. Se for puxador novo, abra a ficha em Colaboradores, marque Puxador e informe a cidade e o valor.</div>';
+    if (d.semCadastro.length) alertas += '<div class="px-alerta"><b>Puxadores do formulário que não estão no PAINEL</b> (não entram na contagem do Excel): ' +
+      d.semCadastro.map(function (x) { return esc(x.nome) + ' (' + x.viagens.length + ')'; }).join(', ') + '. Se o nome só foi escolhido errado, corrija em Editar na viagem, no fim desta página. Se for puxador novo, clique em Informar cidade e valor, no nome dele no fim desta página.</div>';
     if (d.repetidos.length) alertas += '<div class="px-alerta"><b>Mapas lançados mais de uma vez pelo mesmo puxador:</b> ' + d.repetidos.map(function (x) { return esc(x.mapa) + ' (' + x.vezes + 'x)'; }).join(', ') + '.</div>';
     $('#conteudo').innerHTML = '<div class="pagina">' + cab + abasPux() +
       '<div class="conf-kpis px-kpis' + (comValores ? ' seis' : '') + '">' + kp.map(function (k) { return '<div class="conf-kpi tem"><b style="color:var(--verde-inst)">' + (typeof k[0] === 'number' ? num(k[0]) : k[0]) + '</b><span>' + k[1] + '</span></div>'; }).join('') + '</div>' + alertas +
@@ -3243,7 +3306,7 @@
       '<span class="conf-periodo">Competência ' + esc(R.nomeCompetencia(d.comp)) + ' · ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</span></div>' +
       '<div class="tabela-wrap"><table class="lista conf-tabela px-tabela"><tr><th>PROMAX</th><th>Cidade</th><th>Puxador</th><th>Viagens</th>' + (comValores ? '<th>Pontos/viagem</th><th>Pontos</th><th>Combustível</th><th>Valor final</th>' : '') + '<th>Conferência</th>' + (comValores ? '<th>Valor que ele informou</th>' : '') + '<th>Observação do puxador</th><th></th></tr>' +
       (linhas || '<tr><td colspan="12" class="conf-vazio">Nenhum puxador encontrado.</td></tr>') + '</table></div>' +
-      (d.semCadastro.length ? '<h3 class="px-sub">Viagens de quem não está no PAINEL</h3>' + d.semCadastro.map(function (x) { return '<p class="px-nome-fora"><b>' + esc(x.nome) + '</b></p>' + tabelaViagensPux(x.viagens, gestor); }).join('') : '') +
+      (d.semCadastro.length ? '<h3 class="px-sub">Viagens de quem não está no PAINEL</h3>' + d.semCadastro.map(function (x) { return '<p class="px-nome-fora"><b>' + esc(x.nome) + '</b>' + (!gestor ? '' : parPux(d, x.nome) ? ' <button class="btn pequeno" data-px-junta="' + esc(x.nome) + '">Juntar com ' + esc(parPux(d, x.nome).nome) + '</button>' : ' <button class="btn pequeno" data-px-fora="' + esc(x.nome) + '">Informar cidade e valor</button>') + '</p>' + tabelaViagensPux(x.viagens, gestor); }).join('') : '') +
       ((d.excluidas || []).length ? '<h3 class="px-sub">Viagens excluídas</h3>' + tabelaViagensPux(d.excluidas, gestor, true) : '') + '</div>';
     ligarTopoPux(); ligarEdicaoPux(d); ligarAbasPux();
     $$('[data-pxind]').forEach(function (b) { b.addEventListener('click', function () { abrirIndividualPux(lista[+b.dataset.pxind]); }); });
@@ -3310,7 +3373,7 @@
       var total = porCid.reduce(function (a, x) { return a + x.total; }, 0), inteiro = I.de === d.de && I.ate === d.ate;
       return '<div class="bloco ind-topo"><div><h3>' + esc(p.nome) + '</h3><p>Puxador · PROMAX <b>' + esc(p.promax || '—') + '</b> · ' + esc(p.cidade || 'fora do PAINEL') + '<br>Viagens de <b>' + R.dataBR(I.de) + '</b> a <b>' + R.dataBR(I.ate) + '</b></p></div>' +
         '<div class="acoes"><button class="btn verde-claro" id="piImagem">' + icone('imagem') + 'Copiar imagem</button><button class="btn principal" id="piFolha">' + icone('doc') + 'Ver PDF para imprimir</button><button class="btn" id="piExcel">' + icone('baixar') + 'Exportar Excel</button>' +
-        (gestor && !p.fora ? '<button class="btn" data-px-cad="' + p.linha + '">Editar cidade e valor</button>' : '') + '</div></div>' +
+        (!gestor ? '' : p.fora ? '<button class="btn" data-px-fora="' + esc(p.nome) + '">Informar cidade e valor</button>' : '<button class="btn" data-px-cad="' + p.linha + '">Editar cidade e valor</button>') + '</div></div>' +
         '<div class="cartoes"><div class="cartao"><span>Viagens</span><b>' + vs.length + '</b></div><div class="cartao"><span>Dias com viagem</span><b>' + nd + '</b></div>' +
         '<div class="cartao"><span>Dias com mais de 1 viagem</span><b>' + Object.keys(dias).filter(function (k) { return dias[k] > 1; }).length + '</b></div><div class="cartao"><span>Média dos puxadores</span><b>' + n1(media) + '</b></div>' +
         '<div class="cartao' + (pend.length ? ' erro' : ' ok') + '"><span>Viagens para conferir</span><b>' + pend.length + '</b></div>' + (p.rem ? '<div class="cartao"><span>' + (inteiro ? 'Valor final' : 'Pontos no período') + ' (só gestores)</span><b>' + moeda(inteiro ? p.rem.valorFinal : total) + '</b></div>' : '') + '</div>' +
@@ -3362,8 +3425,11 @@
   function ligarEdicaoPux(d) {
     var todas = [].concat.apply([], d.puxadores.concat(d.semCadastro).map(function (p) { return p.viagens; })).concat(d.excluidas || []);
     function viagem(l) { return todas.filter(function (v) { return String(v.linha) === l; })[0]; }
+    if ($('#pxNovo')) $('#pxNovo').addEventListener('click', function () { formCadastroPux({ nome: '' }, d); });
+    $$('[data-px-fora]').forEach(function (b) { b.addEventListener('click', function () { formCadastroPux({ nome: b.dataset.pxFora }, d); }); });
+    $$('[data-px-junta]').forEach(function (b) { b.addEventListener('click', function () { juntarPux(d, b.dataset.pxJunta); }); });
     if ($('#pxNova')) $('#pxNova').addEventListener('click', function () { formViagemPux(d, null); });
-    $$('[data-px-cad]').forEach(function (b) { b.addEventListener('click', function () { formCadastroPux(d.puxadores.filter(function (p) { return String(p.linha) === b.dataset.pxCad; })[0]); }); });
+    $$('[data-px-cad]').forEach(function (b) { b.addEventListener('click', function () { formCadastroPux(d.puxadores.filter(function (p) { return String(p.linha) === b.dataset.pxCad; })[0], d); }); });
     $$('[data-px-edit]').forEach(function (b) { b.addEventListener('click', function () { formViagemPux(d, viagem(b.dataset.pxEdit)); }); });
     $$('[data-px-volta]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -3377,7 +3443,7 @@
     var v = v0 || { data: '', puxador: '', motorista: '', mapa: '', placa: '', obs: '' }, nomes = d.puxadores.map(function (p) { return p.nome; }).sort();
     if (v.puxador && nomes.indexOf(v.puxador) < 0) nomes.unshift(v.puxador);
     abrirModal(v0 ? 'Editar viagem do puxador' : 'Nova viagem de puxador', '<div id="errosForm"></div><div class="form-grade">' +
-      '<div class="campo c6"><label>Puxador *</label><select data-v="puxador"><option value="">Escolha</option>' + nomes.map(function (n) { return '<option' + (n === v.puxador ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo c6"><label>Puxador *</label><select data-v="puxador"><option value="">Escolha</option>' + nomes.map(function (n) { return '<option' + (n === v.puxador ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select><div class="pv-cad" id="pvCad"></div></div>' +
       '<div class="campo"><label>Data do mapa *</label><input type="date" data-v="data" value="' + esc(v.data) + '"></div>' +
       '<div class="campo"><label>Mapa *</label><input data-v="mapa" inputmode="numeric" maxlength="6" value="' + esc(v.mapa) + '"></div>' +
       '<div class="campo"><label>Placa</label><input data-v="placa" maxlength="8" value="' + esc(v.placa) + '"></div>' +
@@ -3389,6 +3455,9 @@
     // só para puxador de duas cidades: de qual cidade é esta viagem
     function verCidade() {
       var n = $('[data-v="puxador"]').value, p = d.puxadores.filter(function (x) { return x.nome === n; })[0], l = (p && p.cidades) || [];
+      // cidade e valor dele, com o mesmo formulário de Editar puxador
+      $('#pvCad').innerHTML = !n ? '' : (l.length ? esc(l.map(function (c) { return (c.cidade || 'sem cidade') + (c.valor ? ', ' + moeda(c.valor) : ''); }).join(' / ')) : 'Ainda sem cidade e valor') + ' <button type="button" class="btn pequeno" id="pvEditarCad">' + (p ? 'Editar' : 'Informar') + ' cidade e valor</button>';
+      if (n) $('#pvEditarCad').addEventListener('click', function () { formCadastroPux(p || { nome: n }, d); });
       $('#pvCidadeCx').hidden = l.length < 2;
       $('#pvCidade').innerHTML = '<option value="">Automática (pela placa no Xadrez)</option>' + l.map(function (c) { return '<option' + (v.cidadeDe === 'manual' && v.cidade === c.cidade ? ' selected' : '') + '>' + esc(c.cidade) + '</option>'; }).join('');
     }
@@ -3425,6 +3494,7 @@
         var k = R.norm(this.value), v = $('[data-val]', d), x = Object.keys(precos).filter(function (n) { return R.norm(n) === k; })[0];
         if (x) { this.value = x; if (!v.value) v.value = valorTxt(precos[x]); }
       });
+      $('[data-val]', d).addEventListener('focus', function () { this.select(); }); // digitar troca o valor sugerido
       $('button', d).addEventListener('click', function () { d.remove(); if (!$$('.pux-cid', caixa).length) linha({ cidade: '', valor: '' }); });
       $('.pux-cids', caixa).appendChild(d); return d;
     }
@@ -3451,23 +3521,80 @@
     };
   }
   var AVISO_VALOR = 'O valor novo vale para todos os meses, inclusive os que já passaram. Com duas cidades, o site vê a cidade de cada viagem pela placa no Xadrez, e você pode trocar em Editar na viagem.';
-  function formCadastroPux(p) {
-    abrirModal('Editar puxador', '<div id="errosForm"></div><p><b>' + esc(p.nome) + '</b><br><small>O nome não muda aqui, porque precisa ser igual ao do formulário dos puxadores.</small></p><div class="form-grade">' +
-      '<div class="campo c3"><label>PROMAX *</label><input id="pcPromax" inputmode="numeric" value="' + esc(p.promax) + '"></div>' +
-      '<div class="campo c3"><label>' + (p.temCpf ? 'Novo CPF (vazio mantém o atual)' : 'CPF (falta cadastrar)') + '</label><input id="pcCpf" inputmode="numeric" maxlength="14" autocomplete="off"></div>' +
+  // nome fora do PAINEL que é de alguém que já está lá, escrito de outro jeito ("MAURO AYRES" e "MAURO AYRES CACERES")
+  function parPux(d, nome) { var l = d.puxadores.filter(function (p) { return R.nomesConferem(p.nome.split(' - ')[0], nome.split(' - ')[0]); }); return l.length === 1 ? l[0] : null; }
+  function juntarPux(d, nome) {
+    var par = parPux(d, nome), vs = d.semCadastro.filter(function (x) { return x.nome === nome; })[0].viagens;
+    confirmar('Passar ' + vs.length + ' viagem(ns) deste mês de "' + nome + '" para "' + par.nome + '"? O nome muda na planilha dos puxadores.', 'Juntar').then(function (ok) {
+      if (!ok) return;
+      aviso('Juntando…', 'ok');
+      vs.reduce(function (p, v) { return p.then(function () { return Api.puxadorSalvarViagem({ linha: v.linha, antes: v, viagem: Object.assign({}, v, { puxador: par.nome }) }); }); }, Promise.resolve())
+        .then(function () { recarregarPux('Viagens juntadas em ' + par.nome + '.'); }).catch(function (e) { S.pux = null; telaPuxadores(); falhou(e); });
+    });
+  }
+  // quem é este puxador no cadastro: pelo nome do formulário ("FULANO - NAVIRAÍ"), só se não houver dúvida
+  function colabDoPux(nome) {
+    var n = String(nome || '').split(' - ')[0], l = n ? S.dados.colaboradores.filter(function (c) { return !principalDe(c) && R.nomesConferem(c.nome, n); }) : [];
+    var ig = l.filter(function (c) { return R.norm(c.nome) === R.norm(n); }); if (ig.length) l = ig;
+    var px = l.filter(function (c) { return R.norm(c.funcao) === 'PUXADOR'; }); if (px.length) l = px;
+    return l.length === 1 ? l[0] : null;
+  }
+  // o mesmo formulário para editar quem está no PAINEL e para incluir quem ainda não está (p sem linha)
+  function formCadastroPux(p, d) {
+    var novo = !p.linha, cad = novo ? S.dados.colaboradores.filter(function (c) { return !principalDe(c); }).sort(function (a, b) { return a.nome < b.nome ? -1 : 1; }) : [], quem = novo ? colabDoPux(p.nome) : null;
+    var nomes = d.semCadastro.map(function (x) { return x.nome; }); if (novo && p.nome && nomes.indexOf(p.nome) < 0) nomes.push(p.nome);
+    abrirModal(novo ? 'Incluir puxador' : 'Editar puxador', '<div id="errosForm"></div>' + (novo ? '' : '<p><b>' + esc(p.nome) + '</b><br><small>O nome não muda aqui, porque precisa ser igual ao do formulário dos puxadores.</small></p>') + '<div class="form-grade">' +
+      (novo ? '<div class="campo c6"><label>Quem é (código ou nome do cadastro) *</label><input id="pcQuem" list="dlQuemPux" autocomplete="off" value="' + (quem ? esc(nomeColab(quem)) : '') + '"><datalist id="dlQuemPux">' + cad.map(function (c) { return '<option value="' + esc(nomeColab(c)) + '">'; }).join('') + '</datalist><small id="pcInfo"></small></div>' +
+        '<div class="campo c6"><label>Nome dele no formulário dos puxadores</label><select id="pcNome"></select><small>Precisa ser o mesmo nome do formulário, para as viagens contarem para ele.</small></div>' : '') +
+      '<div class="campo c3"><label>PROMAX *</label><input id="pcPromax" inputmode="numeric" value="' + esc(p.promax || '') + '"></div>' +
+      '<div class="campo c3"><label>' + (p.temCpf ? 'Novo CPF (vazio mantém o atual)' : novo || p.cpfCadastro ? 'CPF (vazio usa o do cadastro)' : 'CPF (falta cadastrar)') + '</label><input id="pcCpf" inputmode="numeric" maxlength="14" autocomplete="off"></div>' +
       '<div class="pux-bloco"><h4>Cidade e valor por viagem</h4><div id="pcCidades"></div><p>' + AVISO_VALOR + '</p></div></div>',
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="pcSalvar">Salvar</button>');
     var precos = {};
-    S.pux.dados.puxadores.forEach(function (x) { (x.cidades || []).forEach(function (c) { if (c.cidade && c.valor && precos[c.cidade] == null) precos[c.cidade] = c.valor; }); });
+    d.puxadores.forEach(function (x) { (x.cidades || []).forEach(function (c) { if (c.cidade && c.valor && precos[c.cidade] == null) precos[c.cidade] = c.valor; }); });
     var bc = blocoCidades($('#pcCidades'), p.cidades || [], precos);
+    if (novo) {
+      var verNomes = function (escolha) {
+        if (!$('#pcNome')) return;
+        $('#pcNome').innerHTML = '<option value="">Igual ao do cadastro</option>' + nomes.map(function (n) { return '<option' + (n === escolha ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+      };
+      var verQuem = function () {
+        var t = R.norm($('#pcQuem').value); quem = cad.filter(function (c) { return R.norm(nomeColab(c)) === t; })[0] || null;
+        $('#pcInfo').textContent = !quem ? (t ? 'Escolha a pessoa na lista.' : '') : R.norm(quem.funcao) === 'PUXADOR' ? '' : 'Na distribuição passa a valer puxador. O cadastro de ' + quem.funcao.toLowerCase() + ' fica guardado como o do RH.';
+        if (!quem) return;
+        $('#pcPromax').value = quem.cod;
+        var sug = nomes.filter(function (n) { return R.nomesConferem(n.split(' - ')[0], quem.nome); }), ig = sug.filter(function (n) { return R.norm(n) === R.norm(quem.nome); }); if (ig.length) sug = ig;
+        if (!p.nome) verNomes(sug.length === 1 ? sug[0] : '');
+      };
+      verNomes(p.nome); verQuem(); $('#pcQuem').addEventListener('input', verQuem);
+      // nomes do formulário nos últimos 90 dias, não só no mês aberto
+      Api.puxadorFicha('0', '').then(function (r) { if (!$('#pcNome')) return; var at = $('#pcNome').value; r.nomes.forEach(function (n) { if (nomes.indexOf(n) < 0) nomes.push(n); }); nomes.sort(); verNomes(at); if (!at) verQuem(); }).catch(function () {});
+      if (!S.fichas) lerFichas().catch(function () {});
+    }
     $('#pcSalvar').addEventListener('click', function () {
-      var b = this, cpf = $('#pcCpf').value.replace(/\D/g, '');
-      if (!$('#pcPromax').value.replace(/\D/g, '')) { errosNoForm('Informe o código PROMAX.'); return; }
+      var b = this, cpf = $('#pcCpf').value.replace(/\D/g, ''), promax = Number($('#pcPromax').value.replace(/\D/g, ''));
+      if (novo && !quem) { errosNoForm('Escolha na lista quem é o puxador. Se a pessoa não aparece, inclua antes em Colaboradores.'); return; }
+      if (!promax) { errosNoForm('Informe o código PROMAX.'); return; }
       if (cpf && cpf.length !== 11) { errosNoForm('O CPF precisa ter 11 números.'); return; }
       if (bc.erro()) { errosNoForm(bc.erro()); return; }
+      var px = novo ? acharColaborador('PUXADOR', promax) : null;
+      if (px && px !== quem && !R.nomesConferem(px.nome, quem.nome)) { errosNoForm('O código ' + promax + ' de puxador já é de ' + px.nome + '.'); return; }
       b.disabled = true;
-      Api.puxadorSalvarCadastro({ linha: p.linha, nome: p.nome, promax: $('#pcPromax').value, cpf: cpf, cidades: bc.ler() }).then(function () { recarregarPux('Puxador alterado.'); }).catch(function (e) { b.disabled = false; errosNoForm(e.message); });
+      var nome = novo ? $('#pcNome').value || quem.nome : p.nome;
+      if (novo && !cpf) cpf = fichaDe(quem).cpf || '';
+      Api.puxadorSalvarCadastro({ linha: p.linha || null, nome: nome, promax: String(promax), cpf: cpf, cidades: bc.ler() }).then(function () {
+        if (!novo) { recarregarPux('Puxador alterado.'); return; }
+        return virarPuxador(quem, promax).then(function () { recarregarPux('Puxador incluído, com cidade e valor.'); })
+          .catch(function (e) { recarregarPux('Puxador incluído. Falta associar o cadastro em Colaboradores: ' + e.message); });
+      }).catch(function (e) { b.disabled = false; errosNoForm(e.message); });
     });
+  }
+  // cria o cadastro de puxador, se faltar, e deixa o de motorista ou ajudante como o do RH
+  function virarPuxador(c, promax) {
+    if (R.norm(c.funcao) === 'PUXADOR') return Promise.resolve();
+    var px = acharColaborador('PUXADOR', promax), novo = { cod: promax, nome: c.nome, funcao: 'PUXADOR', status: c.status || 'Ativo' };
+    return (px ? Promise.resolve() : Api.salvarColaboradores([novo], 'Incluído PUXADOR ' + promax + ' ' + c.nome).then(function () { S.dados.colaboradores.push(novo); px = novo; }))
+      .then(function () { return gravarAssociacao(px, c, false); });
   }
   function tabelaViagensPux(vs, editar, excluidas) {
     if (!vs.length) return '<p class="conf-ajuda">Nenhuma viagem neste mês.</p>';

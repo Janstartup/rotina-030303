@@ -275,6 +275,11 @@
       salvarDb();
       return true;
     },
+    associarColaboradores: function (vale, outro, desfazer) {
+      exigir(['ADMIN', 'GESTOR']);
+      db().colaboradores.forEach(function (c) { if (c.funcao === outro.funcao && Number(c.cod) === Number(outro.cod)) c.associado = desfazer ? '' : vale.funcao + '|' + vale.cod; });
+      salvarDb(); return true;
+    },
     excluirColaborador: function (funcao, cod) {
       var u = exigir(['ADMIN', 'GESTOR']);
       var d = db();
@@ -489,6 +494,7 @@
     salvarColaboradores: function (lista, descricao, fichas, completar) { return chamar('salvarColaboradores', { lista: lista, descricao: descricao, fichas: fichas || [], completar: !!completar }); },
     fichasResumo: function () { return chamar('fichasResumo', {}); },
     fichaColaborador: function (funcao, cod) { return chamar('fichaColaborador', { funcao: funcao, cod: cod }); },
+    associarColaboradores: function (vale, outro, desfazer) { return chamar('associarColaboradores', { vale: vale, outro: outro, desfazer: !!desfazer }); },
     excluirColaborador: function (funcao, cod) { return chamar('excluirColaborador', { funcao: funcao, cod: cod }); },
     fecharCompetencia: function (comp, fechar) { return chamar('fecharCompetencia', { competencia: comp, fechar: fechar }); },
     salvarUsuario: function (u) { return chamar('salvarUsuario', { usuario: u }); },
