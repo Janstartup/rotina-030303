@@ -696,3 +696,16 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .px-ganho { margin: 14px 0 6px; font-size: 13.5px; color: #116b31; }
 .px-tambem { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; font-weight: 600; }
 .px-tambem input { width: auto; }
+
+.modal-caixa.vp-caixa { width: min(1500px, 97vw); }
+.vp-dias { display: flex; gap: 6px; flex-wrap: wrap; }
+.vp-res { margin: 10px 0; } .vp-res label { margin-left: 8px; }
+.vp-rola { overflow: auto; max-height: 58vh; border: 1px solid #cfd6df; }
+.vp-tab { border-collapse: collapse; font-size: 12px; white-space: nowrap; width: 100%; }
+.vp-tab th, .vp-tab td { border: 1px dashed #b8c0ca; padding: 4px 7px; text-align: left; }
+.vp-tab th { position: sticky; top: 0; background: #d9f2d0; }
+.vp-tab .vp-cod { background: #d9f2d0; font-weight: 700; text-align: center; }
+.vp-tab .vp-ok { background: #00b050; font-weight: 700; text-align: center; }
+.vp-tab .vp-ver { background: #f00; color: #fff; font-weight: 700; } .vp-tab .vp-rec { background: #ffe699; font-weight: 700; }
+.vp-tab .vp-aviso td:not([class*="vp-"]) { background: #fdecec; }
+.vp-aviso td:last-child { color: #b91c1c; font-weight: 600; }

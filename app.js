@@ -1909,6 +1909,12 @@
       : S.comp.slice(5, 7) + '- ROTINA 03.03.03 ' + MESES[+S.comp.slice(5, 7) - 1] + '.xlsx';
     gerarExcelRotina(registrosDoPeriodo(), datas, nome, function (r) { return valorTexto(r, colPorK('obs')); });
   }
+  // linhas de um dia na ordem do Excel (nome do motorista)
+  function linhasDoDia(todos, d) {
+    return todos.filter(function (r) { return r.data === d; }).sort(function (a, b) {
+      return R.norm(a.mot_nome) < R.norm(b.mot_nome) ? -1 : R.norm(a.mot_nome) > R.norm(b.mot_nome) ? 1 : 0;
+    });
+  }
   // todos: linhas; datas: um dia por aba; obsDe(r): texto da coluna OBS
   function gerarExcelRotina(todos, datas, nome, obsDe) {
     aviso('Gerando o Excel…');
@@ -1939,9 +1945,7 @@
           c.alignment = { horizontal: [3, 8, 10].indexOf(i + 1) >= 0 ? 'left' : 'center', vertical: 'middle' };
           c.fill = fill(VERDE_CLARO); c.border = borda;
         });
-        var linhas = todos.filter(function (r) { return r.data === d; }).sort(function (a, b) {
-          return R.norm(a.mot_nome) < R.norm(b.mot_nome) ? -1 : R.norm(a.mot_nome) > R.norm(b.mot_nome) ? 1 : 0;
-        });
+        var linhas = linhasDoDia(todos, d);
         // ajudante 4 é raro: só quando o dia tem um, entram as colunas P e Q (A–O continuam iguais ao original)
         var temAj4 = linhas.some(function (r) { return r.aj4_nome || r.aj4_cod != null; });
         if (temAj4) [['AJUDANTE 4', 28.86], ['CÓD. 4', 13]].forEach(function (x, j) {
@@ -3119,10 +3123,10 @@
     var ult = dias[dias.length - 1], e = S.lancExp || { de: ult, ate: ult };
     el.innerHTML = '<div class="lanc-barra lanc-promax"><div class="lanc-promax-tit"><b>Exportar a 03.11.29 já preenchida</b><br><small>Excel no formato da ROTINA, uma aba por dia, sem digitar mapa por mapa.</small></div>' +
       '<label>De<input type="date" id="lpDe" value="' + esc(e.de) + '"></label><label>Até<input type="date" id="lpAte" value="' + esc(e.ate) + '"></label>' +
-      '<button class="btn verde" type="button" id="lpExcel">' + icone('baixar') + 'Exportar Excel Promax</button><div class="lanc-previa" id="lpInfo"></div></div>';
+      '<button class="btn" type="button" id="lpVer">' + icone('lupa') + 'Visualizar</button><button class="btn verde" type="button" id="lpExcel">' + icone('baixar') + 'Exportar Excel Promax</button><div class="lanc-previa" id="lpInfo"></div></div>';
     function info() {
       var p = lancPromax($('#lpDe').value, $('#lpAte').value), n = p.linhas.length;
-      $('#lpExcel').disabled = !n;
+      $('#lpExcel').disabled = $('#lpVer').disabled = !n;
       $('#lpInfo').innerHTML = '<b>' + n + (n === 1 ? ' mapa' : ' mapas') + '</b>' + (p.spot || p.semCarga ? '. Ficam fora: ' + [p.spot && p.spot + ' de spot ou freteiro', p.semCarga && p.semCarga + ' sem carregamento'].filter(Boolean).join(' e ') : '') +
         (p.semMot.length ? '<br>Sem motorista no Promax, vão com o aviso VERIFICAR: ' + esc(p.semMot.join(', ')) : '') +
         (p.semCad.length ? '<br><span class="conf-erro-txt">Códigos fora do cadastro, vão sem o nome: ' + esc(p.semCad.join(', ')) + '</span>' : '');
@@ -3130,12 +3134,47 @@
     }
     ['#lpDe', '#lpAte'].forEach(function (q) { $(q).addEventListener('change', function () { S.lancExp = { de: $('#lpDe').value, ate: $('#lpAte').value }; info(); }); });
     $('#lpExcel').addEventListener('click', function () {
-      var p = info(), ds = {}; if (!p.linhas.length) return;
-      p.linhas.forEach(function (r) { ds[r.data] = 1; }); ds = Object.keys(ds).sort();
-      var dm = function (d) { return R.dataBR(d).slice(0, 5).replace('/', '-'); };
-      gerarExcelRotina(p.linhas.map(function (r) { return LC.saida(r, lancIndice()); }), ds, 'ROTINA PROMAX 031129 ' + dm(ds[0]) + (ds.length > 1 ? ' a ' + dm(ds[ds.length - 1]) : '') + '.xlsx', function (r) { return r.obs; });
+      var x = saida(); if (x.dias.length) baixarPromax(x);
     });
+    $('#lpVer').addEventListener('click', function () { var x = saida(); if (x.dias.length) verPromax(x, x.dias[x.dias.length - 1], false); });
+    function saida() { // o que vai para o Excel
+      var ds = {}, l = info().linhas.map(function (r) { ds[r.data] = 1; return LC.saida(r, lancIndice()); });
+      return { linhas: l, dias: Object.keys(ds).sort() };
+    }
     info();
+  }
+  function baixarPromax(x) {
+    var dm = function (d) { return R.dataBR(d).slice(0, 5).replace('/', '-'); }, ds = x.dias;
+    gerarExcelRotina(x.linhas, ds, 'ROTINA PROMAX 031129 ' + dm(ds[0]) + (ds.length > 1 ? ' a ' + dm(ds[ds.length - 1]) : '') + '.xlsx', function (r) { return r.obs; });
+  }
+  // o que chama a atenção numa linha do Excel, antes de exportar
+  function faltaNoExcel(r) {
+    var f = [];
+    if (r.mot_cod == null) f.push('sem motorista');
+    if (!r.placa) f.push('sem placa');
+    if (r.aj1_cod == null && r.aj2_cod == null) f.push('sem ajudante');
+    ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (r[k + '_cod'] != null && !r[k + '_nome']) f.push('código ' + r[k + '_cod'] + ' fora do cadastro'); });
+    if (/VERIFICAR/.test(r.obs || '')) f.push('VERIFICAR');
+    return f;
+  }
+  // as mesmas linhas, colunas e ordem do Excel, um dia de cada vez
+  function verPromax(x, dia, soAviso) {
+    var todas = linhasDoDia(x.linhas, dia), com = todas.filter(function (r) { return faltaNoExcel(r).length; }), l = soAviso ? com : todas;
+    function c(v) { return '<td>' + esc(v == null ? '' : v) + '</td>'; }
+    function cod(v) { return '<td class="vp-cod">' + esc(v == null ? '' : v) + '</td>'; }
+    abrirModal('Visualizar antes de exportar', '<div class="vp-dias">' + x.dias.map(function (d) { return '<button type="button" class="btn pequeno' + (d === dia ? ' principal' : '') + '" data-vpdia="' + d + '">' + R.dataBR(d).slice(0, 5) + ' · ' + linhasDoDia(x.linhas, d).length + '</button>'; }).join('') + '</div>' +
+      '<p class="vp-res"><b>' + R.dataBR(dia) + ': ' + todas.length + (todas.length === 1 ? ' mapa' : ' mapas') + '</b>, na ordem em que saem no Excel.' + (com.length ? ' <label><input type="checkbox" id="vpSo"' + (soAviso ? ' checked' : '') + '> Mostrar só os que têm algo para conferir (' + com.length + ')</label>' : ' Nenhum com algo para conferir.') + '</p>' +
+      '<div class="vp-rola"><table class="vp-tab"><thead><tr>' + ['MOTORISTA', 'CÓD', 'MOTORISTA 2', 'CÓD 2', 'DATA', 'MAPA', 'PLACA', 'AJUDANTE 1', 'CÓD. 1', 'AJUDANTE 2', 'CÓD. 2', 'AJUDANTE 3', 'CÓD. 3', 'PROMAX', 'OBS', 'Conferir (não vai no Excel)'].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      l.map(function (r) {
+        var f = faltaNoExcel(r);
+        return '<tr' + (f.length ? ' class="vp-aviso"' : '') + '>' + c(r.mot_nome) + cod(r.mot_cod) + c(r.mot2_nome) + cod(r.mot2_cod) + c(R.dataBR(r.data)) + c(r.mapa) + c(r.placa) + c(r.aj1_nome) + cod(r.aj1_cod) + c(r.aj2_nome) + cod(r.aj2_cod) + c(r.aj3_nome) + cod(r.aj3_cod) +
+          '<td class="' + (r.promax === 'OK' ? 'vp-ok' : '') + '">' + (r.promax === 'OK' ? 'OK' : '') + '</td><td class="' + (/VERIFICAR$/.test(r.obs || '') ? 'vp-ver' : r.obs === 'RECARGA' ? 'vp-rec' : '') + '">' + esc(r.obs || '') + '</td><td>' + esc(f.join(', ')) + '</td></tr>';
+      }).join('') + '</tbody></table></div><p class="conf-ajuda">Para mudar um mapa, feche, digite o número dele no Lançamento rápido, clique em Adicionar e arrume na lista. A linha da lista vale no lugar da 03.11.29.</p>',
+      '<button class="btn" data-fechar-modal>Fechar</button><button class="btn verde" id="vpExcel">' + icone('baixar') + 'Exportar Excel Promax' + (x.dias.length > 1 ? ' (' + x.dias.length + ' dias)' : '') + '</button>');
+    $('#modal .modal-caixa').classList.add('larga', 'vp-caixa');
+    $$('[data-vpdia]').forEach(function (b) { b.addEventListener('click', function () { verPromax(x, b.dataset.vpdia, false); }); });
+    if ($('#vpSo')) $('#vpSo').addEventListener('change', function () { verPromax(x, dia, this.checked); });
+    $('#vpExcel').addEventListener('click', function () { fecharModal(); baixarPromax(x); });
   }
   function lancAvisos(r) {
     var L = lanc(), b = LC.buscar(lancIndice(), r.mapa), out = [], f = LC.faltando(r);
@@ -3924,7 +3963,7 @@
     $$('#modalRodape [data-fechar-modal]').forEach(function (b) { b.addEventListener('click', fecharModal); });
     $('#modal').hidden = false;
   }
-  function fecharModal() { $('#modal').hidden = true; $('#modalCorpo').innerHTML = ''; $('#modal .modal-caixa').classList.remove('larga'); }
+  function fecharModal() { $('#modal').hidden = true; $('#modalCorpo').innerHTML = ''; $('#modal .modal-caixa').classList.remove('larga', 'vp-caixa'); }
   function confirmar(msg, rotulo) {
     return new Promise(function (ok) {
       abrirModal('Confirmar', '<p>' + esc(msg) + '</p>', '<button class="btn" id="cfNao">Cancelar</button><button class="btn principal" id="cfSim">' + esc(rotulo || 'OK') + '</button>');
