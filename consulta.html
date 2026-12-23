@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Consulta dos colaboradores — ROTINA 03.03.03</title>
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
   <style>
     body { background: var(--fundo-app); }
     .consulta { max-width: 980px; margin: 16px auto; padding: 0 12px 40px; }
@@ -85,7 +85,7 @@
     </a>
     <section class="card">
       <h2>Consulta da rotina</h2>
-      <p class="sub">Veja todos os mapas, com motorista e ajudantes. Procure pelo seu nome ou código. Se o seu nome está num mapa que você não fez, clique em <b>Erro neste mapa</b> na linha dele.</p>
+      <p class="sub">Veja todos os mapas, com motorista e ajudantes. Procure pelo seu nome ou código. Se o seu nome está num mapa que você não fez, clique em <b>Não fiz este mapa</b> na linha dele. Para outro erro, clique em <b>Erro neste mapa</b>.</p>
       <div class="filtros-c">
         <label>Mês dos mapas (começa e termina)<select id="selComp"></select></label>
         <label>Data<span class="data-linha"><button type="button" class="btn hoje-c" id="btnHoje">Hoje</button><select id="selData"></select></span></label>
@@ -105,10 +105,10 @@
 
   <div class="aviso" id="aviso" hidden></div>
 
-  <script src="config.js?v=22"></script>
+  <script src="config.js?v=23"></script>
   <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="demo-data.js"><\/script>');</script>
-  <script src="regras.js?v=22"></script>
-  <script src="api.js?v=22"></script>
-  <script src="consulta.js?v=22"></script>
+  <script src="regras.js?v=23"></script>
+  <script src="api.js?v=23"></script>
+  <script src="consulta.js?v=23"></script>
 </body>
 </html>

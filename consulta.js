@@ -142,12 +142,12 @@
     h += '<td class="c-operacao"><div class="op1"><span class="rot">Mapa</span> <b>' + esc(l.mapa || '—') + '</b> <span class="sep">·</span> <span class="placa">' + esc(l.placa || '—') + '</span></div></td>';
     h += '<td class="c-obs"><span class="status ' + st + '">' + { ok: '● OK', problema: '● Em verificação' }[st] + '</span>' +
       (l.verificar ? '<div class="motivo">Excel e formulário não batem</div>' : '') + '</td>';
-    h += '<td class="c-acoes">' + botaoChat(l, f) + '</td></tr>';
+    h += '<td class="c-acoes">' + botaoChat(l, f) + botaoChat(l, f, true) + '</td></tr>';
     return h;
   }
 
   // abre o chat com o mapa (e a pessoa, se a busca for de um código que está no mapa)
-  function botaoChat(l, f) {
+  function botaoChat(l, f, naoFiz) {
     if (!C.CHAT_URL) return '';
     var q = new URLSearchParams();
     if (l) {
@@ -155,8 +155,9 @@
       var p = f && f.tipo === 'cod' ? pessoasDa(l).filter(function (x) { return batePessoa(x, f); })[0] : null;
       if (p) { q.set('funcao', p.funcao); q.set('codigo', p.cod); q.set('nome', p.nome); }
     } else if (f && f.tipo === 'cod') q.set('codigo', f.v);
-    q.set('assunto', 'divergencia');
+    q.set('assunto', naoFiz ? 'naofiz' : 'divergencia');
     var url = C.CHAT_URL + (C.CHAT_URL.indexOf('?') >= 0 ? '&' : '?') + q.toString();
+    if (naoFiz) return '<a class="btn btn-chat nao-fiz" href="' + esc(url) + '" target="_blank" rel="noopener" title="Pedir para tirar o seu nome deste mapa">Não fiz este mapa</a>';
     return '<a class="btn btn-chat" href="' + esc(url) + '" target="_blank" rel="noopener" title="Abrir o chat com este mapa">' + (l ? 'Erro neste mapa' : 'Falar no chat') + '</a>';
   }
 })();

@@ -236,6 +236,11 @@
       auditar(u.nome, 'CHAT', 'Pedido ' + protocolo, status + (obs ? ' · ' + obs : '')); salvarDb();
       return { status: status, tratadoEm: p.tratadoEm, tratadoPor: u.nome };
     },
+    pedidosBases: function () { return {}; },
+    agentePainel: function () { throw new Error('O agente só funciona ligado à planilha.'); },
+    agenteAplicar: function () { throw new Error('O agente só funciona ligado à planilha.'); },
+    agenteDecidir: function () { throw new Error('O agente só funciona ligado à planilha.'); },
+    agenteLigar: function () { throw new Error('O agente só funciona ligado à planilha.'); },
     sincronizarFormulario: function () {
       exigir(['ADMIN', 'GESTOR']);
       return { lidas: 0, resumo: null, avisos: [], demo: true };
@@ -480,6 +485,11 @@
     rotinaPublica: function (de, ate) { return chamar('rotinaPublica', { de: de, ate: ate }); },
     importarBase: function (tipo, arquivo, cab, linhas) { return chamar('importarBase', { tipo: tipo, arquivo: arquivo, cab: cab, linhas: linhas }); },
     basesConferencia: function (de, ate) { return chamar('basesConferencia', { de: de, ate: ate }); },
+    pedidosBases: function () { return chamar('pedidosBases', {}); },
+    agentePainel: function () { return chamar('agentePainel', {}); },
+    agenteAplicar: function (r) { return chamar('agenteAplicar', { protocolo: r.protocolo, mapa: r.mapa, assinatura: r.assinatura }); },
+    agenteDecidir: function (id, decisao) { return chamar('agenteDecidir', { id: id, decisao: decisao }); },
+    agenteLigar: function (ligar) { return chamar('agenteLigar', { ligar: ligar }); },
     puxadorConsulta: function (cpf, comp) { return chamar('puxadorConsulta', { cpf: cpf, comp: comp }); },
     puxadorConfirmar: function (cpf, comp, situacao, obs) { return chamar('puxadorConfirmar', { cpf: cpf, comp: comp, situacao: situacao, obs: obs }); },
     puxadoresAdmin: function (comp) { return chamar('puxadoresAdmin', { comp: comp }); },

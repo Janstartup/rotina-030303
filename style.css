@@ -649,3 +649,26 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .lanc-promax { background: #f3f8ee; border-color: #cfe0bf; }
 .lanc-promax input { width: 160px; font-size: 15px; font-weight: 600; } .lanc-promax-tit { align-self: center; font-size: 15px; margin-right: 8px; } .lanc-promax-tit small { color: #555; }
 .placa-de { color: #7a4700; }
+
+/* Central de Mapas: bases do pedido e painel do agente */
+.pelas-bases { background: #eef6ea; border-radius: 6px; padding: 4px 8px; }
+.nao-fez { color: #9b1c1c; }
+.publica .c-acoes .btn-chat { display: flex; justify-content: center; width: fit-content; min-width: 140px; margin-left: auto; }
+.btn-chat.nao-fiz { margin-top: 6px; background: #fff; color: #9b1c1c; border-color: #f5b5b5; }
+.central-abas { display: flex; gap: 6px; margin-bottom: 10px; }
+.central-abas .ativo { background: var(--verde-cab); color: var(--verde-escuro); border-color: #a9d08e; }
+.central-topo[hidden], .central-lista[hidden] { display: none; }
+.ag-topo { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.ag-topo small { display: block; color: var(--cinza-texto); }
+.ag-bases { font-size: 13px; margin: 8px 0 0; }
+.ag-bases .atras { color: #9b1c1c; }
+#painelAgente .chips { padding: 8px 0; }
+#painelAgente .central-lista { max-height: 54vh; }
+.ag-cartao { margin: 0; border-left: 4px solid var(--cinza-linha); }
+.ag-cartao.ag-verde { border-left-color: #38a169; }
+.ag-cartao.ag-amarelo { border-left-color: #e0a800; }
+.ag-cartao.ag-vermelho { border-left-color: #e02424; }
+.ag-motivos { margin: 6px 0 4px; padding-left: 18px; }
+.ag-motivos .ok { color: #2f6b2f; }
+.ag-linha span { display: inline-block; min-width: 52px; font-weight: 700; color: var(--cinza-texto); }
+.ag-linha.novo { background: #f3f9ef; border-radius: 6px; }

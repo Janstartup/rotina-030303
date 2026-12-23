@@ -261,11 +261,18 @@
   }
 
   // ---------- pedidos do chat da Central de Mapas ----------
-  var CHAT_STATUS = { 'PENDENTE': 'Pendente', 'LANÇADO NA ROTINA': 'Lançado na ROTINA', 'RESOLVIDO': 'Resolvido', 'RECUSADO': 'Recusado', 'OK': 'OK' };
+  var CHAT_STATUS = { 'PENDENTE': 'Pendente', 'LANÇADO NA ROTINA': 'Lançado na ROTINA', 'RESOLVIDO': 'Resolvido', 'RECUSADO': 'Recusado', 'OK': 'OK', 'CORRIGIDO PELO AGENTE': 'Corrigido pelo agente, a conferir' };
   R.NOMES_ALERTA.PEDIDO_CHAT = 'Pedido no chat';
   function carregarChat() {
-    return Api.pedidosChat().then(function (c) { S.chat = c; S.chatErro = ''; })
+    return Api.pedidosChat().then(function (c) { S.chat = c; S.chatErro = ''; carregarBasesDosPedidos(c); })
       .catch(function (e) { S.chat = null; S.chatErro = e.message; });
+  }
+  // data, placa e equipe de cada pedido pelas bases, em segundo plano
+  function carregarBasesDosPedidos(chat) {
+    S.chatBases = !Api.pedidosBases ? Promise.resolve() : Api.pedidosBases().then(function (b) {
+      chat.itens.forEach(function (p) { if (b[p.protocolo]) p.base = b[p.protocolo]; });
+      if (S.redesenharCentral) S.redesenharCentral();
+    }).catch(function () { /* sem as bases, vale o que veio no pedido */ });
   }
   function pedidosDoMapa(mapa) {
     if (!S.chat || !mapa) return [];
@@ -296,7 +303,27 @@
       out[x[0]] = { cod: y[x[0] + '_cod'] == null ? null : y[x[0] + '_cod'], nome: y[x[0] + '_nome'] };
     });
     completarMotorista(out);
+    completarPelasBases(out, p);
     return out;
+  }
+  // "não sabe": romaneio online, depois a matriz do dia (só motorista), depois a 03.11.29 (quem escolhe é o servidor)
+  function completarPelasBases(eq, p) {
+    var b = p.base; if (!b) return;
+    if (b.mot && (!eq.mot || (!eq.mot.nome && eq.mot.cod == null))) eq.mot = { cod: b.mot.cod, nome: b.mot.nome, daBase: true };
+    var ja = ['aj1', 'aj2', 'aj3'].map(function (k) { return eq[k]; }).filter(function (x) { return x && (x.nome || x.cod != null); });
+    var sobra = (b.ajs || []).filter(function (a) { return !ja.some(function (x) { return (x.cod != null && a.cod != null) ? Number(x.cod) === Number(a.cod) : R.nomesConferem(x.nome, a.nome); }); });
+    ['aj1', 'aj2'].forEach(function (k) { if (!eq[k] && sobra.length) { var a = sobra.shift(); eq[k] = { cod: a.cod, nome: a.nome, daBase: true }; } });
+  }
+  function naoSabe(t) { t = R.norm(t); return !t || t === 'NAO SABE' || t === 'NAO SEI'; }
+  // o que as bases dizem do mapa do pedido, com a fonte de cada informação
+  function textoBases(p) {
+    var b = p.base, eq = p.equipe || {}, t = [];
+    if (!b) return '';
+    if (b.data) t.push('Data <b>' + R.dataBR(b.data) + '</b> (' + esc(b.dataDe) + ')');
+    else if (p.dataMapa) t.push('Data ' + esc(p.dataMapa) + ' (do pedido, confira)');
+    if (b.mot && naoSabe(eq.mot)) t.push('Motorista <b>' + esc(b.mot.nome || 'cód. ' + b.mot.cod) + '</b> (' + esc([b.motDe].concat(b.avisos || []).join(', ')) + ')');
+    if ((b.ajs || []).length && (naoSabe(eq.aj1) || naoSabe(eq.aj2))) t.push('Ajudantes <b>' + b.ajs.map(function (a) { return esc(a.nome || 'cód. ' + a.cod); }).join(', ') + '</b> (' + esc(b.ajsDe) + ')');
+    return '<div class="pelas-bases">' + (t.length ? 'Pelas bases: ' + t.join(' · ') : 'As bases não têm este mapa') + '</div>';
   }
   // nome escrito diferente no chat (falta sobrenome, letra trocada): usa o motorista do cadastro se só um servir
   function completarMotorista(eq) {
@@ -329,12 +356,36 @@
       '<small>' + esc(p.protocolo) + ' · ' + esc(p.data) + ' ' + esc(p.hora || '') + ' · mapa ' + esc(p.mapa || '—') + '</small>' +
       '<div>Pedido de <b>' + esc(p.nome) + '</b> (' + esc(p.funcao) + ' ' + esc(p.codigo) + ')' + (p.identificado === 'SIM' ? '' : ' · <i>não identificado</i>') + '</div>' +
       ((eq.mot || eq.aj1 || eq.aj2) ? '<div>Equipe informada: Mot. <b>' + esc(eq.mot || '—') + '</b> · Aj.1 <b>' + esc(eq.aj1 || '—') + '</b> · Aj.2 <b>' + esc(eq.aj2 || '—') + '</b></div>' : '') +
+      (p.naoFez ? '<div class="nao-fez">Diz que <b>não fez</b> este mapa</div>' : '') + textoBases(p) +
       (p.descricao ? '<div>💬 "' + esc(p.descricao) + '"</div>' : '') +
       (p.tratadoPor ? '<small>Último tratamento: ' + esc(p.tratadoPor) + ' · ' + esc(p.tratadoEm || '') + '</small>' : '') +
-      (ed ? '<div class="pedido-acoes">' + ((eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') + botoes + '</div>' : '') +
+      (ed ? '<div class="pedido-acoes">' + (p.naoFez ? '<button class="btn pequeno principal" data-ped-tirar="' + esc(p.protocolo) + '">Tirar do mapa</button> ' : (eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') + botoes + '</div>' : '') +
       '</div>';
   }
+  // "não fiz este mapa": tira só essa pessoa da linha
+  function tirarDoMapa(p) {
+    var mapa = (p.mapas || [])[0] || p.mapa, r = registroDoMapa(mapa);
+    if (!r) { aviso('O mapa ' + (mapa || '—') + ' não está na ROTINA deste mês.', 'erro'); return; }
+    var eu = { slot: 'aj', cod: p.codigo === '' ? null : Number(p.codigo), nome: p.nome };
+    var dele = R.equipe(r).filter(function (x) { return R.mesmaPessoa({ slot: 'aj', cod: x.cod, nome: x.nome }, eu); })[0];
+    if (!dele) { aviso(R.primeirosNomes(p.nome) + ' já não está no mapa ' + r.mapa + '.', 'erro'); return; }
+    var novo = copia(r);
+    if (dele.slot === 'mot') {
+      var b = p.base && p.base.mot && !R.mesmaPessoa({ slot: 'aj', cod: p.base.mot.cod, nome: p.base.mot.nome }, eu) ? p.base.mot : { cod: null, nome: '' };
+      novo.mot_cod = b.cod; novo.mot_nome = b.nome;
+      abrirFormRegistro(novo, null, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Motorista trocado: não fez o mapa'); });
+      return;
+    }
+    novo[dele.slot + '_cod'] = null; novo[dele.slot + '_nome'] = '';
+    confirmar('Tirar ' + dele.nome + ' do mapa ' + r.mapa + ' de ' + R.dataBR(r.data) + '?', 'Tirar do mapa').then(function (ok) {
+      if (!ok) return;
+      salvarRegistro(novo, 'Nome retirado do mapa.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Nome retirado do mapa ' + r.mapa); });
+    });
+  }
   function ligarPedidos(raiz, r0) {
+    $$('[data-ped-tirar]', raiz).forEach(function (b) {
+      b.addEventListener('click', function () { var p = S.chat.itens.filter(function (i) { return i.protocolo === b.dataset.pedTirar; })[0]; if (p) tirarDoMapa(p); });
+    });
     $$('[data-ped-status]', raiz).forEach(function (b) {
       b.addEventListener('click', function () {
         var x = b.dataset.pedStatus.split('|'), p = S.chat.itens.filter(function (i) { return i.protocolo === x[0]; })[0];
@@ -345,24 +396,31 @@
       b.addEventListener('click', function () {
         var p = S.chat.itens.filter(function (i) { return i.protocolo === b.dataset.pedUsar; })[0];
         if (!p) return;
-        var eq = equipeDoPedido(p);
-        var r = r0 !== undefined ? r0 : registroDoMapa(p.mapa);
-        if (r) { // linha já existe: troca a equipe
-          var novo = copia(r);
-          ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { novo[k + '_cod'] = eq[k].cod; novo[k + '_nome'] = eq[k].nome; } });
-          if (!novo.placa) novo.placa = placaDoMapa(novo, p.placa).placa;
-          if (R.validarRegistro(novo, S.cad).length) { // falta algo (ex.: placa): abre para completar em vez de só dar erro
-            abrirFormRegistro(novo, { _placa: p.placa }, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
-            return;
-          }
-          salvarRegistro(novo, 'Equipe do pedido aplicada.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
-        } else { // mapa não está na rotina: abre o formulário já preenchido
-          var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: eq._data || R.brParaISO(p.dataMapa) || R.brParaISO(p.data), placa: eq._placa || '', _placa: p.placa };
-          ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
-          abrirFormRegistro(null, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Linha criada pelo site da ROTINA'); });
-        }
+        b.disabled = true;
+        (S.chatBases || Promise.resolve()).then(function () { b.disabled = false; usarPedido(p, r0); });
       });
     });
+  }
+  function usarPedido(p, r0) {
+    var eq = equipeDoPedido(p);
+    var r = r0 !== undefined ? r0 : registroDoMapa(p.mapa);
+    if (r) { // linha já existe: troca a equipe
+      var novo = copia(r);
+      ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) {
+        if (!eq[k] || (eq[k].daBase && (r[k + '_nome'] || r[k + '_cod'] != null))) return; // o que o pedido não sabe não troca o que já está na linha
+        novo[k + '_cod'] = eq[k].cod; novo[k + '_nome'] = eq[k].nome;
+      });
+      if (!novo.placa) novo.placa = placaDoMapa(novo, p.placa).placa;
+      if (R.validarRegistro(novo, S.cad).length) { // falta algo (ex.: placa): abre para completar em vez de só dar erro
+        abrirFormRegistro(novo, { _placa: p.placa }, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
+        return;
+      }
+      salvarRegistro(novo, 'Equipe do pedido aplicada.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
+    } else { // mapa não está na rotina: abre o formulário já preenchido
+      var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: (p.base && p.base.data) || eq._data || R.brParaISO(p.dataMapa) || R.brParaISO(p.data), _data: (p.base && p.base.data) ? 'Data: ' + p.base.dataDe : p.dataMapa ? 'Data do pedido, confira' : 'Dia do pedido, confira a data do mapa', placa: eq._placa || '', _placa: p.placa || (p.base && p.base.placa) };
+      ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
+      abrirFormRegistro(null, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Linha criada pelo site da ROTINA'); });
+    }
   }
 
   function pedidosPendentes() { return S.chat ? S.chat.itens.filter(function (p) { return p.status === 'PENDENTE'; }) : []; }
@@ -383,6 +441,7 @@
       return;
     }
     abrirModal('Central de Mapas — pedidos do chat',
+      (perfil() === 'ADMIN' || perfil() === 'GESTOR' ? '<div class="central-abas"><button class="btn pequeno ativo" data-central="pedidos">Pedidos</button><button class="btn pequeno" data-central="agente">Agente</button></div><div id="painelAgente" hidden></div>' : '') +
       '<div class="central-topo"><div class="chips" id="chatFiltros"></div>' +
       '<label class="f-caixa busca">' + icone('lupa') + '<input id="chatBusca" placeholder="Buscar protocolo, nome, código ou mapa…"></label></div>' +
       '<div id="chatLista" class="central-lista"></div>',
@@ -391,7 +450,7 @@
     function desenhar() {
       var todos = S.chat.itens, cont = {};
       todos.forEach(function (p) { cont[p.status] = (cont[p.status] || 0) + 1; });
-      var ops = [['PENDENTE', 'Pendentes'], ['LANÇADO NA ROTINA', 'Lançados'], ['RESOLVIDO', 'Resolvidos'], ['RECUSADO', 'Recusados'], ['TODOS', 'Todos']];
+      var ops = [['PENDENTE', 'Pendentes'], ['CORRIGIDO PELO AGENTE', 'A conferir'], ['LANÇADO NA ROTINA', 'Lançados'], ['RESOLVIDO', 'Resolvidos'], ['RECUSADO', 'Recusados'], ['TODOS', 'Todos']];
       $('#chatFiltros').innerHTML = ops.map(function (o) {
         var n = o[0] === 'TODOS' ? todos.length : (cont[o[0]] || 0) + (o[0] === 'RESOLVIDO' ? (cont.OK || 0) : 0);
         return '<button class="chip' + (filtro === o[0] ? ' ativo' : '') + (o[0] === 'PENDENTE' && n ? ' alerta' : '') + '" data-f="' + o[0] + '">' + o[1] + '<span class="n">' + n + '</span></button>';
@@ -416,7 +475,98 @@
     }
     $('#chatBusca').addEventListener('input', function () { busca = this.value; desenhar(); });
     S.redesenharCentral = function () { if (!$('#modal').hidden && $('#chatLista')) desenhar(); };
+    $$('[data-central]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ag = b.dataset.central === 'agente';
+        $$('[data-central]').forEach(function (x) { x.classList.toggle('ativo', x === b); });
+        $('#painelAgente').hidden = !ag; $('.central-topo').hidden = ag; $('#chatLista').hidden = ag;
+        if (ag) carregarAgente(); else desenhar();
+      });
+    });
     desenhar();
+  }
+
+  // ---------- agente da Central: três filas e histórico ----------
+  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Esperando a sua aprovação'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['HISTORICO', 'Histórico', '']];
+  var AG_ACAO = { INCLUIR: 'Incluir o mapa', ALTERAR: 'Corrigir a equipe', RETIRAR: 'Tirar a pessoa', FECHAR: 'Só fechar o pedido', HUMANO: 'Precisa de uma pessoa', NADA: 'Não mexer' };
+  function carregarAgente() {
+    var el = $('#painelAgente'); if (!el) return;
+    el.innerHTML = '<p class="sem-dados">Conferindo os pedidos com as bases…</p>';
+    return Api.agentePainel().then(function (d) { S.agente = d; desenharAgente(); }).catch(function (e) { if (el.isConnected) el.innerHTML = '<div class="erros-form">' + esc(e.message) + '</div>'; });
+  }
+  function desenharAgente() {
+    var el = $('#painelAgente'), d = S.agente; if (!el || !d) return;
+    var fila = S.agFila || 'VERDE', cont = { HISTORICO: d.historico.length };
+    d.itens.forEach(function (r) { cont[r.fila] = (cont[r.fila] || 0) + 1; });
+    var atras = d.bases.filter(function (b) { return b.atrasada; });
+    var h = '<div class="ag-topo"><div><b>' + (d.ligado ? '● Agente ligado' : '○ Agente desligado: só simulação, nada muda sozinho') + '</b>' + (d.ultimaRodada ? '<small>Última rodada: ' + esc(dataHoraBR(d.ultimaRodada)) + '</small>' : '') + '</div>' +
+      '<div><button class="btn pequeno" id="agAtualizar">Atualizar</button> ' + (perfil() === 'ADMIN' ? '<button class="btn pequeno' + (d.ligado ? ' perigo' : ' principal') + '" id="agLigar">' + (d.ligado ? 'Desligar' : 'Ligar o agente') + '</button>' : '') + '</div></div>' +
+      (d.parado.length ? '<div class="erros-form"><b>Agente parado:</b> ' + esc(d.parado.join('; ')) + '. Importe o arquivo na Conferência.</div>' : '') +
+      '<p class="ag-bases">' + d.bases.map(function (b) { return esc(b.nome) + ' até <b' + (b.atrasada ? ' class="atras"' : '') + '>' + (b.ultimo ? R.dataBR(b.ultimo).slice(0, 5) : 'nenhum dia') + '</b>'; }).join(' · ') + '</p>' +
+      '<div class="chips">' + FILAS.map(function (f) { return '<button class="chip ag-' + f[0].toLowerCase() + (fila === f[0] ? ' ativo' : '') + '" data-ag="' + f[0] + '">' + f[1] + '<span class="n">' + (cont[f[0]] || 0) + '</span></button>'; }).join('') + '</div><div class="central-lista">';
+    if (fila === 'HISTORICO') h += d.historico.length ? d.historico.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhuma correção ainda.</p>';
+    else {
+      var l = d.itens.filter(function (r) { return r.fila === fila; });
+      h += l.length ? l.map(function (r) { return cartaoAgente(r, d.itens.indexOf(r)); }).join('') : '<p class="sem-dados">Nenhum pedido nesta fila.</p>';
+    }
+    el.innerHTML = h + '</div>';
+    $$('[data-ag]', el).forEach(function (b) { b.addEventListener('click', function () { S.agFila = b.dataset.ag; desenharAgente(); }); });
+    $('#agAtualizar').addEventListener('click', carregarAgente);
+    if ($('#agLigar')) $('#agLigar').addEventListener('click', function () {
+      if (!d.ligado && !window.confirm('Ligar o agente? A cada 10 minutos ele corrige sozinho os pedidos da fila verde. Tudo fica no histórico, com Desfazer.')) return;
+      Api.agenteLigar(!d.ligado).then(function () { aviso(d.ligado ? 'Agente desligado.' : 'Agente ligado.', 'ok'); carregarAgente(); }).catch(falhou);
+    });
+    $$('[data-ag-aplicar]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var r = d.itens[Number(b.dataset.agAplicar)]; b.disabled = true;
+        Api.agenteAplicar(r).then(function () { aviso(r.mapa + ': ' + AG_ACAO[r.acao].toLowerCase() + ', feito.', 'ok'); return depoisDoAgente(); }).catch(function (e) { b.disabled = false; falhou(e); });
+      });
+    });
+    $$('[data-ag-mao]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var r = d.itens[Number(b.dataset.agMao)], p = S.chat.itens.filter(function (x) { return x.protocolo === r.protocolo; })[0];
+        var linha = registroDoMapa(r.mapa), fim = function () { if (p) mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Feito à mão pelo painel do agente'); };
+        if (linha) abrirFormRegistro(r.depois ? Object.assign(copia(linha), camposEquipe(r.depois)) : copia(linha), null, fim);
+        else abrirFormRegistro(null, r.depois ? Object.assign({}, r.depois) : { mapa: r.mapa, data: r.data || (p && R.brParaISO(p.dataMapa)) || '' }, fim);
+      });
+    });
+    $$('[data-ag-recusar]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var r = d.itens[Number(b.dataset.agRecusar)], l = [r.protocolo].concat(r.repetidos || []).map(function (k) { return S.chat.itens.filter(function (x) { return x.protocolo === k; })[0]; }).filter(Boolean);
+        if (!window.confirm('Recusar o pedido de ' + r.pessoa + ' (mapa ' + (r.mapa || '—') + ')?')) return;
+        l.reduce(function (a, p) { return a.then(function () { return mudarStatusPedido(p, 'RECUSADO', 'Recusado no painel do agente'); }); }, Promise.resolve()).then(carregarAgente);
+      });
+    });
+    $$('[data-ag-dec]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var x = b.dataset.agDec.split('|'); b.disabled = true;
+        Api.agenteDecidir(x[0], x[1]).then(function () { aviso(x[1] === 'APROVAR' ? 'Correção aprovada.' : 'Correção desfeita.', 'ok'); return depoisDoAgente(); }).catch(function (e) { b.disabled = false; falhou(e); });
+      });
+    });
+  }
+  function camposEquipe(o) { var c = { placa: o.placa, data: o.data }; ['mot', 'mot2', 'aj1', 'aj2', 'aj3', 'aj4'].forEach(function (k) { c[k + '_cod'] = o[k + '_cod']; c[k + '_nome'] = o[k + '_nome']; }); return c; }
+  function dataHoraBR(t) { t = String(t || ''); return R.dataBR(t.slice(0, 10)) + ' ' + t.slice(11, 16); }
+  // a linha mudou no servidor: recarrega a rotina e os pedidos e volta para o painel
+  function depoisDoAgente() {
+    return carregar().then(function () { irPara(S.tela); return carregarAgente(); });
+  }
+  function cartaoAgente(r, i) {
+    var pode = r.fila !== 'VERMELHO' && r.acao !== 'HUMANO' && r.acao !== 'NADA', rot = { INCLUIR: 'Incluir mapa', ALTERAR: 'Aplicar correção', RETIRAR: 'Tirar do mapa', FECHAR: 'Fechar pedido' }[r.acao];
+    return '<div class="pedido ag-cartao ag-' + r.fila.toLowerCase() + '"><div class="pedido-topo"><b>Mapa ' + esc(r.mapa || '—') + ' · ' + esc(r.pessoa) + ' (' + esc(r.funcao) + ' ' + esc(r.codigo) + ')</b><span class="st">' + AG_ACAO[r.acao] + '</span></div>' +
+      '<small>' + esc(r.tipo) + ' · ' + esc(r.protocolo) + ' · ' + esc(r.quando) + (r.repetidos.length ? ' · pedido repetido ' + (r.repetidos.length + 1) + ' vezes' : '') + '</small>' +
+      (r.descricao ? '<div>💬 "' + esc(r.descricao) + '"</div>' : '') +
+      '<ul class="ag-motivos">' + r.motivos.map(function (m) { return '<li>' + esc(m.charAt(0).toUpperCase() + m.slice(1)) + '</li>'; }).join('') + r.confirmado.map(function (m) { return '<li class="ok">' + esc(m) + '</li>'; }).join('') + '</ul>' +
+      (r.textoAntes ? '<div class="ag-linha"><span>Hoje</span>' + esc(r.textoAntes) + '</div>' : r.acao === 'INCLUIR' ? '<div class="ag-linha"><span>Hoje</span>não está na ROTINA</div>' : '') +
+      (r.textoDepois ? '<div class="ag-linha novo"><span>Fica</span>' + esc(r.textoDepois) + '</div>' + (r.acao === 'INCLUIR' ? '<small>Data: ' + esc(r.dataDe) + (r.placaDe ? ' · Placa: ' + esc(r.placaDe) : '') + '</small>' : '') : '') +
+      '<div class="pedido-acoes">' + (pode ? '<button class="btn pequeno principal" data-ag-aplicar="' + i + '">' + rot + '</button>' : '') +
+      (r.mapa && r.acao !== 'FECHAR' ? '<button class="btn pequeno" data-ag-mao="' + i + '">Fazer à mão</button>' : '') + '<button class="btn pequeno perigo" data-ag-recusar="' + i + '">Recusar</button></div></div>';
+  }
+  function cartaoHistorico(h) {
+    var sit = { 'A CONFERIR': 'Corrigido pelo agente, a conferir', APROVADO: 'Aprovado', DESFEITO: 'Desfeito' }[h.situacao] || h.situacao;
+    return '<div class="pedido ag-cartao"><div class="pedido-topo"><b>Mapa ' + esc(h.mapa) + ' · ' + esc(h.pessoa) + '</b><span class="st">' + esc(sit) + '</span></div>' +
+      '<small>' + esc(AG_ACAO[h.acao] || h.acao) + ' · ' + esc(h.protocolo) + ' · ' + esc(dataHoraBR(h.quando)) + ' por ' + esc(h.quem) + (h.decidido_em && h.situacao !== 'A CONFERIR' ? ' · ' + esc(sit.toLowerCase()) + ' por ' + esc(h.decidido_por) + ' em ' + esc(dataHoraBR(h.decidido_em)) : '') + '</small>' +
+      '<div>' + esc(h.motivo) + '</div>' + (h.textoAntes ? '<div class="ag-linha"><span>Antes</span>' + esc(h.textoAntes) + '</div>' : '') + (h.textoDepois ? '<div class="ag-linha novo"><span>Depois</span>' + esc(h.textoDepois) + '</div>' : '') +
+      (h.situacao === 'DESFEITO' ? '' : '<div class="pedido-acoes">' + (h.situacao === 'A CONFERIR' ? '<button class="btn pequeno principal" data-ag-dec="' + esc(h.id) + '|APROVAR">Aprovar</button>' : '') + '<button class="btn pequeno perigo" data-ag-dec="' + esc(h.id) + '|DESFAZER">Desfazer</button></div>') + '</div>';
   }
 
   // Copiar imagem: desenha a lista que está na tela (sem PROMAX) e copia para colar no WhatsApp
@@ -1429,7 +1579,7 @@
   // ---------- formulário de inclusão / edição ----------
   function abrirFormRegistro(r0, preenchido, depoisDeSalvar) {
     var novo = !r0;
-    var r = r0 ? copia(r0) : Object.assign(R.registroVazio(), { data: S.aba || R.hojeISO(), origem: 'MANUAL' }, preenchido || {}, { _placa: undefined });
+    var r = r0 ? copia(r0) : Object.assign(R.registroVazio(), { data: S.aba || R.hojeISO(), origem: 'MANUAL' }, preenchido || {}, { _placa: undefined, _data: undefined });
     var doPedido = (preenchido && preenchido._placa) || '';
     function campoPessoa(k, rot) {
       var lista = k.indexOf('mot') === 0 ? 'dlMotoristas' : 'dlAjudantes';
@@ -1470,6 +1620,21 @@
         if (t[k + '_cod'] != null) { alvo.value = t[k + '_cod']; inp.value = t[k + '_nome']; }
       });
     });
+    // data pela emissão da 03.11.20 assim que o mapa é digitado; o que foi digitado à mão não muda
+    var iData = $('[data-k="data"]', corpoEl), deData = document.createElement('small'), dataMao = false;
+    deData.className = 'placa-de'; iData.parentNode.appendChild(deData);
+    deData.textContent = (preenchido && preenchido._data) || '';
+    iData.addEventListener('change', function () { dataMao = true; deData.textContent = ''; });
+    function completarData() {
+      var b = S.conf && S.conf.dados ? LC.buscar(lancIndice(), R.normMapa($('[data-k="mapa"]', corpoEl).value)) : null;
+      if (!b || !b.data) return;
+      var de = b.emissao ? 'emissão da 03.11.20' : 'matriz ou 03.11.29';
+      if (iData.value === b.data) { deData.textContent = 'Data: ' + de; return; }
+      if (novo && !dataMao) { iData.value = b.data; deData.textContent = 'Data: ' + de; }
+      else deData.textContent = 'Na ' + de + ' este mapa é de ' + R.dataBR(b.data);
+    }
+    $('[data-k="mapa"]', corpoEl).addEventListener('change', completarData);
+    completarData();
     // preenche a placa sozinho e acompanha a troca de motorista; o que foi digitado à mão não muda
     function completarPlaca() {
       function v(k) { return $('[data-k="' + k + '"]', corpoEl).value; }
@@ -1486,7 +1651,7 @@
     }
     $$('[data-k="data"], [data-k="mapa"], [data-k="placa"], [data-k="mot_cod"], [data-k="mot_nome"]', corpoEl).forEach(function (i) { i.addEventListener('change', completarPlaca); });
     completarPlaca();
-    if (S.conf && S.conf.carregando && S.conf.promessa) S.conf.promessa.then(function () { if (iPlaca.isConnected) completarPlaca(); });
+    if (S.conf && S.conf.carregando && S.conf.promessa) S.conf.promessa.then(function () { if (iPlaca.isConnected) { completarData(); completarPlaca(); } });
     $('#btnSalvarForm').addEventListener('click', function () {
       $$('[data-k]', corpoEl).forEach(function (inp) {
         var k = inp.dataset.k, v = inp.value;
