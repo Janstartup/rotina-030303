@@ -289,7 +289,7 @@
           out[k] = { cod: reg[k + '_cod'], nome: reg[k + '_nome'] };
         });
         if (!out.aj3 || (!out.aj3.nome && out.aj3.cod == null)) delete out.aj3;
-        completarMotorista(out);
+        completarMotorista(out); completarCodigos(out, p);
         out._data = reg.data; out._placa = reg.placa;
         return out;
       }
@@ -304,6 +304,7 @@
     });
     completarMotorista(out);
     completarPelasBases(out, p);
+    completarCodigos(out, p);
     return out;
   }
   // "não sabe": romaneio online, depois a matriz do dia (só motorista), depois a 03.11.29 (quem escolhe é o servidor)
@@ -330,6 +331,36 @@
   function completarMotorista(eq) {
     var c = eq.mot && eq.mot.cod == null && / /.test(R.norm(eq.mot.nome)) && motoristaDoNome(eq.mot.nome);
     if (c) eq.mot = { cod: c.cod, nome: c.nome };
+  }
+  // quem ficou só com o nome ganha o código: a própria pessoa do pedido, depois as bases do mapa, depois o cadastro
+  // (o cadastro e o Promax cortam o fim dos nomes compridos: "VILLARROE" é "VILLARROEL")
+  function completarCodigos(eq, p) {
+    var daBase = confirmadosDoMapa(p);
+    ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) {
+      var x = eq[k], t = x && R.norm(x.nome); if (!t || x.cod != null) return;
+      function serve(c) { var n = R.norm(c.nome); return n.indexOf(' ') > 0 && t.indexOf(' ') > 0 && (n.indexOf(t) === 0 || t.indexOf(n) === 0); }
+      var slot = k.indexOf('mot') === 0 ? 'MOT' : 'AJ', eu = p.identificado === 'SIM' && p.codigo !== '' && serve({ nome: p.nome }) && R.porCodigo(S.cad, Number(p.codigo), /^MOT/.test(R.norm(p.funcao)) ? 'MOT' : 'AJ');
+      var l = eu && serve(eu) ? [eu] : slot === 'AJ' ? daBase.filter(function (a) { return a.cod != null && serve(a); }) : [];
+      if (!l.length) l = S.cad.lista.filter(function (c) { return c.funcao === (slot === 'MOT' ? 'MOTORISTA' : 'AJUDANTE') && serve(c); });
+      if (l.length === 1) { x.cod = Number(l[0].cod); x.nome = l[0].nome; }
+    });
+  }
+  // ajudantes do mapa nas bases: o que veio com o pedido, senão a 03.11.29
+  function confirmadosDoMapa(p) {
+    if (p.base && (p.base.ajs || []).length) return p.base.ajs;
+    var b = S.conf && S.conf.dados ? LC.buscar(lancIndice(), String(p.mapa || '').replace(/\D/g, '')) : null;
+    return ((b && b.pxAjs) || []).filter(Boolean).map(function (cod) { var c = R.porCodigo(S.cad, cod, 'AJ'); return { cod: cod, nome: c ? c.nome : '' }; });
+  }
+  // ajudante em branco no pedido não tira da linha quem as bases confirmam junto com os que ele informou
+  function manterConfirmados(novo, p) {
+    var ajs = R.ajudantes(novo), base = confirmadosDoMapa(p);
+    function igual(a, b) { return a.cod != null && b.cod != null ? Number(a.cod) === Number(b.cod) : R.nomesConferem(a.nome, b.nome); }
+    if (!ajs.every(function (a) { return base.some(function (b) { return igual(a, b); }); })) return;
+    base.forEach(function (b) {
+      var vago = ['aj1', 'aj2'].filter(function (k) { return !novo[k + '_nome'] && novo[k + '_cod'] == null; })[0];
+      if (!vago || R.ajudantes(novo).some(function (a) { return igual(a, b); }) || (novo.mot2_nome && R.nomesConferem(novo.mot2_nome, b.nome))) return;
+      novo[vago + '_cod'] = b.cod == null ? null : Number(b.cod); novo[vago + '_nome'] = b.nome;
+    });
   }
   function mudarStatusPedido(p, status, obs) {
     return Api.statusChat(p.protocolo, status, obs || '').then(function (r) {
@@ -397,8 +428,8 @@
       b.addEventListener('click', function () {
         var p = S.chat.itens.filter(function (i) { return i.protocolo === b.dataset.pedUsar; })[0];
         if (!p) return;
-        b.disabled = true;
-        (S.chatBases || Promise.resolve()).then(function () { b.disabled = false; usarPedido(p, r0); });
+        var rotulo = b.textContent; b.disabled = true; b.textContent = 'Conferindo nas bases…';
+        Promise.all([S.chatBases, carregarConferencia()]).then(function () { b.disabled = false; b.textContent = rotulo; usarPedido(p, r0); });
       });
     });
   }
@@ -411,12 +442,20 @@
         if (!eq[k] || (eq[k].daBase && (r[k + '_nome'] || r[k + '_cod'] != null))) return; // o que o pedido não sabe não troca o que já está na linha
         novo[k + '_cod'] = eq[k].cod; novo[k + '_nome'] = eq[k].nome;
       });
+      manterConfirmados(novo, p);
       if (!novo.placa) novo.placa = placaDoMapa(novo, p.placa).placa;
-      if (R.validarRegistro(novo, S.cad).length) { // falta algo (ex.: placa): abre para completar em vez de só dar erro
+      // pedido do gestor: usar a equipe já deixa PROMAX OK e status OK
+      var nota = obsStatus(r).nota;
+      novo.promax = 'OK'; novo.obs = montarObs('OK', /RECARGA/.test(R.norm(r.obs)) ? 'RECARGA' : /VERIFICAR/.test(R.norm(nota)) ? '' : nota);
+      var semCod = R.equipe(novo).some(function (x) { return x.cod == null; });
+      if (semCod) aviso('Não achei o código de alguém da equipe no cadastro. Complete e salve.', 'erro');
+      if (semCod || R.validarRegistro(novo, S.cad).length) { // falta algo (ex.: placa): abre para completar em vez de só dar erro
         abrirFormRegistro(novo, { _placa: p.placa }, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
         return;
       }
-      salvarRegistro(novo, 'Equipe do pedido aplicada.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
+      var c = S.conf && S.conf.dados ? CF.compararPromax(novo, lancIndice().promax) : null;
+      salvarRegistro(novo, 'Equipe do pedido aplicada, com PROMAX e status OK.').then(function () { return mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); })
+        .then(function () { if (c && c.st !== 'OK') aviso('Mapa ' + novo.mapa + ' ficou com PROMAX OK, mas na 03.11.29 está diferente: ' + c.txt + '.', 'erro'); });
     } else { // mapa não está na rotina: abre o formulário já preenchido
       var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: (p.base && p.base.data) || eq._data || R.brParaISO(p.dataMapa) || R.brParaISO(p.data), _data: (p.base && p.base.data) ? 'Data: ' + p.base.dataDe : p.dataMapa ? 'Data do pedido, confira' : 'Dia do pedido, confira a data do mapa', placa: eq._placa || '', _placa: p.placa || (p.base && p.base.placa) };
       ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
