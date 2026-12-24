@@ -11,7 +11,7 @@
   var R = raiz.Regras;
   var CAMPOS = [
     ['cpf', 'CPF'], ['rg', 'RG'], ['cnh', 'CNH'], ['cnh_validade', 'Validade da CNH'], ['admissao', 'Admissão'], ['inativacao', 'Inativação'],
-    ['celular', 'Celular'], ['supervisor', 'Supervisor de rota'], ['jornada', 'Jornada'], ['tipo', 'Tipo'], ['cluster', 'Cluster'], ['padronizada', 'Equipe padronizada']
+    ['celular', 'Celular'], ['supervisor', 'Supervisor de rota (1 Dourados, 2 interior)'], ['cidade', 'Cidade do motorista ou ajudante'], ['jornada', 'Jornada'], ['tipo', 'Tipo'], ['cluster', 'Cluster'], ['padronizada', 'Equipe padronizada']
   ];
   var DATAS = ['cnh_validade', 'admissao', 'inativacao'];
   function chave(t) { return R.norm(t).replace(/[^A-Z0-9]/g, ''); }
@@ -30,6 +30,7 @@
     if (/INATIVACAO|DEMISS|DESLIG/.test(h)) return 'inativacao';
     if (/CELULAR|TELEFONE|^FONE/.test(h)) return 'celular';
     if (/SUPERV/.test(h)) return 'supervisor';
+    if (/^CIDADE(ATENDIMENTO|DEATENDIMENTO)?$/.test(h)) return 'cidade';
     if (/JORNADA/.test(h)) return 'jornada';
     if (/CLUSTER/.test(h)) return 'cluster';
     if (/PADRONIZ/.test(h)) return 'padronizada';
@@ -63,6 +64,7 @@
     if (campo === 'cnh') { v = digitos(v); return Number(v) ? v : ''; }
     if (campo === 'rg') return /[1-9]/.test(v) ? v.replace(/^0+(?=\d)/, '') : '';
     if (campo === 'celular') return Number(digitos(v)) ? v : '';
+    if (campo === 'cidade') return v.toUpperCase().replace(/\s+/g, ' ');
     if (campo === 'padronizada') return /^(S|SIM|X|1)$/.test(R.norm(v)) ? 'SIM' : '';
     return /^0+$/.test(v) ? '' : v;
   }

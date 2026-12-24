@@ -77,7 +77,8 @@
       leitor.onerror = function () { falha(new Error('Não consegui ler ' + arquivo.name)); };
       leitor.onload = function () {
         try {
-          if (/\.(csv|txt)$/i.test(arquivo.name)) { ok([{ aba: '', linhas: lerCsv(decodificar(leitor.result)) }]); return; }
+          var ini = new Uint8Array(leitor.result, 0, Math.min(2, leitor.result.byteLength)), ehExcel = ini[0] === 0x50 && ini[1] === 0x4B; // o BEES baixa Excel com o nome .csv
+          if (/\.(csv|txt)$/i.test(arquivo.name) && !ehExcel) { ok([{ aba: '', linhas: lerCsv(decodificar(leitor.result)) }]); return; }
           if (!raiz.XLSX) throw new Error('a biblioteca de Excel não carregou (sem internet?)');
           var wb = raiz.XLSX.read(new Uint8Array(leitor.result), { type: 'array', cellDates: !cru });
           ok(wb.SheetNames.map(function (n) {

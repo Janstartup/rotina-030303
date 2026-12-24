@@ -712,3 +712,12 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .vp-tab .vp-aviso .vp-txt { background: #fdecec; }
 .vp-tab .vp-marca { text-align: center; } .vp-tab .vp-marca input { width: 18px; height: 18px; margin: 0; cursor: pointer; }
 .vp-esp { flex: 1; }
+
+/* ---------- remuneração por caixas ---------- */
+.rm-barra { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin: 4px 0 12px; }
+.rm-barra .chips { padding: 0; }
+.rm-barra input { font: 14px var(--fonte); padding: 8px 12px; min-width: 240px; border: 1px solid var(--linha-card); border-radius: 9px; background: #fff; }
+.rm-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.rm-kpis .cartao b { font-size: 20px; white-space: nowrap; }
+@media (max-width: 1100px) { .rm-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .rm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
