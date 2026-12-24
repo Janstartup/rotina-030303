@@ -3074,7 +3074,7 @@
   function telaVerMapa() {
     carregarConferencia();
     $('#conteudo').innerHTML = '<div class="pagina lanc"><h2 style="margin:0;font-size:18px">Conferir mapa</h2>' +
-      '<p class="conf-ajuda" style="margin-bottom:10px">Digite só o número do mapa. Aqui nada é lançado nem alterado.</p>' +
+      '<p class="conf-ajuda" style="margin-bottom:10px">Digite só o número do mapa. A placa da <b>matriz</b> é comparada com os outros arquivos importados. Aqui nada é lançado nem alterado.</p>' +
       '<div class="lanc-barra"><label>Mapa<input id="vmMapa" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" value="' + esc(S.verMapa || '') + '"></label></div>' +
       '<div id="vmRes" aria-live="polite"></div></div>';
     var i = $('#vmMapa');
@@ -3085,9 +3085,10 @@
     i.addEventListener('focus', function () { i.select(); });
     verMapa(); i.focus();
   }
-  function verMapa() {
-    var el = $('#vmRes'), m = S.verMapa || ''; if (!el) return;
-    if (m.length !== 6) { el.innerHTML = ''; return; }
+  function verMapa() { if ($('#vmRes')) $('#vmRes').innerHTML = conferirMapa(S.verMapa || ''); }
+  // a mesma conferência aparece na página Conferir mapa e no Lançamento rápido
+  function conferirMapa(m) {
+    if (m.length !== 6) return '';
     var r = registroDoMapa(m), lendo = !S.conf || S.conf.carregando, erro = S.conf && S.conf.erro;
     var ix = lancIndice(), b = lendo || erro ? null : LC.buscar(ix, m), px = b && ix.promax.mapas[m], c = null, selo = '';
     function pes(cod, nome) { return cod != null || nome ? (cod != null ? '<b>' + esc(cod) + '</b> - ' : '') + esc(nome || '(fora do cadastro)') : ''; }
@@ -3106,12 +3107,34 @@
     }
     if (b && b.fora) selo += ' <span class="conf-tag">' + esc(b.fora) + ', não entra na ROTINA</span>';
     if (b && b.recarga) selo += ' <span class="conf-tag">RECARGA</span>';
-    el.innerHTML = '<p class="vm-tit"><b>Mapa ' + esc(m) + '</b> ' + selo + '</p><div class="vm-lado">' +
+    return '<p class="vm-tit"><b>Mapa ' + esc(m) + '</b> ' + selo + '</p><div class="vm-lado">' +
       (r ? cartao('Planilha Operacional', r.data, r.placa, [pes(r.mot_cod, r.mot_nome), pes(r.mot2_cod, r.mot2_nome)], ['aj1', 'aj2', 'aj3', 'aj4'].map(function (k) { return pes(r[k + '_cod'], r[k + '_nome']); }), r.obs)
         : vazio('Planilha Operacional', 'Este mapa não está na planilha do mês aberto.')) +
       (lendo ? vazio('03.11.29 (Promax)', 'Lendo as bases…') : erro ? vazio('03.11.29 (Promax)', 'Não consegui ler as bases. ' + esc(erro))
         : px ? cartao('03.11.29 (Promax)', px.data, px.placa, [px.motCod ? doCad(px.motCod, 'MOT') : 'Sem motorista no Promax'], px.ajs.map(function (a) { return doCad(a, 'AJ'); }))
-          : vazio('03.11.29 (Promax)', 'Este mapa não está na 03.11.29.' + (b && (b.placa || b.motNome) ? '<br>Na matriz ou na 03.11.20: ' + esc([b.motNome, b.placa].filter(Boolean).join(' · ')) : ''))) + '</div>';
+          : vazio('03.11.29 (Promax)', 'Este mapa não está na 03.11.29.')) +
+      (lendo ? vazio('Matriz do dia', 'Lendo as bases…') : erro ? '' : verMatriz(m, r, ix[CF.chaveMapa(m)] || {})) + '</div>';
+  }
+  // cidade e placa da matriz, e a placa de cada arquivo importado comparada com a dela
+  function verMatriz(m, r, g) {
+    var z = g.matriz, p = g.m031 || {}, x = g.px || {}, ro = S.conf.dados.router, i = ro ? ro.cols.indexOf('mapa') : -1;
+    var bees = ro ? ro.linhas.filter(function (l) { return CF.chaveMapa(l[i]) === CF.chaveMapa(m); })[0] : null;
+    var lista = [['Matriz', z && z.placa], ['03.11.20', p.placa], ['03.11.29', x.placa], ['Rotas do BEES', bees && bees[ro.cols.indexOf('placa')]], ['Planilha', r && r.placa]]
+      .map(function (a) { return { de: a[0], placa: R.normPlaca(a[1] || '') }; });
+    var com = lista.filter(function (a) { return a.placa; }), ref = com[0], outros = com.slice(1);
+    var dif = outros.filter(function (a) { return a.placa !== ref.placa; });
+    var data = (z && z.data) || p.data || x.data || (r && r.data) || '', mz = S.conf.dados.matriz;
+    var temDia = data && mz.linhas.some(function (l) { return l[mz.cols.indexOf('data')] === data; });
+    var mot = x.motCod || (r && r.mot_cod), xd = mot && LC.equipe(S.dados.xadrez, mot, data);
+    var selo = !outros.length ? '' : dif.length ? '<span class="conf-tag t-FALTA">Placa diferente: ' + esc(dif.map(function (a) { return a.de; }).join(', ')) + '</span>' : '<span class="conf-tag t-OK">Placas iguais</span>';
+    return '<section class="vm-cartao vm-matriz"><h3>Matriz do dia' + (z && z.data ? ' <small>' + R.dataBR(z.data) + '</small>' : '') + ' ' + selo + '</h3>' +
+      (z ? '' : '<p>' + (data && !temDia ? 'A matriz de ' + R.dataBR(data) + ' não foi importada.' : 'Este mapa não está na matriz.') + (outros.length ? ' Comparei os outros arquivos com ' + (ref.de === 'Rotas do BEES' ? 'as ' : 'a ') + esc(ref.de) + '.' : '') + '</p>') + '<dl>' +
+      (z ? '<dt>Cidade</dt><dd><b>' + esc(z.cidade || '—') + '</b>' + (xd && xd.cidade ? '<br><small>No Xadrez, o motorista é de ' + esc(xd.cidade) + '</small>' : '') + '</dd>' +
+        '<dt>Motorista</dt><dd>' + esc(z.mot || '—') + '</dd>' : '') +
+      '<dt class="vm-placas">Placa em cada arquivo</dt><dd class="vm-placas">' + (com.length ? lista.map(function (a) {
+        return !a.placa ? (a.de === 'Matriz' ? '' : '<div><span>' + a.de + '</span><i>sem placa deste mapa</i></div>') :
+          '<div><span>' + a.de + '</span><b>' + esc(a.placa) + '</b>' + seloPlaca(a.placa) + (a === ref ? '' : a.placa === ref.placa ? ' <em class="ok">✓ igual</em>' : ' <em class="dif">✗ diferente</em>') + '</div>';
+      }).join('') : '—') + '</dd></dl></section>';
   }
   function telaLancamento() {
     var L = lanc();
@@ -3126,7 +3149,7 @@
       '<label>Cód. motorista<input id="lcMot" inputmode="numeric" maxlength="5"></label>' +
       '<label>Emissão<input id="lcEmissao" class="lanc-emissao" type="date" readonly tabindex="-1"></label>' +
       '<button class="btn principal" type="submit">Adicionar</button>' +
-      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div></form>' +
+      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
       '<div id="lcPromax"></div><div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
     var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', dataDe = '', motDe = '';
@@ -3160,6 +3183,7 @@
       motoristaPromax(R.normMapa(iM.value));
       emissao(R.normMapa(iM.value));
       var m = R.normMapa(iM.value), el = $('#lcPrevia'), n = iC.value.replace(/\D/g, '');
+      $('#lcConf').innerHTML = conferirMapa(m);
       if (m.length < 6) { el.innerHTML = ''; iC.placeholder = ''; return; }
       if (!S.conf || S.conf.carregando) { el.textContent = 'Lendo as bases…'; return; }
       var b = LC.buscar(lancIndice(), m), sug = lancSugestao(b), ja = L.linhas.some(function (r) { return r.mapa === m; });
