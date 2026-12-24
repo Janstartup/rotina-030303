@@ -128,7 +128,9 @@
       if (!email) { aviso('Digite seu e-mail no campo acima e clique de novo.', 'erro'); return; }
       Api.recuperarSenha(email).then(function (m) { aviso(m || 'Se o e-mail estiver cadastrado, você vai receber uma senha temporária.', 'ok'); }).catch(falhou);
     });
-    $('#btnSair').addEventListener('click', function () { Api.sair(); location.reload(); });
+    $('#btnSair').addEventListener('click', function () { S.sessao = null; try { sessionStorage.removeItem(CHAVE_ONDE); } catch (e) { } Api.sair(); location.reload(); });
+    window.addEventListener('pagehide', guardarOnde);
+    $('#btnAtualizarTudo').addEventListener('click', atualizarTudo);
     $('#btnSenha').addEventListener('click', function () { trocarSenha(false); });
     $('#btnAlteracoes').addEventListener('click', function (ev) { ev.stopPropagation(); abrirPainelAlteracoes(); });
     document.addEventListener('click', function (ev) { var pa = $('#painelAlt'); if (pa && !pa.hidden && !pa.contains(ev.target)) pa.hidden = true; });
@@ -189,7 +191,39 @@
     $$('[data-so-admin]').forEach(function (e) { e.hidden = perfil() !== 'ADMIN'; });
     $$('[data-so-gestao]').forEach(function (e) { e.hidden = perfil() !== 'ADMIN' && perfil() !== 'GESTOR'; });
     S.comp = R.competencia(R.hojeISO(), C.DIA_INICIO || 26);
-    carregar().then(function () { irPara('rotina'); });
+    var tela = voltarOndeEstava();
+    carregar().then(function () { irPara(tela); });
+  }
+  // F5 ou login de novo na mesma aba do navegador: volta para a página, o mês e a busca em que a pessoa estava
+  var CHAVE_ONDE = 'rotina030303_onde', ONDE = ['tela', 'comp', 'aba', 'busca', 'xAba', 'pxAba', 'verMapa'];
+  function guardarOnde() {
+    if (!S.sessao || !S.dados) return;
+    var o = { email: S.sessao.usuario.email }; ONDE.forEach(function (k) { o[k] = S[k]; });
+    if (S.ind) o.ind = { termo: S.ind.termo, pes: S.ind.pes, comp: S.ind.comp, de: S.ind.de, ate: S.ind.ate };
+    if (S.pxInd) o.pxInd = { termo: S.pxInd.termo, nome: S.pxInd.nome, comp: S.pxInd.comp, de: S.pxInd.de, ate: S.pxInd.ate };
+    try { sessionStorage.setItem(CHAVE_ONDE, JSON.stringify(o)); } catch (e) { /* sem espaço: abre na primeira página */ }
+  }
+  function voltarOndeEstava() {
+    var o = null; try { o = JSON.parse(sessionStorage.getItem(CHAVE_ONDE) || 'null'); } catch (e) { }
+    if (!o || o.email !== S.sessao.usuario.email || !/^\d{4}-\d{2}$/.test(o.comp || '')) return 'rotina';
+    ONDE.forEach(function (k) { if (o[k] !== undefined) S[k] = o[k]; });
+    if (o.ind) S.ind = o.ind; if (o.pxInd) S.pxInd = o.pxInd;
+    var b = $$('#menu button').filter(function (x) { return x.dataset.tela === o.tela; })[0];
+    return b && !b.hidden ? o.tela : 'rotina';
+  }
+  // botão do alto, em todas as páginas: lê tudo de novo e continua na mesma página
+  function atualizarTudo() {
+    var b = $('#btnAtualizarTudo'), antes = S.dados, y = window.scrollY;
+    if (b.disabled) return;
+    b.disabled = true; b.classList.add('girando');
+    S.conf = null; S.pux = null; if (S.rem) S.rem.velho = true; if (S.ind) { S.ind.chave = ''; S.ind.regs = null; }
+    S.recarregar = false;
+    carregar().then(function () {
+      b.disabled = false; b.classList.remove('girando');
+      if (!S.dados) return;
+      irPara(S.tela); window.scrollTo(0, y);
+      if (S.dados !== antes) aviso('Dados atualizados.', 'ok');
+    });
   }
 
   function periodo() { return R.periodoDaCompetencia(S.comp, diaIni()); }
@@ -689,8 +723,33 @@
     g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
   }
 
+  // Cada pessoa com um nome só: o do cadastro (Distribuição). A planilha e o Xadrez trazem às vezes o nome comprido do RH.
+  // O código manda; o nome só troca se for mesmo a pessoa, porque motorista e ajudante podem ter o mesmo código.
+  function nomesDoCadastro(linhas) {
+    var porCod = {}, feito = {};
+    S.cad.lista.forEach(function (c) { (porCod[c.cod] = porCod[c.cod] || []).push(c); });
+    function certo(cod, nome, mot) {
+      var n = R.norm(nome), l;
+      if (cod != null && cod !== '') {
+        l = (porCod[Number(cod)] || []).filter(function (c) { return R.nomesConferem(c.nome, n); });
+        return (l.filter(function (c) { return (c.funcao === 'MOTORISTA') === mot; })[0] || l[0] || { nome: nome }).nome;
+      }
+      if (n.split(' ').length < 3) return nome;
+      l = S.cad.lista.filter(function (c) { return c.nome.split(' ').length > 2 && (n.indexOf(c.nome) === 0 || c.nome.indexOf(n) === 0); });
+      return l.length && l.every(function (c) { return c.nome === l[0].nome; }) ? l[0].nome : nome;
+    }
+    (linhas || []).forEach(function (r) {
+      R.CAMPOS_PESSOA.forEach(function (k) {
+        var nome = r[k + '_nome']; if (!nome) return;
+        var mot = k.indexOf('mot') === 0, ch = mot + '|' + r[k + '_cod'] + '|' + nome;
+        if (feito[ch] === undefined) feito[ch] = certo(r[k + '_cod'], nome, mot);
+        r[k + '_nome'] = feito[ch];
+      });
+    });
+  }
   function recalcular() {
     S.cad = R.montarCadastro(S.dados.colaboradores);
+    nomesDoCadastro(S.dados.registros); nomesDoCadastro(S.dados.xadrez);
     S.dv = R.divergencias(S.dados.registros, S.cad, S.dados.xadrez);
     var mot = [], aj = [];
     S.cad.lista.forEach(function (c) {
@@ -927,7 +986,7 @@
     if ($('#btnNova')) $('#btnNova').addEventListener('click', function () { abrirFormRegistro(null); });
     if ($('#btnImportar')) $('#btnImportar').addEventListener('click', abrirImportar);
     $('#btnExportar').addEventListener('click', exportarRotina);
-    $('#btnAtualizar').addEventListener('click', function () { carregar().then(function () { irPara('rotina'); aviso('Dados atualizados.', 'ok'); }); });
+    $('#btnAtualizar').addEventListener('click', atualizarTudo);
     $('#fData').addEventListener('change', function () { S.aba = this.value; S.pagina = 1; S.sel = null; desenharGrade(); });
     $('#btnHoje').addEventListener('click', function () { S.aba = R.hojeISO(); S.pagina = 1; S.sel = null; desenharGrade(); });
     $('#btnCopiarImg').addEventListener('click', copiarImagem);
@@ -3923,7 +3982,7 @@
       var ch = I.chave;
       Api.carregar(I.de, I.ate).then(function (d) {
         if (I.chave !== ch) return;
-        I.regs = d.registros; S.dvInd = R.divergencias(d.registros, S.cad, S.dados.xadrez).porId;
+        nomesDoCadastro(d.registros); I.regs = d.registros; S.dvInd = R.divergencias(d.registros, S.cad, S.dados.xadrez).porId;
       }).catch(function (e) { if (I.chave === ch) I.erro = e.message; }).then(function () { if (S.tela === 'individual' && I.chave === ch) telaIndividual(); });
     }
     var achados = I.pes ? [] : pessoasDoTermo(I.termo), corpo;
