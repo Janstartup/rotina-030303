@@ -488,7 +488,7 @@
   }
 
   // ---------- agente da Central: três filas e histórico ----------
-  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Esperando a sua aprovação'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['HISTORICO', 'Histórico', '']];
+  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Tem dúvida: precisa de você'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['HISTORICO', 'Histórico', '']];
   var AG_ACAO = { INCLUIR: 'Incluir o mapa', ALTERAR: 'Corrigir a equipe', RETIRAR: 'Tirar a pessoa', FECHAR: 'Só fechar o pedido', HUMANO: 'Precisa de uma pessoa', NADA: 'Não mexer' };
   function carregarAgente() {
     var el = $('#painelAgente'); if (!el) return;
@@ -503,6 +503,8 @@
     var h = '<div class="ag-topo"><div><b>' + (d.ligado ? '● Agente ligado' : '○ Agente desligado: só simulação, nada muda sozinho') + '</b>' + (d.ultimaRodada ? '<small>Última rodada: ' + esc(dataHoraBR(d.ultimaRodada)) + '</small>' : '') + '</div>' +
       '<div><button class="btn pequeno" id="agAtualizar">Atualizar</button> ' + (perfil() === 'ADMIN' ? '<button class="btn pequeno' + (d.ligado ? ' perigo' : ' principal') + '" id="agLigar">' + (d.ligado ? 'Desligar' : 'Ligar o agente') + '</button>' : '') + '</div></div>' +
       (d.parado.length ? '<div class="erros-form"><b>Agente parado:</b> ' + esc(d.parado.join('; ')) + '. Importe o arquivo na Conferência.</div>' : '') +
+      (d.limiteDia ? '<div class="erros-form"><b>Agente em pausa até amanhã:</b> já usou o tempo do dia. O botão Aplicar continua funcionando.</div>' : '') +
+      '<p class="ag-bases">Resolve sozinho o que as bases confirmam. Caixa zerada: olha a Remuneração. 2 ou 3 mapas no dia: só com recarga na matriz ou com a pessoa em todos na 03.11.29. Mais de 3 mapas, "não sei" para motorista e ajudante ou dúvida: espera por você.</p>' +
       '<p class="ag-bases">' + d.bases.map(function (b) { return esc(b.nome) + ' até <b' + (b.atrasada ? ' class="atras"' : '') + '>' + (b.ultimo ? R.dataBR(b.ultimo).slice(0, 5) : 'nenhum dia') + '</b>'; }).join(' · ') + '</p>' +
       '<div class="chips">' + FILAS.map(function (f) { return '<button class="chip ag-' + f[0].toLowerCase() + (fila === f[0] ? ' ativo' : '') + '" data-ag="' + f[0] + '">' + f[1] + '<span class="n">' + (cont[f[0]] || 0) + '</span></button>'; }).join('') + '</div><div class="central-lista">';
     if (fila === 'HISTORICO') h += d.historico.length ? d.historico.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhuma correção ainda.</p>';
@@ -552,7 +554,7 @@
     return carregar().then(function () { irPara(S.tela); return carregarAgente(); });
   }
   function cartaoAgente(r, i) {
-    var pode = r.fila !== 'VERMELHO' && r.acao !== 'HUMANO' && r.acao !== 'NADA', rot = { INCLUIR: 'Incluir mapa', ALTERAR: 'Aplicar correção', RETIRAR: 'Tirar do mapa', FECHAR: 'Fechar pedido' }[r.acao];
+    var pode = r.fila !== 'VERMELHO' && r.acao !== 'HUMANO' && r.acao !== 'NADA', rot = { INCLUIR: 'Incluir mapa', ALTERAR: 'Aplicar correção', RETIRAR: 'Tirar do mapa', FECHAR: r.caixas ? 'Marcar como resolvido' : 'Fechar pedido' }[r.acao];
     return '<div class="pedido ag-cartao ag-' + r.fila.toLowerCase() + '"><div class="pedido-topo"><b>Mapa ' + esc(r.mapa || '—') + ' · ' + esc(r.pessoa) + ' (' + esc(r.funcao) + ' ' + esc(r.codigo) + ')</b><span class="st">' + AG_ACAO[r.acao] + '</span></div>' +
       '<small>' + esc(r.tipo) + ' · ' + esc(r.protocolo) + ' · ' + esc(r.quando) + (r.repetidos.length ? ' · pedido repetido ' + (r.repetidos.length + 1) + ' vezes' : '') + '</small>' +
       (r.descricao ? '<div>💬 "' + esc(r.descricao) + '"</div>' : '') +
@@ -2687,7 +2689,7 @@
     S.confF = S.confF || { tipo: '', data: '', busca: '', ok: false };
     var cab = '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Conferência das bases</h2>' +
       '<p class="conf-ajuda">Compara a ROTINA (manual + online) com a <b>matriz do dia</b>, o <b>03.11.20</b>, a <b>03.11.29</b> (rotina 030303 do Promax) e as <b>rotas do BEES</b>. ' +
-      'O que você importa aqui também vira a base do chat da Central de Mapas.</p></div>' +
+      'O que você importa aqui vale também para o <b>Lançamento rápido</b> (e o que importa lá vale aqui). Não precisa importar duas vezes. Também vira a base do chat da Central de Mapas.</p></div>' +
       '<div class="acoes">' + (ed ? '<button class="btn principal" id="cfImportar">' + icone('subir') + 'Importar arquivos</button>' : '') +
       '<button class="btn" id="cfAtualizar">Atualizar</button><button class="btn" id="cfExp">' + icone('baixar') + 'Exportar Excel</button></div></div>';
     if (!S.conf || S.conf.carregando) {
@@ -2975,7 +2977,7 @@
     carregarConferencia(); // só lê de novo se mudou a competência
     $('#conteudo').innerHTML = '<div class="pagina lanc">' +
       '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Lançamento rápido</h2>' +
-      '<p class="conf-ajuda">Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Motorista que saiu como ajudante vai no <b>Motorista 2</b>. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez.</p></div>' +
+      '<p class="conf-ajuda">Os arquivos importados na <b>Conferência</b> já valem aqui. Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Motorista que saiu como ajudante vai no <b>Motorista 2</b>. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez.</p></div>' +
       '<div class="acoes"><button class="btn" id="lcImportar">' + icone('subir') + 'Importar arquivos</button></div></div>' +
       '<div class="lanc-bases" id="lcBases"></div>' +
       '<form class="lanc-barra" id="lcForm" autocomplete="off">' +
