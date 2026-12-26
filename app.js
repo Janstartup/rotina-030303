@@ -73,6 +73,27 @@
   }
   function falhou(e) { aviso(e && e.message ? e.message : String(e), 'erro'); }
 
+  // ---------- versão nova do site: entra sozinha, sem Ctrl+F5 ----------
+  var novaVersao = '', VERSAO = (($('script[src*="app.js?v="]') || {}).src || '').split('?v=')[1] || '';
+  function verVersao(aoAbrir) {
+    if (!VERSAO || novaVersao) return;
+    fetch(location.pathname + '?x=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      var m = t.match(/app\.js\?v=(\d+)/);
+      if (!m || +m[1] <= +VERSAO) return;
+      novaVersao = m[1];
+      var tentou = ''; try { tentou = sessionStorage.getItem('rotina030303_versao'); } catch (e) { tentou = novaVersao; }
+      if (aoAbrir === true && tentou !== novaVersao && !$('#loginSenha').value) { abrirVersaoNova(); return; }
+      var d = document.createElement('div'); d.className = 'versao-nova';
+      d.innerHTML = 'O site foi atualizado. <button type="button" class="btn pequeno">Usar a versão nova</button>';
+      d.querySelector('button').addEventListener('click', abrirVersaoNova);
+      document.body.appendChild(d);
+    }).catch(function () { /* sem internet: tenta na próxima */ });
+  }
+  function abrirVersaoNova() {
+    try { sessionStorage.setItem('rotina030303_versao', novaVersao); } catch (e) { }
+    location.replace(location.pathname + '?v=' + novaVersao); // endereço novo: o navegador não usa a cópia guardada
+  }
+
   // ---------- permissões ----------
   function perfil() { return S.sessao ? S.sessao.usuario.perfil : ''; }
   function compFechada(comp) { return R.competenciaTravada(comp, cfg()); }
@@ -103,7 +124,7 @@
     });
     $$('.js-frase').forEach(function (e) { e.textContent = C.FRASE_TOPO || ''; });
     $$('.js-slogan').forEach(function (e) { e.textContent = C.SLOGAN || ''; });
-    $$('.js-rodape').forEach(function (e) { e.textContent = [C.NOME_EMPRESA, C.NOME_SISTEMA, 'Sistema de Controle de Operações'].filter(Boolean).join(' • '); });
+    $$('.js-rodape').forEach(function (e) { e.textContent = [C.NOME_EMPRESA, C.NOME_SISTEMA, 'Sistema de Controle de Operações', VERSAO && 'versão ' + VERSAO].filter(Boolean).join(' • '); });
     function menuMovel(abrir) { document.body.classList.toggle('menu-aberto', abrir); }
     $('#btnMenu').addEventListener('click', function () { menuMovel(!document.body.classList.contains('menu-aberto')); });
     $('#fundoLateral').addEventListener('click', function () { menuMovel(false); });
@@ -134,7 +155,10 @@
     $('#btnSenha').addEventListener('click', function () { trocarSenha(false); });
     $('#btnAlteracoes').addEventListener('click', function (ev) { ev.stopPropagation(); abrirPainelAlteracoes(); });
     document.addEventListener('click', function (ev) { var pa = $('#painelAlt'); if (pa && !pa.hidden && !pa.contains(ev.target)) pa.hidden = true; });
-    $$('#menu button').forEach(function (b) { b.addEventListener('click', function () { irPara(b.dataset.tela); }); });
+    $$('#menu button').forEach(function (b) { b.addEventListener('click', function () { irPara(b.dataset.tela); if (novaVersao) abrirVersaoNova(); }); });
+    verVersao(true);
+    setInterval(verVersao, 5 * 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) verVersao(); });
     $('#selComp').addEventListener('change', function () { trocarCompetencia(this.value); });
     $('#btnFecharComp').addEventListener('click', alternarFechamento);
     $('#btnPrazo').addEventListener('click', function () { abrirPrazo(); });
@@ -216,6 +240,8 @@
   function atualizarTudo() {
     var b = $('#btnAtualizarTudo'), antes = S.dados, y = window.scrollY;
     if (b.disabled) return;
+    if (novaVersao) { abrirVersaoNova(); return; }
+    verVersao();
     b.disabled = true; b.classList.add('girando');
     S.conf = null; S.pux = null; if (S.rem) S.rem.velho = true; if (S.ind) { S.ind.chave = ''; S.ind.regs = null; }
     S.recarregar = false;
@@ -884,10 +910,19 @@
     var p = periodo();
     return S.dados.registros.filter(function (r) { return !r.excluido && r.data >= p.de && r.data <= p.ate; });
   }
+  // Até 26/12/2026 a tela de edição não tinha "Resolvido": linha que uma pessoa editou depois do formulário,
+  // com PROMAX OK e sem VERIFICAR, já vale como resolvida (não precisa editar de novo)
+  function aceitoNaEdicao(r) {
+    if (!r.editado_no_site || r.promax !== 'OK' || /VERIFICAR|OCULTO/.test(obsStatus(r).st)) return false;
+    if (!r.alterado_por || /importa[cç][aã]o|formul[aá]rio|^agente$/i.test(r.alterado_por)) return false;
+    var f = String(r.form_hora || '').match(/^(\d{2})\/(\d{2})\/(\d{4}) (.+)$/), em = String(r.alterado_em || '');
+    return em < '2026-12-27' && !!f && em > f[3] + '-' + f[2] + '-' + f[1] + ' ' + f[4];
+  }
   function alertas(r) {
     // linha de fora do mês aberto (Consulta individual): os avisos vêm do período consultado
     var p0 = periodo(), foraDoMes = S.dvInd && S.ind && S.ind.regs && (r.data < p0.de || r.data > p0.ate) && S.ind.regs.some(function (x) { return x.id === r.id; });
     var a = ((foraDoMes ? S.dvInd : S.dv.porId)[r.id] || []).map(function (x) { return x.rep ? verificarRepetido(x) : x; });
+    if (aceitoNaEdicao(r)) a = a.filter(function (x) { return x.tipo !== 'MANUAL_X_ONLINE'; });
     pedidosDoMapa(r.mapa).forEach(function (p) {
       if (p.status === 'PENDENTE') a.push({ tipo: 'PEDIDO_CHAT', nivel: 'erro', msg: 'Pedido no chat (' + p.protocolo + '): ' + p.tipo + ' — ' + p.nome + (p.descricao ? ' · "' + p.descricao + '"' : '') });
       else if (p.status === 'LANÇADO NA ROTINA') a.push({ tipo: 'PEDIDO_CHAT', nivel: 'info', msg: 'Pedido do chat ' + p.protocolo + ' já lançado na ROTINA' });
