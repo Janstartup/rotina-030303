@@ -832,6 +832,15 @@
       }).catch(function (e) { b.disabled = false; falhou(e); });
     });
   }
+  // os outros meses também aparecem dentro do filtro de data: escolher um deles troca a competência
+  function opcoesMes() {
+    var l = $$('#selComp option').map(function (o) { return o.value; }).filter(function (c) { return c !== S.comp && c <= R.competencia(R.hojeISO(), diaIni()); }).slice(0, 4);
+    return !l.length ? '' : '<optgroup label="Mudar o mês">' + l.map(function (c) {
+      var p = R.periodoDaCompetencia(c, diaIni());
+      return '<option value="mes:' + c + '">' + esc(R.nomeCompetencia(c)) + ' (' + R.dataBR(p.de).slice(0, 5) + ' a ' + R.dataBR(p.ate).slice(0, 5) + ')</option>';
+    }).join('') + '</optgroup>';
+  }
+  function escolheuMes(v) { if (!/^mes:/.test(v)) return false; trocarCompetencia(v.slice(4)); return true; }
   function trocarCompetencia(c) {
     S.comp = c; S.aba = null; S.pagina = 1; S.sel = null;
     if (Api.modo === 'planilha') carregar().then(function () { irPara(S.tela); });
@@ -1031,8 +1040,11 @@
     if ($('#btnImportar')) $('#btnImportar').addEventListener('click', abrirImportar);
     $('#btnExportar').addEventListener('click', exportarRotina);
     $('#btnAtualizar').addEventListener('click', atualizarTudo);
-    $('#fData').addEventListener('change', function () { S.aba = this.value; S.pagina = 1; S.sel = null; desenharGrade(); });
-    $('#btnHoje').addEventListener('click', function () { S.aba = R.hojeISO(); S.pagina = 1; S.sel = null; desenharGrade(); });
+    $('#fData').addEventListener('change', function () { if (escolheuMes(this.value)) return; S.aba = this.value; S.pagina = 1; S.sel = null; desenharGrade(); });
+    $('#btnHoje').addEventListener('click', function () {
+      var atual = R.competencia(R.hojeISO(), diaIni());
+      if (S.comp !== atual) { trocarCompetencia(atual); return; } // hoje é de outro mês
+      S.aba = R.hojeISO(); S.pagina = 1; S.sel = null; desenharGrade(); });
     $('#btnCopiarImg').addEventListener('click', copiarImagem);
     $('#fOrigem').addEventListener('change', function () { S.origem = this.value; S.pagina = 1; desenharGrade(); });
     $('#fSit').value = S.sit || '';
@@ -1150,8 +1162,8 @@
     // filtros do topo (data / origem)
     var dsel = datasDoPeriodo().slice();
     if (S.aba && dsel.indexOf(S.aba) < 0) { dsel.push(S.aba); dsel.sort(); }
-    $('#fData').innerHTML = '<option value="">Todas (' + esc(R.nomeCompetencia(S.comp)) + ')</option>' +
-      dsel.map(function (d) { return '<option value="' + d + '"' + (S.aba === d ? ' selected' : '') + '>' + R.dataBR(d) + (d === R.hojeISO() ? ' (hoje)' : '') + '</option>'; }).join('');
+    $('#fData').innerHTML = '<option value="">Todas (' + esc(R.nomeCompetencia(S.comp)) + ')</option>' + opcoesMes() + '<optgroup label="Dias de ' + esc(R.nomeCompetencia(S.comp)) + '">' +
+      dsel.map(function (d) { return '<option value="' + d + '"' + (S.aba === d ? ' selected' : '') + '>' + R.dataBR(d) + (d === R.hojeISO() ? ' (hoje)' : '') + '</option>'; }).join('') + '</optgroup>';
     $('#fOrigem').value = S.origem;
 
     // grade
@@ -2865,7 +2877,7 @@
     });
     S.confLista = lista;
     var datas = {}; res.itens.forEach(function (it) { if (it.data) datas[it.data] = 1; });
-    var optsData = '<option value="">Todas as datas</option>' + Object.keys(datas).sort().reverse().map(function (d) {
+    var optsData = '<option value="">Todas (' + esc(R.nomeCompetencia(S.comp)) + ')</option>' + opcoesMes() + Object.keys(datas).sort().reverse().map(function (d) {
       return '<option value="' + d + '"' + (d === f.data ? ' selected' : '') + '>' + R.dataBR(d) + '</option>'; }).join('');
     var nOk = res.itens.filter(function (it) { return it.conferido; }).length;
     var linhas = lista.slice(0, 400).map(function (it, i) {
@@ -2889,7 +2901,7 @@
     ligarTopoConferencia();
     $$('.conf-kpi').forEach(function (b) { b.addEventListener('click', function () { f.tipo = f.tipo === b.dataset.tipo ? '' : b.dataset.tipo; telaConferencia(); }); });
     $('#cfHoje').addEventListener('click', function () { f.data = f.data === R.hojeISO() ? '' : R.hojeISO(); telaConferencia(); });
-    $('#cfData').addEventListener('change', function () { f.data = this.value; telaConferencia(); });
+    $('#cfData').addEventListener('change', function () { if (/^mes:/.test(this.value)) f.data = ''; if (escolheuMes(this.value)) return; f.data = this.value; telaConferencia(); });
     $('#cfBusca').addEventListener('change', function () { f.busca = this.value; telaConferencia(); });
     $('#cfOk').addEventListener('change', function () { f.ok = this.checked; telaConferencia(); });
     $$('[data-abrir]').forEach(function (b) { b.addEventListener('click', function () { abrirDetalhes(b.dataset.abrir); }); });
