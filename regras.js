@@ -65,13 +65,17 @@
     if (mesIni < 1) { mesIni = 12; anoIni -= 1; }
     return { de: anoIni + '-' + pad(mesIni) + '-' + pad(dia), ate: comp + '-' + pad(dia - 1) };
   }
-  function prazoDaCompetencia(comp, diaPrazo) { return comp + '-' + pad(diaPrazo || 28); }
+  // o Administrador pode escolher outra data para um mês (config.prazos)
+  function prazoDaCompetencia(comp, config) {
+    config = config || {};
+    return (config.prazos || {})[comp] || comp + '-' + pad(config.diaPrazo || 28);
+  }
   // ABERTA | PRAZO_ENCERRADO (passou do dia 28) | FECHADA (Administrador fechou) | REABERTA (Administrador reabriu)
   function situacaoCompetencia(comp, config, hoje) {
     config = config || {};
     if ((config.fechadas || []).indexOf(comp) >= 0) return 'FECHADA';
     if ((config.reabertas || []).indexOf(comp) >= 0) return 'REABERTA';
-    if ((hoje || hojeISO()) > prazoDaCompetencia(comp, config.diaPrazo)) return 'PRAZO_ENCERRADO';
+    if ((hoje || hojeISO()) > prazoDaCompetencia(comp, config)) return 'PRAZO_ENCERRADO';
     return 'ABERTA';
   }
   function competenciaTravada(comp, config, hoje) {

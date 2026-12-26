@@ -49,13 +49,14 @@
   function carregar(comp, dataInicial) {
     S.comp = comp; S.data = dataInicial || ''; S.limite = POR_VEZ;
     var ini = C.DIA_INICIO || 26, p = R.periodoDaCompetencia(comp, ini);
-    var prazo = R.prazoDaCompetencia(comp, C.DIA_PRAZO || 28);
+    var prazo = R.prazoDaCompetencia(comp, S.config || { diaPrazo: C.DIA_PRAZO });
     $('#prazo').innerHTML = 'Este mês começa em <b>' + R.dataBR(p.de) + '</b> e termina em <b>' + R.dataBR(p.ate) + '</b>. Pedidos de correção destes mapas: até <b>' + R.dataBR(prazo) + '</b>.';
     if (cache[comp]) { S.linhas = cache[comp]; montarDatas(); desenhar(); return; }
     $('#lista').innerHTML = '<p style="text-align:center;color:#5f6368">Carregando os mapas de ' + R.nomeCompetencia(comp) + '…</p>';
     $('#resumo').innerHTML = '';
     Api.rotinaPublica(p.de, p.ate).then(function (res) {
       cache[comp] = res.linhas || [];
+      if (res.config && !S.config) { S.config = res.config; carregar(S.comp, S.data); return; } // o prazo pode ter sido mudado pelo Administrador
       if (S.comp !== comp) return;
       S.linhas = cache[comp]; montarDatas(); desenhar();
     }).catch(function (e) { $('#lista').innerHTML = '<p style="color:#e02424;text-align:center">' + esc(e.message) + '</p>'; });

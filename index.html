@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ROTINA 03.03.03</title>
-  <link rel="stylesheet" href="style.css?v=39">
+  <link rel="stylesheet" href="style.css?v=40">
   <!-- SheetJS: leitura e gravação de Excel no navegador -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -80,7 +80,7 @@
         <span class="modo-demo" id="seloDemo" hidden>MODO DEMONSTRAÇÃO</span>
         <div class="topo-comp" title="Mês dos mapas (competência)">
           <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
-          <div><select id="selComp" aria-label="Competência"></select><small id="periodoComp"></small></div>
+          <div><select id="selComp" aria-label="Competência"></select><small><span id="periodoComp"></span><button type="button" class="link-prazo" id="btnPrazo" title="Alterar até que dia o mês aceita correção"></button></small></div>
           <span class="situacao aberta" id="situacaoComp">Aberta</span>
           <button class="btn pequeno" id="btnFecharComp" hidden>Fechar competência</button>
         </div>
@@ -132,17 +132,17 @@
   <datalist id="dlPuxadores"></datalist>
   <datalist id="dlObs"><option value="RECARGA"><option value="VERIFICAR"></datalist>
 
-  <script src="config.js?v=39"></script>
+  <script src="config.js?v=40"></script>
   <!-- dados de exemplo: só carregam no modo demonstração -->
   <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="demo-data.js"><\/script>');</script>
-  <script src="regras.js?v=39"></script>
-  <script src="conferencia.js?v=39"></script>
-  <script src="lancamento.js?v=39"></script>
-  <script src="imagem.js?v=39"></script>
-  <script src="cadastro.js?v=39"></script>
-  <script src="individual.js?v=39"></script>
-  <script src="remuneracao.js?v=39"></script>
-  <script src="api.js?v=39"></script>
-  <script src="app.js?v=39"></script>
+  <script src="regras.js?v=40"></script>
+  <script src="conferencia.js?v=40"></script>
+  <script src="lancamento.js?v=40"></script>
+  <script src="imagem.js?v=40"></script>
+  <script src="cadastro.js?v=40"></script>
+  <script src="individual.js?v=40"></script>
+  <script src="remuneracao.js?v=40"></script>
+  <script src="api.js?v=40"></script>
+  <script src="app.js?v=40"></script>
 </body>
 </html>

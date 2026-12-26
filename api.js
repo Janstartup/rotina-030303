@@ -105,7 +105,7 @@
   }
   function checarFechamento(r, usuario) {
     if (r && r.data && competenciaFechada(r.data) && usuario.perfil !== 'ADMIN') {
-      throw new Error('A competência de ' + R.dataBR(r.data) + ' está fechada (o prazo é dia ' + db().config.diaPrazo + '). Só o Administrador pode alterar.');
+      throw new Error('A competência de ' + R.dataBR(r.data) + ' está fechada (o prazo era ' + R.dataBR(R.prazoDaCompetencia(R.competencia(r.data, db().config.diaInicio), db().config)) + '). Só o Administrador pode alterar.');
     }
   }
   function semSenha(u) { var c = copia(u); delete c.senha; c.trocarSenha = !!c.trocarSenha; return c; }
@@ -299,6 +299,14 @@
       salvarDb();
       return true;
     },
+    alterarPrazo: function (comp, prazo) {
+      var u = exigir(['ADMIN']), cfg = db().config;
+      cfg.prazos = cfg.prazos || {}; cfg.prazos[comp] = prazo;
+      ['fechadas', 'reabertas'].forEach(function (k) { cfg[k] = (cfg[k] || []).filter(function (c) { return c !== comp; }); });
+      auditar(u.nome, 'PRAZO', 'Competência ' + comp, R.dataBR(prazo));
+      salvarDb();
+      return cfg;
+    },
     salvarUsuario: function (usr) {
       var u = exigir(['ADMIN']);
       var lista = db().usuarios;
@@ -314,7 +322,7 @@
     consultaPublica: function (termo, de, ate) {
       return consultaLocal(db(), termo, de, ate);
     },
-    rotinaPublica: function (de, ate) { return rotinaPublicaLocal(db().registros, de, ate); },
+    rotinaPublica: function (de, ate) { return Object.assign(rotinaPublicaLocal(db().registros, de, ate), { config: db().config }); },
     // bases da conferência (no modo planilha ficam na planilha do chat)
     importarBase: function (tipo, arquivo, cab, linhas) {
       var u = exigir(['ADMIN', 'GESTOR']), C = window.Conferencia, t = C.TIPOS[tipo];
@@ -339,7 +347,7 @@
       var p = puxDemoPorCpf(cpf), c = puxComp(comp), conf = puxConfDe(c.comp, p.promax), aberto = !R.competenciaTravada(c.comp, db().config);
       return { puxador: { nome: p.nome, promax: p.promax, cidade: p.cidade }, comp: c.comp, de: c.de, ate: c.ate, comps: c.comps,
         viagens: puxViagensDemo(c.de, c.ate).filter(function (v) { return v.puxador === p.nome; }).map(puxSemNome),
-        confirmacao: conf, podeConfirmar: aberto, podeValor: aberto && !(conf && conf.valor != null), prazo: R.prazoDaCompetencia(c.comp, db().config.diaPrazo) };
+        confirmacao: conf, podeConfirmar: aberto, podeValor: aberto && !(conf && conf.valor != null), prazo: R.prazoDaCompetencia(c.comp, db().config) };
     },
     puxadorConfirmar: function (cpf, comp, situacao, obs) {
       var p = puxDemoPorCpf(cpf), c = puxComp(comp);
@@ -506,6 +514,7 @@
     associarColaboradores: function (vale, outro, desfazer) { return chamar('associarColaboradores', { vale: vale, outro: outro, desfazer: !!desfazer }); },
     excluirColaborador: function (funcao, cod) { return chamar('excluirColaborador', { funcao: funcao, cod: cod }); },
     fecharCompetencia: function (comp, fechar) { return chamar('fecharCompetencia', { competencia: comp, fechar: fechar }); },
+    alterarPrazo: function (comp, prazo) { return chamar('alterarPrazo', { competencia: comp, prazo: prazo }); },
     salvarUsuario: function (u) { return chamar('salvarUsuario', { usuario: u }); },
     consultaPublica: function (termo, de, ate) { return chamar('consultaPublica', { termo: termo, de: de, ate: ate }); },
     rotinaPublica: function (de, ate) { return chamar('rotinaPublica', { de: de, ate: ate }); },

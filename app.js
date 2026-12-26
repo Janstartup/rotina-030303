@@ -83,7 +83,7 @@
   }
   function cfg() {
     var c = (S.dados && S.dados.config) || {};
-    return { diaInicio: c.diaInicio || C.DIA_INICIO || 26, diaPrazo: c.diaPrazo || C.DIA_PRAZO || 28, fechadas: c.fechadas || [], reabertas: c.reabertas || [] };
+    return { diaInicio: c.diaInicio || C.DIA_INICIO || 26, diaPrazo: c.diaPrazo || C.DIA_PRAZO || 28, fechadas: c.fechadas || [], reabertas: c.reabertas || [], prazos: c.prazos || {} };
   }
   function diaIni() { return cfg().diaInicio; }
 
@@ -137,6 +137,7 @@
     $$('#menu button').forEach(function (b) { b.addEventListener('click', function () { irPara(b.dataset.tela); }); });
     $('#selComp').addEventListener('change', function () { trocarCompetencia(this.value); });
     $('#btnFecharComp').addEventListener('click', alternarFechamento);
+    $('#btnPrazo').addEventListener('click', function () { abrirPrazo(); });
     $$('[data-fechar-modal]').forEach(function (b) { b.addEventListener('click', fecharModal); });
     $$('[data-fechar-gaveta]').forEach(function (b) { b.addEventListener('click', fecharGaveta); });
     $('#modal').addEventListener('mousedown', function (ev) { if (ev.target.id === 'modal' && !S.modalTravado) fecharModal(); });
@@ -516,11 +517,14 @@
     }
     abrirModal('Central de Mapas — pedidos do chat',
       (perfil() === 'ADMIN' || perfil() === 'GESTOR' ? '<div class="central-abas"><button class="btn pequeno ativo" data-central="pedidos">Pedidos</button><button class="btn pequeno" data-central="agente">Agente</button></div><div id="painelAgente" hidden></div>' : '') +
+      '<p class="central-prazo">Correção aceita: ' + (mesesDoPrazo().filter(function (c) { return !compFechada(c); }).map(linhaPrazo).join(' · ') || 'nenhum período') +
+        (perfil() === 'ADMIN' ? ' <button class="btn pequeno" id="chatPrazo">Alterar prazo</button>' : '') + '</p>' +
       '<div class="central-topo"><div class="chips" id="chatFiltros"></div>' +
       '<label class="f-caixa busca">' + icone('lupa') + '<input id="chatBusca" placeholder="Buscar protocolo, nome, código ou mapa…"></label></div>' +
       '<div id="chatLista" class="central-lista"></div>',
       '<a class="btn" href="' + esc(C.CHAT_URL || '#') + '" target="_blank" rel="noopener">Abrir o chat</a><button class="btn principal" data-fechar-modal>Fechar</button>');
     $('#modal .modal-caixa').classList.add('larga');
+    if ($('#chatPrazo')) $('#chatPrazo').addEventListener('click', function () { fecharModal(); abrirPrazo(abrirCentralChat); });
     function desenhar() {
       var todos = S.chat.itens, cont = {};
       todos.forEach(function (p) { cont[p.status] = (cont[p.status] || 0) + 1; });
@@ -776,8 +780,9 @@
       return '<option value="' + c + '"' + (c === S.comp ? ' selected' : '') + '>' + R.nomeCompetencia(c) + '</option>';
     }).join('');
     var p = periodo();
-    var prazo = R.prazoDaCompetencia(S.comp, cfg().diaPrazo);
-    $('#periodoComp').textContent = R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ' · prazo ' + R.dataBR(prazo).slice(0, 5);
+    var prazo = R.prazoDaCompetencia(S.comp, cfg());
+    $('#periodoComp').textContent = R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ' · ';
+    $('#btnPrazo').textContent = 'prazo ' + R.dataBR(prazo).slice(0, 5) + (perfil() === 'ADMIN' ? ' ✎' : '');
     $('#periodoComp').title = 'Mapas de ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ' · prazo para finalizar: ' + R.dataBR(prazo);
     var sitTxt = R.situacaoCompetencia(S.comp, cfg());
     var fechada = compFechada(S.comp);
@@ -787,6 +792,45 @@
     var b = $('#btnFecharComp');
     b.hidden = perfil() !== 'ADMIN';
     b.textContent = fechada ? 'Reabrir competência' : 'Fechar competência';
+    $('#btnPrazo').disabled = perfil() !== 'ADMIN';
+  }
+  // até que dia cada mês aceita correção: vale para o site, o chat da Central, o agente e os puxadores
+  function mesesDoPrazo() {
+    var c = R.competencia(R.hojeISO(), diaIni()), l = [c];
+    for (var i = 0; i < 2; i++) { var d = new Date(R.periodoDaCompetencia(c, diaIni()).de + 'T12:00:00'); d.setDate(d.getDate() - 1); c = R.competencia(d.toISOString().slice(0, 10), diaIni()); l.push(c); }
+    return l;
+  }
+  function linhaPrazo(c) {
+    var p = R.periodoDaCompetencia(c, diaIni()), sit = R.situacaoCompetencia(c, cfg()), ate = R.dataBR(R.prazoDaCompetencia(c, cfg()));
+    return '<b>' + R.dataBR(p.de).slice(0, 5) + ' a ' + R.dataBR(p.ate).slice(0, 5) + '</b> ' +
+      { ABERTA: 'até ' + ate, REABERTA: 'reaberto, sem data para fechar', FECHADA: 'fechado', PRAZO_ENCERRADO: 'encerrou em ' + ate }[sit];
+  }
+  function abrirPrazo(volta) {
+    var ms = mesesDoPrazo(), abertos = ms.slice(1).filter(function (c) { return !compFechada(c); });
+    if (ms.indexOf(S.comp) < 0) ms.push(S.comp);
+    // quem abre quase sempre quer o mês que está para fechar
+    var ini = S.comp !== ms[0] ? S.comp : abertos[0] || S.comp;
+    abrirModal('Prazo para corrigir', '<p class="conf-ajuda">Até esse dia o mês aceita correção no chat da Central de Mapas, no agente, na conferência dos puxadores e nas alterações dos gestores. Você, Administrador, altera sempre.</p>' +
+      '<div class="form-grade"><div class="campo c3"><label for="pzMes">Mês dos mapas</label><select id="pzMes">' + ms.map(function (c) { return '<option value="' + c + '"' + (c === ini ? ' selected' : '') + '>' + esc(R.rotuloMes(c, diaIni())) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo c3"><label for="pzData">Aceita correção até</label><input type="date" id="pzData"></div></div><p id="pzSit"></p>',
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="pzSalvar">Salvar prazo</button>');
+    function mostrar() {
+      var c = $('#pzMes').value;
+      $('#pzData').min = R.periodoDaCompetencia(c, diaIni()).ate; $('#pzData').value = R.prazoDaCompetencia(c, cfg());
+      $('#pzSit').innerHTML = 'Agora: ' + linhaPrazo(c) + '.';
+    }
+    $('#pzMes').addEventListener('change', mostrar); mostrar();
+    $('#pzSalvar').addEventListener('click', function () {
+      var c = $('#pzMes').value, d = $('#pzData').value, b = this;
+      if (!d || d < $('#pzData').min) { aviso('Escolha uma data a partir de ' + R.dataBR($('#pzData').min) + '.', 'erro'); return; }
+      b.disabled = true;
+      Api.alterarPrazo(c, d).then(function (novo) {
+        ['fechadas', 'reabertas', 'prazos'].forEach(function (k) { S.dados.config[k] = novo[k]; });
+        S.recarregar = true; fecharModal(); montarBarraCompetencia(); irPara(S.tela);
+        aviso('Prazo salvo: ' + R.rotuloMes(c, diaIni()) + ' aceita correção até ' + R.dataBR(d) + '.', 'ok');
+        if (volta) volta();
+      }).catch(function (e) { b.disabled = false; falhou(e); });
+    });
   }
   function trocarCompetencia(c) {
     S.comp = c; S.aba = null; S.pagina = 1; S.sel = null;
@@ -796,8 +840,8 @@
   function alternarFechamento() {
     var fechar = !compFechada(S.comp);
     var msg = fechar
-      ? 'Fechar a competência ' + R.nomeCompetencia(S.comp) + ' agora? Depois disso só o Administrador consegue alterar as linhas dela. (Ela também trava sozinha depois do dia ' + cfg().diaPrazo + '.)'
-      : 'Reabrir a competência ' + R.nomeCompetencia(S.comp) + '? Os gestores voltam a poder alterar, mesmo depois do dia ' + cfg().diaPrazo + ', até você fechar de novo.';
+      ? 'Fechar a competência ' + R.nomeCompetencia(S.comp) + ' agora? Depois disso só o Administrador consegue alterar as linhas dela. (Ela também trava sozinha depois de ' + R.dataBR(R.prazoDaCompetencia(S.comp, cfg())) + '.)'
+      : 'Reabrir a competência ' + R.nomeCompetencia(S.comp) + '? Os gestores voltam a poder alterar, mesmo depois de ' + R.dataBR(R.prazoDaCompetencia(S.comp, cfg())) + ', até você fechar de novo.';
     confirmar(msg, fechar ? 'Fechar' : 'Reabrir').then(function (ok) {
       if (!ok) return;
       Api.fecharCompetencia(S.comp, fechar).then(function () {
@@ -4089,7 +4133,7 @@
     if (!ms.length) { aviso('Não há mapas para mostrar neste período.', 'erro'); return null; }
     if (nOc) aviso(nOc + ' mapa(s) oculto(s) ficaram de fora.', 'ok');
     ms.forEach(function (x) { dias[x.r.data] = 1; });
-    return { titulo: C.NOME_SISTEMA, pes: I.pes, de: I.de, ate: I.ate, mapas: ms, dias: Object.keys(dias).length, correcao: I.de === per.de && I.ate === per.ate ? R.prazoDaCompetencia(S.comp, cfg().diaPrazo) : '' };
+    return { titulo: C.NOME_SISTEMA, pes: I.pes, de: I.de, ate: I.ate, mapas: ms, dias: Object.keys(dias).length, correcao: I.de === per.de && I.ate === per.ate ? R.prazoDaCompetencia(S.comp, cfg()) : '' };
   }
   function verFolha(d) {
     abrirModal((d.pes.funcao === 'PUXADOR' ? 'Viagens de ' : 'Mapas de ') + d.pes.nome, '<iframe class="folha" id="iQuadro" title="Folha para imprimir"></iframe>', '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="iImprimir">Imprimir ou salvar em PDF</button>');
