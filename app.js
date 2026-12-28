@@ -3199,7 +3199,12 @@
   }
   function comPromax(r) {
     if (r.promax === 'OK' || !batePromax(r)) return r;
-    return Object.assign(copia(r), { promax: 'OK', obs: String(r.obs || '').replace(/\s*-?\s*NÃO ESTÁ NA ROTINA 030303 PROMAX - VERIFICAR/i, '').trim() });
+    return Object.assign(copia(r), { promax: 'OK', obs: obsSemPromax(r) });
+  }
+  // com PROMAX OK, o aviso de que faltava sai da OBS; o VERIFICAR marcado à mão no site fica
+  function obsSemPromax(r) {
+    var o = String(r.obs || '').replace(/\s*-?\s*NÃO ESTÁ NA ROTINA 030303 PROMAX - VERIFICAR/i, '').trim();
+    return !r.editado_no_site && /^VERIFICAR$/i.test(o) ? '' : o;
   }
   // marca na planilha os que batem e ainda estão sem PROMAX; dias = os do arquivo que acabou de entrar
   function marcarPromax(dias) {
@@ -3585,6 +3590,11 @@
     var r = registroDoMapa(m); if (r || !S.plan || !S.plan.regs) return r;
     return S.plan.regs.filter(function (x) { return !x.excluido && String(x.mapa) === m && !S.dados.registros.some(function (y) { return y.id === x.id; }); })[0] || null;
   }
+  function linhasNaPlanilha(m) { // todas as linhas do mapa: com duas equipes são duas
+    if (m.length !== 6) return [];
+    return S.dados.registros.concat(((S.plan && S.plan.regs) || []).filter(function (x) { return !S.dados.registros.some(function (y) { return y.id === x.id; }); }))
+      .filter(function (r) { return !r.excluido && String(r.mapa) === m; });
+  }
   // o que a linha da lista tem de diferente da planilha
   function difPlanilha(r, p) {
     function cods(x, ks) { return ks.map(function (k) { return x[k + '_cod'] != null ? String(x[k + '_cod']) : R.norm(x[k + '_nome'] || ''); }).filter(Boolean).sort().join(','); }
@@ -3711,7 +3721,7 @@
       '<label>Cód. motorista<input id="lcMot" inputmode="numeric" maxlength="5"></label>' +
       '<label>Emissão<input id="lcEmissao" class="lanc-emissao" type="date" readonly tabindex="-1"></label>' +
       '<button class="btn principal" type="submit" id="lcBotao">Adicionar</button>' +
-      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div><div id="lcCentral" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
+      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div class="lanc-px" id="lcPx" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div><div id="lcCentral" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
       '<div id="lcPromax"></div><div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
     var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', repetir = '', dataDe = '', motDe = '';
@@ -3741,6 +3751,31 @@
       var l = ['aj1', 'aj2'].filter(function (k) { return r[k + '_cod'] != null; }).map(function (k) { return codNome(r[k + '_cod'], r[k + '_nome'] || '(fora do cadastro)'); });
       return '<br>' + (l.join('<br>') || 'Sem ajudante') + ' <small>(' + (px ? '03.11.29' : 'Xadrez') + ')</small>';
     }
+    // mapa já lançado sem PROMAX: um clique marca na linha que já está na planilha, sem lançar de novo
+    function botaoPromax(m) {
+      var l = linhasNaPlanilha(m), falta = l.filter(function (r) { return r.promax !== 'OK'; }), el = $('#lcPx'), des = S.lancPx && S.lancPx.mapa === m ? S.lancPx : null;
+      $('#lcPrevia').classList.toggle('com-px', !!l.length);
+      if (des && des.gravando) { el.innerHTML = '<button type="button" class="btn px" disabled>Gravando…</button>'; return; }
+      el.innerHTML = !l.length ? '' : falta.length ? '<button type="button" class="btn px" id="lcPxOk">✓ PROMAX OK</button><small>marca na Planilha Operacional</small>'
+        : '<span class="lanc-px-ok">✓ PROMAX OK</span>' + (des ? '<button type="button" class="btn pequeno" id="lcPxDes">Desfazer</button>' : '<small>já está na Planilha Operacional</small>');
+      function gravar(linhas, msg, antes) {
+        S.lancPx = { mapa: m, gravando: true }; botaoPromax(m);
+        linhas.reduce(function (p, r) { return p.then(function () { return salvarRegistro(r, msg); }); }, Promise.resolve())
+          .then(function () { S.lancPx = antes ? { mapa: m, antes: antes } : null; }, function () { S.lancPx = null; })
+          .then(function () { if (S.tela !== 'lancamento' || !S.lancPrevia) return; S.lancPrevia(); lancLista(); if (R.normMapa($('#lcMapa').value) === m) { $('#lcMapa').focus(); $('#lcMapa').select(); } });
+      }
+      if ($('#lcPxOk')) $('#lcPxOk').addEventListener('click', function () {
+        var c = S.conf && S.conf.dados ? CF.compararPromax(falta[0], lancIndice().promax) : null;
+        gravar(falta.map(function (r) { return Object.assign(copia(r), { promax: 'OK', obs: obsSemPromax(r) }); }),
+          'Mapa ' + m + ' ficou com PROMAX OK' + (c && c.st === 'DIF' ? ', mas na 03.11.29 está diferente: ' + c.txt : '') + '.', falta.map(copia));
+      });
+      if ($('#lcPxDes')) $('#lcPxDes').addEventListener('click', function () {
+        gravar(l.filter(function (r) { return des.antes.some(function (a) { return a.id === r.id; }); }).map(function (r) {
+          var a = des.antes.filter(function (x) { return x.id === r.id; })[0];
+          return Object.assign(copia(r), { promax: a.promax, obs: a.obs });
+        }), 'O PROMAX do mapa ' + m + ' voltou como estava.');
+      });
+    }
     function previa() {
       motoristaPromax(R.normMapa(iM.value));
       emissao(R.normMapa(iM.value));
@@ -3751,6 +3786,7 @@
       var jaTem = m.length === 6 && !!naPlanilha(m);
       $('#lcSinal').innerHTML = sinalPlanilha(m) + (jaTem ? '<button type="button" class="btn pequeno" id="lcSegunda">Foi feito por duas equipes? Incluir a 2ª</button>' : '');
       if (jaTem) $('#lcSegunda').addEventListener('click', function () { novaSegundaEquipe(naPlanilha(m)); });
+      botaoPromax(m);
       $('#lcCentral').innerHTML = sinalCentral(m);
       if ($('#lcVerPedido')) $('#lcVerPedido').addEventListener('click', function () { abrirCentralChat(m); });
       iM.classList.toggle('ja', jaTem); $('#lcBotao').textContent = jaTem && repetir ? 'Pôr na lista mesmo assim' : 'Adicionar';
