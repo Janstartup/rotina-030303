@@ -650,7 +650,9 @@ button.link { border: 0; background: transparent; padding: 0; color: var(--azul-
 .ind-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
 .ind-form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: #4b5563; }
 .ind-form input { border: 1px solid var(--linha-card); border-radius: 9px; padding: 8px 10px; font: 15px var(--fonte); background: #fff; }
-.ind-form #iTermo { width: 260px; max-width: 80vw; }
+.ind-form #iTermo { width: 210px; max-width: 80vw; }
+.ind-form #iMapa { width: 170px; }
+.ind-linha { display: flex; flex-wrap: wrap; column-gap: 24px; align-items: flex-end; }
 .ind-achados { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .ind-topo { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .ind-topo h3, .ind-topo p { margin: 0 0 3px; }
@@ -772,3 +774,6 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .ind-mapa-res .mi-pend { color: #b91c1c; }
 .ind-mapa-res .ind-acoes { flex-wrap: wrap; align-items: center; margin-top: 10px; }
 .ind-mapa-res .ind-tab th { width: 120px; }
+.sugere { background: #fff8e1; border-radius: 6px; padding: 6px 8px; margin: 4px 0; }
+.sugere > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+.sugere .btn small { display: inline; color: inherit; opacity: .8; }

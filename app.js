@@ -346,6 +346,11 @@
   }
   // equipe informada no pedido: {mot, aj1, aj2[, aj3]} — campo ausente = "não sabe" (mantém o que está)
   function equipeDoPedido(p) {
+    var out = equipeInformada(p), e = (S.pedEsc || {})[p.protocolo] || {};
+    Object.keys(e).forEach(function (k) { out[k] = { cod: e[k].cod, nome: e[k].nome }; });
+    return out;
+  }
+  function equipeInformada(p) {
     var out = {}, cab = S.chat && S.chat.cabRotina;
     if (p.rotina && p.rotina.linha && cab && cab.length) {
       var reg = R.abaParaRegistros('chat', [cab, p.rotina.linha], Number(S.comp.slice(0, 4))).registros[0];
@@ -436,13 +441,58 @@
     if (S.redesenharCentral) S.redesenharCentral();
     if (S.tela === 'rotina') desenharResumo();
   }
+  // a mesma pessoa pediu a mesma coisa do mesmo mapa mais de uma vez: tratar um trata os outros que estão pendentes (igual ao servidor)
+  function pedidosIguais(p, status) {
+    function chave(x) { var m = String(x.mapa || '').replace(/\D/g, ''); return m && [m, R.norm(x.funcao).slice(0, 3), String(x.codigo || '').replace(/\D/g, '') || R.norm(x.nome), R.norm(x.tipo), !!x.naoFez].join('|'); }
+    var k = chave(p);
+    return !k || status === 'PENDENTE' || status === 'RECUSADO' ? [] : S.chat.itens.filter(function (x) { return x !== p && x.status === 'PENDENTE' && chave(x) === k; });
+  }
+  // a tela muda na hora; se a planilha não gravar, volta como estava
   function mudarStatusPedido(p, status, obs) {
+    var l = [p].concat(pedidosIguais(p, status)), era = l.map(function (x) { return { status: x.status, tratadoPor: x.tratadoPor, tratadoEm: x.tratadoEm }; });
+    l.forEach(function (x) { x.status = status; });
+    S.gravando = (S.gravando || 0) + 1; redesenharPedidos();
     return Api.statusChat(p.protocolo, status, obs || '').then(function (r) {
-      p.status = r.status; p.tratadoPor = r.tratadoPor; p.tratadoEm = r.tratadoEm;
-      S.recarregar = true;
+      S.gravando--; S.recarregar = true;
+      l.forEach(function (x) { x.status = r.status; x.tratadoPor = r.tratadoPor; x.tratadoEm = r.tratadoEm; });
       redesenharPedidos();
-      aviso('Pedido ' + p.protocolo + ': ' + (CHAT_STATUS[r.status] || r.status) + '.', 'ok');
-    }).catch(falhou);
+      aviso((l.length > 1 ? 'Pedidos ' : 'Pedido ') + l.map(function (x) { return x.protocolo; }).join(' e ') + ': ' + (CHAT_STATUS[r.status] || r.status) + '.', 'ok');
+    }).catch(function (e) { S.gravando--; l.forEach(function (x, i) { Object.assign(x, era[i]); }); redesenharPedidos(); falhou(e); });
+  }
+  // o mapa ficou resolvido: fecha na Central os pedidos dessa pessoa para ele
+  function fecharPedidosDoMapa(r, pes) {
+    if (obsStatus(r).st !== 'OK') return Promise.resolve();
+    var p = pedidosDaPessoa(pes).filter(function (x) { return x.status === 'PENDENTE' && String(x.mapa || '').replace(/\D/g, '') === String(r.mapa); })[0];
+    return p ? mudarStatusPedido(p, 'RESOLVIDO', 'Mapa resolvido na Consulta individual').then(function () { if (p.status === 'RESOLVIDO') return fecharPedidosDoMapa(r, pes); }) : Promise.resolve();
+  }
+  // nome incompleto no pedido ("JESUS", "OUTRO JESUS"): quem pode ser, pelo Xadrez; sem ninguém lá, pelo cadastro
+  function sugestoesDeNome(p) {
+    if (p.status !== 'PENDENTE' || p.naoFez) return [];
+    var eq = equipeDoPedido(p), esc0 = (S.pedEsc || {})[p.protocolo] || {}, mapa = p.base && p.base.data ? R.competencia(p.base.data, diaIni()) : S.comp;
+    return ['mot', 'mot2', 'aj1', 'aj2'].map(function (k) {
+      var t = R.norm((p.equipe || {})[k]), x = eq[k], mot = k.indexOf('mot') === 0;
+      if (naoSabe(t) || !x || (x.cod != null && !esc0[k])) return null;
+      var pal = t.replace(/[^A-Z0-9 ]/g, ' ').split(' ').filter(function (w) { return w.length > 2 && !/^(OUTRO|OUTRA|NAO|SEI|SABE|LEMBRO|ACHO|QUE|UM|DOS|DAS|COM|NOME|AJUDANTE|MOTORISTA|SOBRENOME)$/.test(w); });
+      if (!pal.length) return null;
+      function serve(c) { var n = R.norm(c.nome).split(' '); return pal.every(function (w) { return n.some(function (y) { return y.indexOf(w) === 0; }); }); }
+      var xs = S.dados.xadrez.filter(function (y) { return y.mes === mapa; }), vistos = {}, l = [];
+      if (!xs.length) xs = S.dados.xadrez;
+      xs.forEach(function (y) { (mot ? ['mot'] : ['aj1', 'aj2']).forEach(function (z) { var c = { cod: y[z + '_cod'], nome: y[z + '_nome'], daEquipe: !mot && eq.mot && eq.mot.cod != null && Number(y.mot_cod) === Number(eq.mot.cod) }; if (c.cod == null || vistos[c.cod] || !serve(c)) return; vistos[c.cod] = 1; l.push(c); }); });
+      if (!l.length) l = S.cad.lista.filter(function (c) { return c.funcao === (mot ? 'MOTORISTA' : 'AJUDANTE') && !/^INATIV/.test(R.norm(c.status)) && serve(c); }).map(function (c) { return { cod: c.cod, nome: c.nome }; });
+      var comeca = l.filter(function (c) { return R.norm(c.nome).indexOf(pal[0]) === 0; }); // "JESUS" é antes quem se chama JESUS do que quem tem JESUS no meio
+      l = (comeca.length ? comeca : l).filter(function (c) { return !['mot', 'mot2', 'aj1', 'aj2'].some(function (o) { return o !== k && (o.indexOf('mot') === 0) === mot && eq[o] && Number(eq[o].cod) === Number(c.cod) && eq[o].cod != null; }); });
+      l.sort(function (a, b) { return (b.daEquipe ? 1 : 0) - (a.daEquipe ? 1 : 0); });
+      return l.length ? { k: k, texto: t, l: l.slice(0, 6), sel: esc0[k] && esc0[k].cod } : null;
+    }).filter(Boolean);
+  }
+  function textoSugestoes(p, ed) {
+    var l = sugestoesDeNome(p); if (!l.length) return '';
+    return '<div class="sugere">' + l.map(function (g) {
+      return '<div><span>' + { mot: 'Motorista', mot2: 'Motorista 2', aj1: 'Ajudante 1', aj2: 'Ajudante 2' }[g.k] + ' <b>' + esc(g.texto) + '</b> pode ser:</span> ' + g.l.map(function (c) {
+        var on = Number(g.sel) === Number(c.cod), t = c.cod + ' ' + esc(c.nome) + (c.daEquipe ? ' <small>(equipe dele no Xadrez)</small>' : '');
+        return ed ? '<button type="button" class="btn pequeno' + (on ? ' principal' : '') + '" data-ped-nome="' + esc(p.protocolo) + '|' + g.k + '|' + c.cod + '">' + (on ? '✓ ' : '') + t + '</button>' : '<b>' + t + '</b>';
+      }).join(' ') + '</div>';
+    }).join('') + (ed ? '<small>Clique no nome certo e depois no botão azul abaixo.</small>' : '') + '</div>';
   }
   function cartaoPedido(p, ed, temLinha) {
     if (temLinha === undefined) temLinha = !!S.gavetaId;
@@ -459,7 +509,7 @@
       '<small>' + esc(p.protocolo) + ' · ' + esc(p.data) + ' ' + esc(p.hora || '') + ' · mapa ' + esc(p.mapa || '—') + '</small>' +
       '<div>Pedido de <b>' + esc(p.nome) + '</b> (' + esc(p.funcao) + ' ' + esc(p.codigo) + ')' + (p.identificado === 'SIM' ? '' : ' · <i>não identificado</i>') + '</div>' +
       ((eq.mot || eq.aj1 || eq.aj2) ? '<div>Equipe informada: Mot. <b>' + esc(eq.mot || '—') + '</b>' + (eq.mot2 ? ' · Mot. 2 <b>' + esc(eq.mot2) + '</b>' : '') + ' · Aj.1 <b>' + esc(eq.aj1 || '—') + '</b> · Aj.2 <b>' + esc(eq.aj2 || '—') + '</b></div>' : '') +
-      (p.naoFez ? '<div class="nao-fez">Diz que <b>não fez</b> este mapa</div>' : '') + textoBases(p) +
+      (p.naoFez ? '<div class="nao-fez">Diz que <b>não fez</b> este mapa</div>' : '') + textoBases(p) + textoSugestoes(p, ed) +
       (p.descricao ? '<div>💬 "' + esc(p.descricao) + '"</div>' : '') +
       (p.tratadoPor ? '<small>Último tratamento: ' + esc(p.tratadoPor) + ' · ' + esc(p.tratadoEm || '') + '</small>' : '') +
       (ed ? '<div class="pedido-acoes">' + (p.naoFez ? '<button class="btn pequeno principal" data-ped-tirar="' + esc(p.protocolo) + '">Tirar do mapa</button> ' : (eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') +
@@ -488,6 +538,14 @@
     });
   }
   function ligarPedidos(raiz, r0) {
+    $$('[data-ped-nome]', raiz).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var x = b.dataset.pedNome.split('|'), T = S.pedEsc = S.pedEsc || {}, e = T[x[0]] = T[x[0]] || {}, k = x[1], p = pedidoDe(x[0]);
+        var g = sugestoesDeNome(p).filter(function (y) { return y.k === k; })[0], c = g && g.l.filter(function (y) { return String(y.cod) === x[2]; })[0]; if (!c) return;
+        if (e[k] && String(e[k].cod) === x[2]) e[k] = undefined; else e[k] = { cod: Number(c.cod), nome: c.nome };
+        T[x[0]] = JSON.parse(JSON.stringify(e)); redesenharPedidos();
+      });
+    });
     $$('[data-ped-tirar]', raiz).forEach(function (b) {
       b.addEventListener('click', function () { var p = S.chat.itens.filter(function (i) { return i.protocolo === b.dataset.pedTirar; })[0]; if (p) tirarDoMapa(p); });
     });
@@ -508,7 +566,7 @@
       });
     });
     $$('[data-ped-editar]', raiz).forEach(function (b) {
-      b.addEventListener('click', function () { var p = pedidoDe(b.dataset.pedEditar), r = p && registroDoPedido(p); if (r) abrirFormRegistro(r); });
+      b.addEventListener('click', function () { var p = pedidoDe(b.dataset.pedEditar), r = p && registroDoPedido(p); if (r) abrirFormRegistro(r, null, function (s) { if (p.status === 'PENDENTE' && obsStatus(s).st === 'OK') mudarStatusPedido(p, 'RESOLVIDO', 'Linha corrigida e resolvida no site'); }); });
     });
     $$('[data-ped-segunda]', raiz).forEach(function (b) {
       b.addEventListener('click', function () {
@@ -564,18 +622,20 @@
   }
   // a tela muda na hora e a gravação (linha e status do pedido juntos) segue por trás; se falhar, volta como estava
   function aplicarNaHora(antes, novo, p, status, obs, msg) {
-    var era = { status: p.status, tratadoPor: p.tratadoPor, tratadoEm: p.tratadoEm };
+    var era = { status: p.status, tratadoPor: p.tratadoPor, tratadoEm: p.tratadoEm }, iguais = pedidosIguais(p, status);
+    function osIguais(x) { iguais.forEach(function (i) { Object.assign(i, x); }); }
+    osIguais({ status: status });
     S.gravando = (S.gravando || 0) + 1;
     trocarNaTela(novo); p.status = status; redesenharPedidos(); aviso('Mapa ' + novo.mapa + ': aplicado. Gravando na planilha…', 'ok');
     return Api.salvarRegistro(novo, { protocolo: p.protocolo, status: status, obs: obs }).then(function (salvo) {
       var st = salvo._pedido, falha = salvo._pedidoErro; delete salvo._pedido; delete salvo._pedidoErro;
       S.gravando--; S.recarregar = true; trocarNaTela(salvo);
-      if (st) { p.tratadoPor = st.tratadoPor; p.tratadoEm = st.tratadoEm; } else p.status = era.status;
+      if (st) { p.tratadoPor = st.tratadoPor; p.tratadoEm = st.tratadoEm; osIguais({ tratadoPor: st.tratadoPor, tratadoEm: st.tratadoEm }); } else { p.status = era.status; osIguais({ status: 'PENDENTE' }); }
       redesenharPedidos(); atualizarSino();
       if (!st) { aviso('Mapa ' + novo.mapa + ' gravado, mas o pedido continua pendente' + (falha ? ': ' + falha : '.'), 'erro'); return false; }
       aviso('Mapa ' + novo.mapa + ': ' + msg, 'ok'); return true;
     }, function (e) {
-      S.gravando--; Object.assign(p, era); trocarNaTela(antes); redesenharPedidos();
+      S.gravando--; Object.assign(p, era); osIguais({ status: 'PENDENTE' }); trocarNaTela(antes); redesenharPedidos();
       aviso('O mapa ' + novo.mapa + ' NÃO foi gravado e voltou como estava: ' + e.message, 'erro'); return false;
     });
   }
@@ -4389,10 +4449,10 @@
         }).join('') + '</div></div>' : '<div class="bloco"><p>Não achei "' + esc(I.termo) + '" no cadastro nem nos mapas deste mês.</p></div>';
     } else corpo = fora && I.erro ? '<div class="conf-erro">' + esc(I.erro) + '</div>' : fora && !I.regs ? '<div class="carregando">Buscando os mapas…</div>' : corpoIndividual(I, fora);
     $('#conteudo').innerHTML = '<div class="pagina"><div class="ferr-simples"><h2 style="margin:0;font-size:18px">Consulta individual</h2></div>' +
-      '<form class="ind-form" id="iForm" autocomplete="off"><label>Código ou nome<input id="iTermo" value="' + esc(I.termo) + '"></label>' +
+      '<div class="ind-linha"><form class="ind-form" id="iForm" autocomplete="off"><label>Código ou nome<input id="iTermo" value="' + esc(I.termo) + '"></label>' +
       '<label>Começa em<input type="date" id="iDe" value="' + I.de + '"></label><label>Termina em<input type="date" id="iAte" value="' + I.ate + '"></label>' +
       '<button class="btn principal">Consultar</button>' + (fora || I.de !== per.de || I.ate !== per.ate ? '<button type="button" class="btn" id="iMes">Voltar para ' + esc(R.nomeCompetencia(S.comp)) + '</button>' : '') + '</form>' +
-      '<form class="ind-form ind-mapa" id="iMapaForm" autocomplete="off"><label>Consultar e editar um mapa<input id="iMapa" inputmode="numeric" maxlength="6" placeholder="Número do mapa" value="' + esc(I.mapa || '') + '"></label><button class="btn principal">Buscar mapa</button></form><div id="iMapaRes"></div>' +
+      '<form class="ind-form ind-mapa" id="iMapaForm" autocomplete="off"><label>Consultar e editar um mapa<input id="iMapa" inputmode="numeric" maxlength="6" placeholder="Número do mapa" value="' + esc(I.mapa || '') + '"></label><button class="btn principal">Buscar mapa</button></form></div><div id="iMapaRes"></div>' +
       (antes.length ? '<div class="ind-antes">' + antes.map(function (p, i) {
         return '<button type="button" class="btn pequeno' + (i ? '' : ' principal') + '" data-antes="' + i + '" title="' + esc(p.nome) + ' · ' + (p.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + '">' + (i ? '' : '← Voltar para ') + p.cod + ' ' + esc(R.primeirosNomes(p.nome)) + '</button>';
       }).join('') + '</div>' : '') + corpo + '</div>';
@@ -4422,13 +4482,15 @@
     if (!I.pes) { if (!I.mapa) $('#iTermo').focus(); return; }
     if (!$('#iImagem')) return;
     ligarPedidos($('#iPedidos'));
+    if ($('#iTratadas')) $('#iTratadas').addEventListener('click', function () { I.tratadas = !I.tratadas; telaIndividual(); });
     $$('[data-abrir]').forEach(function (tr) { tr.addEventListener('click', function () { abrirDetalhes(tr.dataset.abrir); }); });
-    $$('[data-editar]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); abrirFormRegistro(registroPorId(b.dataset.editar)); }); });
+    $$('[data-editar]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); abrirFormRegistro(registroPorId(b.dataset.editar), null, function (s) { fecharPedidosDoMapa(s, I.pes); }); }); });
     $$('[data-resolver]').forEach(function (b) {
       b.addEventListener('click', function (ev) {
         ev.stopPropagation(); b.disabled = true;
         var r = registroPorId(b.dataset.resolver);
-        salvarRegistro(resolver(r), 'Mapa ' + r.mapa + ' resolvido.').catch(function () { b.disabled = false; });
+        var pes = I.pes;
+        salvarRegistro(resolver(r), 'Mapa ' + r.mapa + ' resolvido.').then(function () { return fecharPedidosDoMapa(resolver(r), pes); }).catch(function () { b.disabled = false; });
       });
     });
     $('#iImagem').addEventListener('click', function () { var d = dadosDaFolha(I); if (d) copiarCanvas(IN.imagem(d), 'Mapas ' + I.pes.cod + ' ' + I.pes.nome + '.png'); });
@@ -4450,6 +4512,8 @@
     var pes = I.pes, regs = (fora ? I.regs : S.dados.registros).filter(function (r) { return !r.excluido && r.data >= I.de && r.data <= I.ate; });
     var ms = I.mapas = IN.mapasDe(regs, pes), z = IN.resumo(ms, regs, pes), rot = pes.funcao === 'MOTORISTA' ? 'motoristas' : 'ajudantes';
     var peds = pedidosDaPessoa(pes), abertos = peds.filter(function (p) { return p.status === 'PENDENTE'; });
+    var naLista = peds.filter(function (p) { return p.status === 'PENDENTE' || p.status === 'CORRIGIDO PELO AGENTE'; }), tratadas = peds.length - naLista.length; // o que já foi resolvido sai da lista
+    if (I.tratadas) naLista = peds;
     var prob = ms.filter(function (x) { return temErroR(x.r); }), px = ms.filter(function (x) { return x.r.promax !== 'OK'; }).length;
     var xad = S.dados.xadrez.filter(function (x) { return x.mes === S.comp; }).filter(function (x) {
       return pes.funcao === 'MOTORISTA' ? x.mot_cod === pes.cod : [x.aj1_cod, x.aj2_cod].indexOf(pes.cod) >= 0;
@@ -4470,7 +4534,7 @@
         return '<li class="erro" data-abrir="' + esc(x.r.id) + '"><b>Mapa ' + esc(x.r.mapa) + ' · ' + R.dataBR(x.r.data) + '</b>' + esc(pendenciasDe(x.r)) +
           (podeEditar(x.r.data) ? '<div class="ind-acoes"><button type="button" class="btn pequeno principal" data-editar="' + esc(x.r.id) + '">Editar linha</button>' + (oculto(x.r) ? '' : ' <button type="button" class="btn pequeno" data-resolver="' + esc(x.r.id) + '">✓ Resolvido</button>') + '</div>' : '') + '</li>';
       }).join('') + '</ul>' : '<p>Nenhum mapa com problema.</p>') + '</div></div>' +
-      '<div class="bloco" id="iPedidos" style="margin-top:16px"><h3>Solicitações no chat (últimos 120 dias): ' + (S.chat ? peds.length : 'sem conexão') + '</h3>' + (peds.length ? peds.map(function (p) { return cartaoPedido(p, ed, !!registroDoMapa(p.mapa)); }).join('') : '<p>Nenhuma solicitação.</p>') + '</div>' +
+      '<div class="bloco" id="iPedidos" style="margin-top:16px"><h3>Solicitações no chat em aberto: ' + (S.chat ? peds.length - tratadas : 'sem conexão') + (tratadas ? ' <button type="button" class="btn pequeno" id="iTratadas">' + (I.tratadas ? 'Esconder' : 'Ver') + ' as ' + tratadas + ' já tratadas</button>' : '') + '</h3>' + (naLista.length ? naLista.map(function (p) { return cartaoPedido(p, ed, !!registroDoMapa(p.mapa)); }).join('') : '<p>Nenhuma solicitação em aberto.</p>') + '</div>' +
       '<div class="tabela-wrap" style="margin-top:16px"><table class="lista"><tr><th>Data</th><th>Mapa</th><th>Placa</th><th>Função</th><th>Equipe</th><th>PROMAX</th><th>Situação</th><th></th></tr>' + (ms.map(function (x) {
         var e = IN.equipeTxt(x), st = statusDe(x.r);
         return '<tr class="clicavel" data-abrir="' + esc(x.r.id) + '"><td>' + R.dataBR(x.r.data) + '</td><td><b>' + esc(x.r.mapa) + '</b></td><td>' + esc(x.r.placa) + seloPlaca(x.r.placa) + '</td><td>' + IN.funcaoDe(x.slot) + '</td><td>' + esc(e.mot.concat(e.aj).join(', ') || '—') + '</td><td>' + (x.r.promax === 'OK' ? 'OK' : 'Pendente') + '</td><td>' + (oculto(x.r) ? 'Oculto' : { OK: 'OK', PENDENTE: 'Falta o PROMAX', PROBLEMA: 'Problema' }[st]) + '</td><td>' + (podeEditar(x.r.data) ? '<button type="button" class="btn pequeno" data-editar="' + esc(x.r.id) + '">Editar linha</button>' : '') + '</td></tr>';
