@@ -3171,22 +3171,41 @@
   function carregarConferencia(forcar) {
     var p = periodo();
     if (!forcar && S.conf && S.conf.de === p.de && (S.conf.dados || S.conf.carregando)) return S.conf.promessa || Promise.resolve();
-    S.conf = { de: p.de, carregando: true };
-    S.conf.promessa = Api.basesConferencia(p.de, p.ate).then(function (d) {
-      S.conf.dados = d; S.conf.erro = ''; recalcularConferencia();
+    // lê também o mês seguinte (e o anterior, quando o aberto é o atual): o mês vira no dia 26 e o arquivo
+    // importado pode ser de um dia que não é do mês aberto. A Conferência continua comparando só o mês aberto.
+    var atual = S.comp >= R.competencia(R.hojeISO(), diaIni());
+    var c = S.conf = { de: p.de, carregando: true, lidoDe: atual ? R.periodoDaCompetencia(compMais(S.comp, -1), diaIni()).de : p.de, lidoAte: R.periodoDaCompetencia(compMais(S.comp, 1), diaIni()).ate };
+    c.promessa = Api.basesConferencia(c.lidoDe, c.lidoAte).then(function (d) {
+      if (S.conf !== c) return S.conf && S.conf.promessa; // trocou o mês ou importou no meio: vale a leitura mais nova
+      c.dados = d; c.erro = ''; recalcularConferencia();
       var mudou = guardarPlacas(d.placas);
       if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) desenharGrade(); // códigos das placas e avisos conferidos com a 03.11.29
       if (S.tela === 'xadrez' && (mudou || S.xAba === 'placas') && [$('#xBusca'), $('#plBusca')].indexOf(document.activeElement) < 0) telaXadrez();
       if (S.tela === 'individual' && $('#iForm')) { // digitando: não redesenha a tela, só o mapa buscado
         if ($('#iForm').contains(document.activeElement) || $('#iMapaForm').contains(document.activeElement)) mostrarMapaInd(); else telaIndividual();
       }
-    }).catch(function (e) { S.conf.erro = e.message; S.confRes = null; })
-      .then(function () { S.conf.carregando = false; if (S.tela === 'conferencia') telaConferencia(); if (S.tela === 'lancamento') lancAtualizar(); if (S.tela === 'vermapa') verMapa(); });
-    return S.conf.promessa;
+    }).catch(function (e) { if (S.conf !== c) return; c.erro = e.message; S.confRes = null; })
+      .then(function () { if (S.conf !== c) return; c.carregando = false; if (S.tela === 'conferencia') telaConferencia(); if (S.tela === 'lancamento') lancAtualizar(); if (S.tela === 'vermapa') verMapa(); });
+    return c.promessa;
+  }
+  // só os dias que contam para o mês aberto (com a folga de 3 dias antes e 1 depois, para data trocada)
+  function basesDoMes() {
+    var d = S.conf.dados, p = periodo(), chave = p.de + p.ate, out;
+    if (S.conf.doMes && S.conf.doMes.chave === chave) return S.conf.doMes.dados;
+    function dia(iso, n) { var x = new Date(iso + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+    var de = dia(p.de, -3), ate = dia(p.ate, 1);
+    out = Object.assign({}, d);
+    ['matriz', 'm031120', 'm031129', 'router'].forEach(function (k) {
+      if (!d[k]) return;
+      var i = d[k].cols.indexOf('data');
+      out[k] = Object.assign({}, d[k], { linhas: d[k].linhas.filter(function (l) { return l[i] >= de && l[i] <= ate; }) });
+    });
+    S.conf.doMes = { chave: chave, dados: out };
+    return out;
   }
   function recalcularConferencia() {
     if (!S.conf || !S.conf.dados) { S.confRes = null; return; }
-    S.confRes = CF.conferir(registrosDoPeriodo(), S.conf.dados, periodo(), {
+    S.confRes = CF.conferir(registrosDoPeriodo(), basesDoMes(), periodo(), {
       nomeDoCod: function (c) { var x = R.porCodigo(S.cad, c, 'mot'); return x ? x.nome : ''; },
       conferido: function (r) { return obsStatus(r).st === 'OK'; }
     });
@@ -3605,7 +3624,7 @@
         : vazio('Planilha Operacional', S.plan && S.plan.regs ? 'Este mapa não está na planilha (procurei de ' + R.dataBR(S.plan.de) + ' a ' + R.dataBR(S.plan.ate) + ').' : S.plan && S.plan.lendo ? 'Procurando na planilha…' : 'Este mapa não está na planilha do mês aberto.')) +
       (lendo ? vazio('03.11.29 (Promax)', 'Lendo as bases…') : erro ? vazio('03.11.29 (Promax)', 'Não consegui ler as bases. ' + esc(erro))
         : px ? cartao('03.11.29 (Promax)', px.data, px.placa, [px.motCod ? doCad(px.motCod, 'MOT') : 'Sem motorista no Promax'], px.ajs.map(function (a) { return doCad(a, 'AJ'); }))
-          : vazio('03.11.29 (Promax)', 'Este mapa não está na 03.11.29.')) +
+          : vazio('03.11.29 (Promax)', 'Este mapa não está na 03.11.29 (procurei de ' + R.dataBR(S.conf.lidoDe) + ' a ' + R.dataBR(S.conf.lidoAte) + ').')) +
       (lendo ? vazio('Matriz do dia', 'Lendo as bases…') : erro ? '' : verMatriz(m, r, ix[CF.chaveMapa(m)] || {})) + '</div>';
   }
   // cidade e placa da matriz, e a placa de cada arquivo importado comparada com a dela
@@ -3753,11 +3772,11 @@
     if (!S.conf || S.conf.carregando) el.innerHTML = '<span>Lendo as bases…</span>';
     else if (S.conf.erro) el.innerHTML = '<div class="conf-erro"><b>Não consegui ler as bases.</b> ' + esc(S.conf.erro) + '</div>';
     else {
-      var p = periodo(), d = S.conf.dados;
+      var c = S.conf, d = c.dados;
       el.innerHTML = [['m031120', '03.11.20 (data)'], ['matriz', 'Matriz (placa, recarga, spot)'], ['m031129', '03.11.29 (Promax)']].map(function (t) {
         var b = d[t[0]] || { cols: ['data'], linhas: [] }, i = b.cols.indexOf('data'), max = '';
-        b.linhas.forEach(function (l) { if (l[i] >= p.de && l[i] <= p.ate && l[i] > max) max = l[i]; });
-        return '<span class="' + (max ? '' : 'vazia') + '"><b>' + t[1] + ':</b> ' + (max ? 'até ' + R.dataBR(max) : 'sem dados de ' + R.dataBR(p.de) + ' a ' + R.dataBR(p.ate) + ', importe o arquivo') + '</span>';
+        b.linhas.forEach(function (l) { if (l[i] <= c.lidoAte && l[i] > max) max = l[i]; });
+        return '<span class="' + (max ? '' : 'vazia') + '"><b>' + t[1] + ':</b> ' + (max ? 'até ' + R.dataBR(max) : 'sem dados de ' + R.dataBR(c.lidoDe) + ' a ' + R.dataBR(c.lidoAte) + ', importe o arquivo') + '</span>';
       }).join('') + (d.matriz.cols.indexOf('frota') < 0 ? '<span class="vazia"><b>Atenção:</b> o servidor ainda não informa a frota, então spot e freteiro não são barrados.</span>' : '');
       lanc().linhas.forEach(function (r) {
         var antes = r.data; lancDasBases(r, LC.buscar(lancIndice(), r.mapa));
