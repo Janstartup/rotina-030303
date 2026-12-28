@@ -2072,7 +2072,7 @@
       '<div class="campo"><label>PROMAX</label><select data-k="promax"><option value="">Pendente</option><option value="OK"' + (r.promax === 'OK' ? ' selected' : '') + '>OK</option></select></div>' +
       '<div class="campo c4"><label>OBS</label><input data-k="obs" list="dlObs" value="' + esc(r.obs) + '"></div>' +
       '</div><label class="resolver segunda" id="fDupla" hidden><input type="checkbox" id="fSegunda"' + (R.segundaEquipe(r) ? ' checked' : '') + '><span><b>É a 2ª equipe deste mapa</b><small></small></span></label>' + (novo ? '<div class="ja-tem" id="fJaTem" hidden><span></span><button type="button" class="btn pequeno principal" id="fEditarJa">Editar a linha que já existe</button></div>' : '') + (pend ? '<label class="resolver"><input type="checkbox" id="fResolver"' + (oculto(r0) ? '' : ' checked') + '><span><b>Resolvido, tirar das pendências</b><small>' + esc(pend) + '</small></span></label>' : '') +
-      '<p style="font-size:12px;color:#555;margin:10px 0 0">Digite o código que o nome aparece sozinho (ou escolha o nome na lista).</p>';
+      '<p style="font-size:12px;color:#555;margin:10px 0 0">Digite o código que o nome aparece sozinho (ou escolha o nome na lista). Ao trocar o motorista, os ajudantes 1 e 2 vêm do Xadrez.</p>';
     abrirModal(novo ? (R.segundaEquipe(r) ? '2ª equipe — mapa ' + r.mapa : 'Nova linha') : 'Editar linha — mapa ' + (r.mapa || ''), corpo,
       (novo ? '' : '<button class="btn perigo" id="btnExcluirForm" style="margin-right:auto">Excluir mapa</button>') +
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="btnSalvarForm">Salvar</button>');
@@ -2098,6 +2098,55 @@
         if (t[k + '_cod'] != null) { alvo.value = t[k + '_cod']; inp.value = t[k + '_nome']; }
       });
     });
+    // motorista novo na linha: ajudantes 1 e 2 vêm do Xadrez dele. Voltar ao motorista de antes devolve a equipe de antes;
+    // ajudante digitado à mão depois de abrir não é trocado sozinho.
+    var AJS = ['aj1', 'aj2', 'aj3', 'aj4'], motAntes = r.mot_cod == null ? '' : String(r.mot_cod), ajMao = !motAntes && !!(r.aj1_nome || r.aj1_cod != null || r.aj2_nome || r.aj2_cod != null), ajPosto = false, ajBase = null, esperaMot = 0, motVisto = motAntes;
+    var deAj = document.createElement('small'); deAj.className = 'placa-de'; deAj.setAttribute('aria-live', 'polite');
+    function campoF(k) { return $('[data-k="' + k + '"]', corpoEl); }
+    campoF('aj1_nome').parentNode.appendChild(deAj);
+    function lerAjs() { return AJS.map(function (k) { return [campoF(k + '_cod').value, campoF(k + '_nome').value]; }); }
+    function porAjs(l) { AJS.forEach(function (k, i) { campoF(k + '_cod').value = l[i][0]; campoF(k + '_nome').value = l[i][1]; }); }
+    function nomesAjs(l) { return l.filter(function (a) { return a[0] || a[1]; }).map(function (a) { return [a[0], a[1]].filter(Boolean).join(' - '); }).join(' e '); }
+    function ajudantesDoXadrez(mandou) {
+      var cod = campoF('mot_cod').value.replace(/\D/g, '');
+      if (cod) cod = String(Number(cod));
+      if (cod === motVisto && !mandou) return; // sair do campo não refaz: o botão clicado sumiria
+      motVisto = cod;
+      if (ajPosto && !ajMao) porAjs(ajBase);
+      if (!ajMao) ajPosto = false;
+      deAj.textContent = '';
+      if (!cod || cod === motAntes) return;
+      var x = LC.equipe(S.dados.xadrez, Number(cod), iData.value), antes = lerAjs();
+      var novos = ['aj1', 'aj2'].map(function (k) {
+        var c = x && x[k + '_cod'] != null ? R.porCodigo(S.cad, x[k + '_cod'], 'AJ') : null;
+        return [x && x[k + '_cod'] != null ? String(x[k + '_cod']) : '', (c && c.nome) || (x && x[k + '_nome']) || ''];
+      });
+      if (!nomesAjs(novos)) { deAj.textContent = (x ? 'No Xadrez este motorista está sem ajudante.' : 'Este motorista não está no Xadrez.') + (nomesAjs(antes) ? ' Confira os ajudantes.' : ''); return; }
+      if (ajMao && !mandou) {
+        if (novos.map(function (a) { return a[0]; }).sort().join() === antes.slice(0, 2).map(function (a) { return a[0]; }).sort().join()) return;
+        deAj.innerHTML = 'No Xadrez: ' + esc(nomesAjs(novos)) + '. <button type="button" class="link">Usar</button>';
+        $('button', deAj).addEventListener('click', function () { ajudantesDoXadrez(true); });
+        return;
+      }
+      var usados = novos.map(function (a) { return a[0]; }).filter(Boolean);
+      ajBase = antes; ajPosto = true; ajMao = false;
+      porAjs(novos.concat(antes.slice(2).map(function (a) { return a[0] && usados.indexOf(a[0]) >= 0 ? ['', ''] : a; })));
+      var b = S.conf && S.conf.dados ? LC.buscar(lancIndice(), R.normMapa(campoF('mapa').value)) : null, px = b && b.pxMot && String(b.pxMot) === cod ? (b.pxAjs || []).filter(Boolean).map(String) : null;
+      var difere = px && px.slice().sort().join() !== usados.slice().sort().join();
+      deAj.innerHTML = 'Ajudantes do Xadrez' + (difere ? '. Na 03.11.29: ' + esc(px.join(' e ') || 'sem ajudante') : '') + '.' + (nomesAjs(antes) ? ' Antes: ' + esc(nomesAjs(antes)) + '. <button type="button" class="link">Voltar</button>' : '');
+      if ($('button', deAj)) $('button', deAj).addEventListener('click', function () { porAjs(ajBase); ajPosto = false; ajMao = true; deAj.textContent = ''; });
+    }
+    AJS.forEach(function (k) { ['_cod', '_nome'].forEach(function (s) { campoF(k + s).addEventListener('input', function () { ajMao = true; }); }); });
+    // o nome e os ajudantes aparecem logo depois de digitar, sem precisar sair do campo
+    campoF('mot_cod').addEventListener('input', function () {
+      clearTimeout(esperaMot);
+      esperaMot = setTimeout(function () {
+        var i = campoF('mot_cod'), c = i && i.value ? R.porCodigo(S.cad, Number(i.value.replace(/\D/g, '')), 'MOT') : null;
+        if (!i || !i.isConnected || !c) return;
+        campoF('mot_nome').value = c.nome; ajudantesDoXadrez(); completarPlaca();
+      }, 350);
+    });
+    ['mot_cod', 'mot_nome'].forEach(function (k) { campoF(k).addEventListener('change', function () { clearTimeout(esperaMot); ajudantesDoXadrez(); }); });
     // data pela emissão da 03.11.20 assim que o mapa é digitado; o que foi digitado à mão não muda
     var iData = $('[data-k="data"]', corpoEl), deData = document.createElement('small'), dataMao = false;
     deData.className = 'placa-de'; iData.parentNode.appendChild(deData);
