@@ -437,6 +437,7 @@
     if (S.tela === 'rotina') desenharGrade();
     if (S.tela === 'painel') telaPainel();
     if (S.tela === 'individual') telaIndividual();
+    if (S.tela === 'lancamento' && S.lancPrevia) { S.lancPrevia(); lancLista(); }
     if (!$('#gaveta').hidden && S.gavetaId) abrirDetalhes(S.gavetaId);
     if (S.redesenharCentral) S.redesenharCentral();
     if (S.tela === 'rotina') desenharResumo();
@@ -663,13 +664,13 @@
   }
 
   // Central de Mapas: resolver pelo site os pedidos que chegam no chat
-  function abrirCentralChat() {
-    var filtro = 'PENDENTE', busca = '';
+  function abrirCentralChat(mapa) {
+    var busca = typeof mapa === 'string' ? mapa : '', filtro = busca ? 'TODOS' : 'PENDENTE'; // aberta de um mapa: já mostra os pedidos dele
     if (!S.chat) {
       abrirModal('Central de Mapas — pedidos do chat',
         '<div class="erros-form">Não consegui ler os pedidos do chat agora.<br><small>' + esc(S.chatErro || 'Sem conexão') + '</small></div>',
         '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="chatTentar">Tentar de novo</button>');
-      $('#chatTentar').addEventListener('click', function () { carregarChat().then(function () { fecharModal(); if (S.tela === 'rotina') desenharResumo(); abrirCentralChat(); }); });
+      $('#chatTentar').addEventListener('click', function () { carregarChat().then(function () { fecharModal(); if (S.tela === 'rotina') desenharResumo(); abrirCentralChat(mapa); }); });
       return;
     }
     abrirModal('Central de Mapas — pedidos do chat',
@@ -677,7 +678,7 @@
       '<p class="central-prazo">Correção aceita: ' + (mesesDoPrazo().filter(function (c) { return !compFechada(c); }).map(linhaPrazo).join(' · ') || 'nenhum período') +
         (perfil() === 'ADMIN' ? ' <button class="btn pequeno" id="chatPrazo">Alterar prazo</button>' : '') + '</p>' +
       '<div class="central-topo"><div class="chips" id="chatFiltros"></div>' +
-      '<label class="f-caixa busca">' + icone('lupa') + '<input id="chatBusca" placeholder="Buscar protocolo, nome, código ou mapa…"></label></div>' +
+      '<label class="f-caixa busca">' + icone('lupa') + '<input id="chatBusca" placeholder="Buscar protocolo, nome, código ou mapa…" value="' + esc(busca) + '"></label></div>' +
       '<div id="chatLista" class="central-lista"></div>',
       '<a class="btn" href="' + esc(C.CHAT_URL || '#') + '" target="_blank" rel="noopener">Abrir o chat</a><button class="btn principal" data-fechar-modal>Fechar</button>');
     $('#modal .modal-caixa').classList.add('larga');
@@ -3449,6 +3450,24 @@
     return '<div class="lc-sinal ja"><b>⚠ O mapa ' + esc(m) + ' já está na Planilha Operacional</b>, dia ' + R.dataBR(r.data) + ' (' + esc(R.nomeCompetencia(R.competencia(r.data, diaIni()))) + ').' +
       '<small>' + esc([['mot', 'mot2'].map(pes).filter(Boolean).join(' e ') || 'sem motorista', aj.join(' e ') || 'sem ajudante', r.placa || 'sem placa', r.promax === 'OK' ? 'PROMAX OK' : 'falta o PROMAX'].join(' · ')) + '</small></div>';
   }
+  // o mapa que está sendo lançado tem pedido na Central de Mapas? Mostra se já foi resolvido
+  function pedidosDaCentral(m) {
+    return m.length !== 6 || !S.chat ? [] : S.chat.itens.filter(function (p) { return (p.mapas || []).map(String).indexOf(m) >= 0 || String(p.mapa || '').replace(/\D/g, '') === m; });
+  }
+  function resumoPedidos(l) {
+    if (l.some(function (p) { return p.status === 'PENDENTE'; })) return { cor: 'ja', txt: 'pendente' };
+    if (l.some(function (p) { return p.status === 'CORRIGIDO PELO AGENTE'; })) return { cor: 'ja', txt: 'corrigido pelo agente, falta você conferir' };
+    return { cor: 'livre', txt: l.every(function (p) { return p.status === 'RECUSADO'; }) ? 'recusado' : l.some(function (p) { return p.status !== 'LANÇADO NA ROTINA' && p.status !== 'RECUSADO'; }) ? 'já resolvido' : 'já lançado na ROTINA' };
+  }
+  function sinalCentral(m) {
+    if (m.length !== 6) return '';
+    if (!S.chat) return '<div class="lc-sinal lendo">' + (S.chatErro ? 'Não consegui ler os pedidos da Central de Mapas. Clique em Atualizar.' : 'Lendo os pedidos da Central de Mapas…') + '</div>';
+    var l = pedidosDaCentral(m); if (!l.length) return '<div class="lc-sinal lendo">Nenhum pedido deste mapa na Central de Mapas.</div>';
+    var z = resumoPedidos(l);
+    return '<div class="lc-sinal ' + z.cor + '"><b>' + (z.cor === 'livre' ? '✓' : '⚠') + ' Central de Mapas: ' + (l.length > 1 ? l.length + ' pedidos · ' + (z.txt === 'pendente' ? 'falta resolver ' + l.filter(function (p) { return p.status === 'PENDENTE'; }).length : z.txt) : 'pedido ' + z.txt) + '</b>' + l.map(function (p) {
+      return '<small>' + esc(p.nome) + ': ' + esc(p.tipo) + ' · ' + esc(p.protocolo) + ' · <b>' + esc(CHAT_STATUS[p.status] || p.status) + '</b>' + (p.status !== 'PENDENTE' && p.tratadoPor ? ' por ' + esc(p.tratadoPor) + (p.tratadoEm ? ' em ' + esc(dataHoraBR(p.tratadoEm)) : '') : '') + '</small>';
+    }).join('') + '<button type="button" class="btn pequeno" id="lcVerPedido">Ver na Central</button></div>';
+  }
   // Conferir mapa: digita o número e vê motorista, ajudantes e placa. Só leitura.
   function telaVerMapa() {
     carregarConferencia(); lerPlanilhaToda();
@@ -3529,7 +3548,7 @@
       '<label>Cód. motorista<input id="lcMot" inputmode="numeric" maxlength="5"></label>' +
       '<label>Emissão<input id="lcEmissao" class="lanc-emissao" type="date" readonly tabindex="-1"></label>' +
       '<button class="btn principal" type="submit" id="lcBotao">Adicionar</button>' +
-      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
+      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div><div id="lcCentral" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
       '<div id="lcPromax"></div><div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
     var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', repetir = '', dataDe = '', motDe = '';
@@ -3569,6 +3588,8 @@
       var jaTem = m.length === 6 && !!naPlanilha(m);
       $('#lcSinal').innerHTML = sinalPlanilha(m) + (jaTem ? '<button type="button" class="btn pequeno" id="lcSegunda">Foi feito por duas equipes? Incluir a 2ª</button>' : '');
       if (jaTem) $('#lcSegunda').addEventListener('click', function () { novaSegundaEquipe(naPlanilha(m)); });
+      $('#lcCentral').innerHTML = sinalCentral(m);
+      if ($('#lcVerPedido')) $('#lcVerPedido').addEventListener('click', function () { abrirCentralChat(m); });
       iM.classList.toggle('ja', jaTem); $('#lcBotao').textContent = jaTem && repetir ? 'Pôr na lista mesmo assim' : 'Adicionar';
       if (m.length < 6) { el.innerHTML = ''; iC.placeholder = ''; return; }
       if (!S.conf || S.conf.carregando) { el.textContent = 'Lendo as bases…'; return; }
@@ -3768,6 +3789,8 @@
     if (f.length) out.push(['t-FALTA', 'Falta ' + f.join(', ')]);
     var pl = !r.naPlanilha && naPlanilha(String(r.mapa)), dp = pl ? difPlanilha(r, pl) : [];
     if (pl) out.push([dp.length ? 't-FALTA' : 't-OK', 'Já está na planilha, ' + (dp.length ? 'diferente: ' + dp.join(', ') : 'igual')]);
+    var pc = pedidosDaCentral(String(r.mapa)), zc = pc.length && resumoPedidos(pc);
+    if (zc) out.push([zc.cor === 'livre' ? 't-OK' : 't-MOTORISTA', 'Central: ' + zc.txt]);
     var semCad = ['aj1', 'aj2', 'aj3'].filter(function (k) { return r[k + '_cod'] != null && !r[k + '_nome']; }).map(function (k) { return r[k + '_cod']; });
     if (semCad.length) out.push(['t-FALTA', 'Ajudante ' + semCad.join(' e ') + ' fora do cadastro']);
     if (b && b.fora) out.push(['t-FALTA', b.fora]);

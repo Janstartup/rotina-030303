@@ -777,3 +777,4 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .sugere { background: #fff8e1; border-radius: 6px; padding: 6px 8px; margin: 4px 0; }
 .sugere > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
 .sugere .btn small { display: inline; color: inherit; opacity: .8; }
+#lcCentral .lc-sinal .btn { margin-top: 6px; }
