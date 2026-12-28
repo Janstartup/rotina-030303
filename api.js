@@ -187,7 +187,7 @@
       d.usuarios = d.usuarios.map(semSenha);
       return d;
     },
-    salvarRegistro: function (reg) {
+    salvarRegistro: function (reg, pedido) {
       var u = exigir(['ADMIN', 'GESTOR']);
       var lista = db().registros, i = -1;
       for (var k = 0; k < lista.length; k++) if (lista[k].id === reg.id) { i = k; break; }
@@ -201,7 +201,9 @@
       var acao = !antes ? 'INCLUIR' : (antes.promax !== r.promax && diferencas(antes, r).split(';').length === 1 ? 'PROMAX' : 'ALTERAR');
       auditar(u.nome, acao, alvo(r), diferencas(antes, r));
       salvarDb();
-      return copia(r);
+      var out = copia(r);
+      if (pedido) out._pedido = demo.statusChat(pedido.protocolo, pedido.status, pedido.obs);
+      return out;
     },
     excluirRegistro: function (id, motivo) {
       var u = exigir(['ADMIN', 'GESTOR']);
@@ -307,6 +309,11 @@
       salvarDb();
       return cfg;
     },
+    alterarMesConsulta: function (comp) {
+      var u = exigir(['ADMIN']); db().config.mesConsulta = comp;
+      auditar(u.nome, 'COMPETENCIA', 'Mês da consulta dos colaboradores', comp); salvarDb();
+      return db().config;
+    },
     salvarUsuario: function (usr) {
       var u = exigir(['ADMIN']);
       var lista = db().usuarios;
@@ -322,7 +329,10 @@
     consultaPublica: function (termo, de, ate) {
       return consultaLocal(db(), termo, de, ate);
     },
-    rotinaPublica: function (de, ate) { return Object.assign(rotinaPublicaLocal(db().registros, de, ate), { config: db().config }); },
+    rotinaPublica: function (de, ate) {
+      var cfg = db().config, mes = R.periodoDaCompetencia(cfg.mesConsulta || '2026-12', cfg.diaInicio);
+      return Object.assign(rotinaPublicaLocal(db().registros, de || mes.de, ate || mes.ate), { config: cfg });
+    },
     // bases da conferência (no modo planilha ficam na planilha do chat)
     importarBase: function (tipo, arquivo, cab, linhas) {
       var u = exigir(['ADMIN', 'GESTOR']), C = window.Conferencia, t = C.TIPOS[tipo];
@@ -495,7 +505,7 @@
     recuperarSenha: function (email) { return chamar('recuperarSenha', { email: email }); },
     carregar: function (de, ate) { return chamar('carregar', { de: de, ate: ate }); },
     lancarMapas: function (linhas, trocar) { return chamar('lancarMapas', { linhas: linhas, trocar: trocar || [] }); },
-    salvarRegistro: function (reg) { return chamar('salvarRegistro', { registro: reg }); },
+    salvarRegistro: function (reg, pedido) { return chamar('salvarRegistro', { registro: reg, pedido: pedido }); },
     excluirRegistro: function (id, motivo) { return chamar('excluirRegistro', { id: id, motivo: motivo }); },
     importar: function (novos, simular, descricao) { return chamar('importar', { novos: novos, simular: !!simular, descricao: descricao }); },
     trocarSenha: function (atual, nova) {
@@ -514,6 +524,7 @@
     associarColaboradores: function (vale, outro, desfazer) { return chamar('associarColaboradores', { vale: vale, outro: outro, desfazer: !!desfazer }); },
     excluirColaborador: function (funcao, cod) { return chamar('excluirColaborador', { funcao: funcao, cod: cod }); },
     fecharCompetencia: function (comp, fechar) { return chamar('fecharCompetencia', { competencia: comp, fechar: fechar }); },
+    alterarMesConsulta: function (comp) { return chamar('alterarMesConsulta', { competencia: comp }); },
     alterarPrazo: function (comp, prazo) { return chamar('alterarPrazo', { competencia: comp, prazo: prazo }); },
     salvarUsuario: function (u) { return chamar('salvarUsuario', { usuario: u }); },
     consultaPublica: function (termo, de, ate) { return chamar('consultaPublica', { termo: termo, de: de, ate: ate }); },

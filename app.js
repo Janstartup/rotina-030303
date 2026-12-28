@@ -104,7 +104,7 @@
   }
   function cfg() {
     var c = (S.dados && S.dados.config) || {};
-    return { diaInicio: c.diaInicio || C.DIA_INICIO || 26, diaPrazo: c.diaPrazo || C.DIA_PRAZO || 28, fechadas: c.fechadas || [], reabertas: c.reabertas || [], prazos: c.prazos || {} };
+    return { diaInicio: c.diaInicio || C.DIA_INICIO || 26, diaPrazo: c.diaPrazo || C.DIA_PRAZO || 28, fechadas: c.fechadas || [], reabertas: c.reabertas || [], prazos: c.prazos || {}, mesConsulta: c.mesConsulta || '' };
   }
   function diaIni() { return cfg().diaInicio; }
 
@@ -162,6 +162,7 @@
     $('#selComp').addEventListener('change', function () { trocarCompetencia(this.value); });
     $('#btnFecharComp').addEventListener('click', alternarFechamento);
     $('#btnPrazo').addEventListener('click', function () { abrirPrazo(); });
+    $('#btnMesCons').addEventListener('click', abrirMesConsulta);
     $$('[data-fechar-modal]').forEach(function (b) { b.addEventListener('click', fecharModal); });
     $$('[data-fechar-gaveta]').forEach(function (b) { b.addEventListener('click', fecharGaveta); });
     $('#modal').addEventListener('mousedown', function (ev) { if (ev.target.id === 'modal' && !S.modalTravado) fecharModal(); });
@@ -325,7 +326,11 @@
   var CHAT_STATUS = { 'PENDENTE': 'Pendente', 'LANÇADO NA ROTINA': 'Lançado na ROTINA', 'RESOLVIDO': 'Resolvido', 'RECUSADO': 'Recusado', 'OK': 'OK', 'CORRIGIDO PELO AGENTE': 'Corrigido pelo agente, a conferir' };
   R.NOMES_ALERTA.PEDIDO_CHAT = 'Pedido no chat';
   function carregarChat() {
-    return Api.pedidosChat().then(function (c) { S.chat = c; S.chatErro = ''; carregarBasesDosPedidos(c); })
+    var jaLidas = {};
+    ((S.chat && S.chat.itens) || []).forEach(function (p) { if (p.base) jaLidas[p.protocolo] = p.base; });
+    return Api.pedidosChat().then(function (c) {
+      c.itens.forEach(function (p) { if (jaLidas[p.protocolo]) p.base = jaLidas[p.protocolo]; }); // vale enquanto as bases são lidas de novo
+      S.chat = c; S.chatErro = ''; carregarBasesDosPedidos(c); })
       .catch(function (e) { S.chat = null; S.chatErro = e.message; });
   }
   // data, placa e equipe de cada pedido pelas bases, em segundo plano
@@ -423,22 +428,27 @@
       novo[vago + '_cod'] = b.cod == null ? null : Number(b.cod); novo[vago + '_nome'] = b.nome;
     });
   }
+  function redesenharPedidos() {
+    if (S.tela === 'rotina') desenharGrade();
+    if (S.tela === 'painel') telaPainel();
+    if (S.tela === 'individual') telaIndividual();
+    if (!$('#gaveta').hidden && S.gavetaId) abrirDetalhes(S.gavetaId);
+    if (S.redesenharCentral) S.redesenharCentral();
+    if (S.tela === 'rotina') desenharResumo();
+  }
   function mudarStatusPedido(p, status, obs) {
     return Api.statusChat(p.protocolo, status, obs || '').then(function (r) {
       p.status = r.status; p.tratadoPor = r.tratadoPor; p.tratadoEm = r.tratadoEm;
       S.recarregar = true;
-      if (S.tela === 'rotina') desenharGrade();
-      if (S.tela === 'painel') telaPainel();
-      if (S.tela === 'individual') telaIndividual();
-      if (!$('#gaveta').hidden && S.gavetaId) abrirDetalhes(S.gavetaId);
-      if (S.redesenharCentral) S.redesenharCentral();
-      if (S.tela === 'rotina') desenharResumo();
+      redesenharPedidos();
       aviso('Pedido ' + p.protocolo + ': ' + (CHAT_STATUS[r.status] || r.status) + '.', 'ok');
     }).catch(falhou);
   }
   function cartaoPedido(p, ed, temLinha) {
     if (temLinha === undefined) temLinha = !!S.gavetaId;
-    var eq = p.equipe || {};
+    var eq = p.equipe || {}, naGaveta = arguments.length < 3, linhas = temLinha && ed ? linhasDoMapa(String(p.mapa || '').replace(/\D/g, '')) : [];
+    // o pedido fala de um motorista que não está em nenhuma linha do mapa: pode ser a 2ª equipe
+    var outraEquipe = linhas.length && !p.naoFez && !naoSabe(eq.mot) && !linhas.some(function (r) { return [r.mot_nome, r.mot2_nome].some(function (n) { return n && R.nomesConferem(n, eq.mot); }); });
     var botoes = ed ? ['LANÇADO NA ROTINA', 'RESOLVIDO', 'RECUSADO', 'PENDENTE'].filter(function (st) { return st !== p.status; })
       .map(function (st) {
         return '<button class="btn pequeno' + (st === 'RECUSADO' ? ' perigo' : '') + '" data-ped-status="' + esc(p.protocolo) + '|' + st + '">' +
@@ -452,12 +462,14 @@
       (p.naoFez ? '<div class="nao-fez">Diz que <b>não fez</b> este mapa</div>' : '') + textoBases(p) +
       (p.descricao ? '<div>💬 "' + esc(p.descricao) + '"</div>' : '') +
       (p.tratadoPor ? '<small>Último tratamento: ' + esc(p.tratadoPor) + ' · ' + esc(p.tratadoEm || '') + '</small>' : '') +
-      (ed ? '<div class="pedido-acoes">' + (p.naoFez ? '<button class="btn pequeno principal" data-ped-tirar="' + esc(p.protocolo) + '">Tirar do mapa</button> ' : (eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') + botoes + '</div>' : '') +
+      (ed ? '<div class="pedido-acoes">' + (p.naoFez ? '<button class="btn pequeno principal" data-ped-tirar="' + esc(p.protocolo) + '">Tirar do mapa</button> ' : (eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') +
+        (linhas.length && !naGaveta ? '<button class="btn pequeno" data-ped-editar="' + esc(p.protocolo) + '">Editar linha</button> ' : '') +
+        (outraEquipe ? '<button class="btn pequeno" data-ped-segunda="' + esc(p.protocolo) + '" title="Mantém a equipe que já está no mapa e inclui esta em outra linha">Incluir como 2ª equipe</button> ' : '') + botoes + '</div>' : '') +
       '</div>';
   }
   // "não fiz este mapa": tira só essa pessoa da linha
   function tirarDoMapa(p) {
-    var mapa = (p.mapas || [])[0] || p.mapa, r = registroDoMapa(mapa);
+    var mapa = (p.mapas || [])[0] || p.mapa, r = registroDoPedido(Object.assign({}, p, { mapa: mapa }));
     if (!r) { aviso('O mapa ' + (mapa || '—') + ' não está na ROTINA deste mês.', 'erro'); return; }
     var eu = { slot: 'aj', cod: p.codigo === '' ? null : Number(p.codigo), nome: p.nome };
     var dele = R.equipe(r).filter(function (x) { return R.mesmaPessoa({ slot: 'aj', cod: x.cod, nome: x.nome }, eu); })[0];
@@ -487,16 +499,37 @@
     });
     $$('[data-ped-usar]', raiz).forEach(function (b) {
       b.addEventListener('click', function () {
-        var p = S.chat.itens.filter(function (i) { return i.protocolo === b.dataset.pedUsar; })[0];
+        var p = pedidoDe(b.dataset.pedUsar);
         if (!p) return;
+        var espera = basesQueFaltam(p, r0 !== undefined ? r0 : registroDoPedido(p));
+        if (!espera.length) { usarPedido(p, r0); return; }
         var rotulo = b.textContent; b.disabled = true; b.textContent = 'Conferindo nas bases…';
-        Promise.all([S.chatBases, carregarConferencia()]).then(function () { b.disabled = false; b.textContent = rotulo; usarPedido(p, r0); });
+        Promise.all(espera).then(function () { b.disabled = false; b.textContent = rotulo; usarPedido(p, r0); });
+      });
+    });
+    $$('[data-ped-editar]', raiz).forEach(function (b) {
+      b.addEventListener('click', function () { var p = pedidoDe(b.dataset.pedEditar), r = p && registroDoPedido(p); if (r) abrirFormRegistro(r); });
+    });
+    $$('[data-ped-segunda]', raiz).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = pedidoDe(b.dataset.pedSegunda), r = p && registroDoMapa(p.mapa); if (!r) return;
+        var eq = equipeDoPedido(p), pre = {};
+        ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k] && !eq[k].daBase) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
+        novaSegundaEquipe(r, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Incluído como 2ª equipe do mapa'); });
       });
     });
   }
+  function pedidoDe(protocolo) { return S.chat.itens.filter(function (i) { return i.protocolo === protocolo; })[0]; }
+  // só espera a leitura das bases quando o pedido depende delas (linha nova, "não sabe", ajudante em branco, nome sem código, placa)
+  function basesQueFaltam(p, r) {
+    var eq = equipeDoPedido(p), l = [];
+    if (!p.base && (!r || ['mot', 'aj1', 'aj2'].some(function (k) { var x = eq[k]; return naoSabe((p.equipe || {})[k]) || !x || (x.nome && x.cod == null); }))) l.push(S.chatBases);
+    if ((l.length || !r || !r.placa) && !(S.conf && S.conf.dados)) l.push(carregarConferencia());
+    return l;
+  }
   function usarPedido(p, r0) {
     var eq = equipeDoPedido(p);
-    var r = r0 !== undefined ? r0 : registroDoMapa(p.mapa);
+    var r = r0 !== undefined ? r0 : registroDoPedido(p);
     if (r) { // linha já existe: troca a equipe
       var novo = copia(r);
       ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) {
@@ -508,6 +541,7 @@
       // pedido do gestor: usar a equipe já deixa PROMAX OK e status OK
       var nota = obsStatus(r).nota;
       novo.promax = 'OK'; novo.obs = montarObs('OK', /RECARGA/.test(R.norm(r.obs)) ? 'RECARGA' : /VERIFICAR/.test(R.norm(nota)) ? '' : nota);
+      novo.obs = comSegunda(novo.obs, R.segundaEquipe(r));
       var semCod = R.equipe(novo).some(function (x) { return x.cod == null; });
       if (semCod) aviso('Não achei o código de alguém da equipe no cadastro. Complete e salve.', 'erro');
       if (semCod || R.validarRegistro(novo, S.cad).length) { // falta algo (ex.: placa): abre para completar em vez de só dar erro
@@ -515,8 +549,8 @@
         return;
       }
       var c = S.conf && S.conf.dados ? CF.compararPromax(novo, lancIndice().promax) : null;
-      salvarRegistro(novo, 'Equipe do pedido aplicada, com PROMAX e status OK.').then(function () { return mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); })
-        .then(function () { if (c && c.st !== 'OK') aviso('Mapa ' + novo.mapa + ' ficou com PROMAX OK, mas na 03.11.29 está diferente: ' + c.txt + '.', 'erro'); });
+      aplicarNaHora(r, novo, p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA', 'Equipe do pedido aplicada, com PROMAX e status OK.')
+        .then(function (ok) { if (ok && c && c.st !== 'OK') aviso('Mapa ' + novo.mapa + ' ficou com PROMAX OK, mas na 03.11.29 está diferente: ' + c.txt + '.', 'erro'); });
     } else { // mapa não está na rotina: abre o formulário já preenchido
       var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: (p.base && p.base.data) || eq._data || R.brParaISO(p.dataMapa) || R.brParaISO(p.data), _data: (p.base && p.base.data) ? 'Data: ' + p.base.dataDe : p.dataMapa ? 'Data do pedido, confira' : 'Dia do pedido, confira a data do mapa', placa: eq._placa || '', _placa: p.placa || (p.base && p.base.placa) };
       ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
@@ -524,11 +558,47 @@
     }
   }
 
+  function trocarNaTela(r) {
+    [S.dados.registros, (S.ind && S.ind.regs) || []].forEach(function (l) { l.forEach(function (x, i) { if (x.id === r.id) l[i] = r; }); });
+    recalcular(); if (S.ind && S.ind.regs) analisarInd();
+  }
+  // a tela muda na hora e a gravação (linha e status do pedido juntos) segue por trás; se falhar, volta como estava
+  function aplicarNaHora(antes, novo, p, status, obs, msg) {
+    var era = { status: p.status, tratadoPor: p.tratadoPor, tratadoEm: p.tratadoEm };
+    S.gravando = (S.gravando || 0) + 1;
+    trocarNaTela(novo); p.status = status; redesenharPedidos(); aviso('Mapa ' + novo.mapa + ': aplicado. Gravando na planilha…', 'ok');
+    return Api.salvarRegistro(novo, { protocolo: p.protocolo, status: status, obs: obs }).then(function (salvo) {
+      var st = salvo._pedido, falha = salvo._pedidoErro; delete salvo._pedido; delete salvo._pedidoErro;
+      S.gravando--; S.recarregar = true; trocarNaTela(salvo);
+      if (st) { p.tratadoPor = st.tratadoPor; p.tratadoEm = st.tratadoEm; } else p.status = era.status;
+      redesenharPedidos(); atualizarSino();
+      if (!st) { aviso('Mapa ' + novo.mapa + ' gravado, mas o pedido continua pendente' + (falha ? ': ' + falha : '.'), 'erro'); return false; }
+      aviso('Mapa ' + novo.mapa + ': ' + msg, 'ok'); return true;
+    }, function (e) {
+      S.gravando--; Object.assign(p, era); trocarNaTela(antes); redesenharPedidos();
+      aviso('O mapa ' + novo.mapa + ' NÃO foi gravado e voltou como estava: ' + e.message, 'erro'); return false;
+    });
+  }
+  window.addEventListener('beforeunload', function (ev) { if (S.gravando) { ev.preventDefault(); ev.returnValue = ''; } });
+
   function pedidosPendentes() { return S.chat ? S.chat.itens.filter(function (p) { return p.status === 'PENDENTE'; }) : []; }
   function registroDoMapa(mapa) {
     var m = String(mapa || '').replace(/\D/g, '');
-    if (!m) return null;
-    return (S.dados.registros || []).concat((S.ind && S.ind.regs) || []).filter(function (r) { return !r.excluido && String(r.mapa) === m; })[0] || null;
+    var l = m ? linhasDoMapa(m) : [];
+    return l.filter(function (r) { return !R.segundaEquipe(r); })[0] || l[0] || null;
+  }
+  function linhasDoMapa(m, outrosMeses) {
+    var ids = {};
+    return (S.dados.registros || []).concat((S.ind && S.ind.regs) || [], (outrosMeses && S.plan && S.plan.regs) || []).filter(function (r) {
+      if (r.excluido || String(r.mapa) !== String(m) || ids[r.id]) return false;
+      return ids[r.id] = true;
+    });
+  }
+  // mapa com duas equipes: a linha em que está quem pediu, ou o motorista que a pessoa informou
+  function registroDoPedido(p) {
+    var l = linhasDoMapa(String(p.mapa || '').replace(/\D/g, '')), eq = p.equipe || {};
+    function tem(r, nome) { return !!R.norm(nome) && R.equipe(r).some(function (x) { return R.nomesConferem(x.nome, nome); }); }
+    return (l.length > 1 && (l.filter(function (r) { return tem(r, p.nome); })[0] || l.filter(function (r) { return tem(r, eq.mot); })[0])) || registroDoMapa(p.mapa);
   }
 
   // Central de Mapas: resolver pelo site os pedidos que chegam no chat
@@ -840,6 +910,9 @@
     b.hidden = perfil() !== 'ADMIN';
     b.textContent = fechada ? 'Reabrir competência' : 'Fechar competência';
     $('#btnPrazo').disabled = perfil() !== 'ADMIN';
+    var mc = cfg().mesConsulta, bm = $('#btnMesCons');
+    bm.hidden = !mc; bm.disabled = perfil() !== 'ADMIN';
+    if (mc) bm.textContent = 'consulta até ' + R.dataBR(R.periodoDaCompetencia(mc, diaIni()).ate).slice(0, 5) + (perfil() === 'ADMIN' ? ' ✎' : '');
   }
   // até que dia cada mês aceita correção: vale para o site, o chat da Central, o agente e os puxadores
   function mesesDoPrazo() {
@@ -876,6 +949,20 @@
         S.recarregar = true; fecharModal(); montarBarraCompetencia(); irPara(S.tela);
         aviso('Prazo salvo: ' + R.rotuloMes(c, diaIni()) + ' aceita correção até ' + R.dataBR(d) + '.', 'ok');
         if (volta) volta();
+      }).catch(function (e) { b.disabled = false; falhou(e); });
+    });
+  }
+  // "Mês dos mapas" da consulta dos colaboradores: só muda por aqui
+  function abrirMesConsulta() {
+    var mc = cfg().mesConsulta, ms = mesesDoPrazo(); if (ms.indexOf(mc) < 0) ms.push(mc);
+    abrirModal('Mês que aparece para os colaboradores', '<p class="conf-ajuda">Na consulta dos colaboradores, a caixa "Mês dos mapas (começa e termina)" mostra este mês e os 2 anteriores. Ele não muda sozinho no dia 26: o mês novo só aparece quando você trocar aqui.</p>' +
+      '<div class="form-grade"><div class="campo c4"><label for="mcMes">Mês dos mapas (começa e termina)</label><select id="mcMes">' + ms.map(function (c) { return '<option value="' + c + '"' + (c === mc ? ' selected' : '') + '>' + esc(R.rotuloMes(c, diaIni())) + (c === mc ? ' (agora)' : '') + '</option>'; }).join('') + '</select></div></div>',
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="mcSalvar">Mostrar este mês</button>');
+    $('#mcSalvar').addEventListener('click', function () {
+      var c = $('#mcMes').value, b = this; b.disabled = true;
+      Api.alterarMesConsulta(c).then(function (novo) {
+        S.dados.config.mesConsulta = novo.mesConsulta; S.recarregar = true; fecharModal(); montarBarraCompetencia();
+        aviso('Os colaboradores agora veem ' + R.rotuloMes(c, diaIni()) + '.', 'ok');
       }).catch(function (e) { b.disabled = false; falhou(e); });
     });
   }
@@ -974,6 +1061,11 @@
     return m ? { st: m[1].toUpperCase(), nota: m[2].trim() } : { st: '', nota: o };
   }
   function montarObs(st, nota) { nota = String(nota || '').trim(); return st ? st + (nota ? ' - ' + nota : '') : nota; }
+  // põe ou tira a marca da 2ª equipe, sem mexer no resto da OBS
+  function comSegunda(obs, sim) {
+    var os = obsStatus({ obs: String(obs || '').replace(/\s*[-–·]?\s*\b2\S? EQUIPE\b/i, '') });
+    return sim ? montarObs(os.st, [os.nota, '2ª EQUIPE'].filter(Boolean).join(' - ')) : montarObs(os.st, os.nota);
+  }
   // "OK" marcado pelo gestor = conferido: a linha deixa de contar como problema
   function temErroR(r) { var os = obsStatus(r).st; if (os === 'OK') return false; return R.temErro(alertas(r)) || os === 'VERIFICAR' || os === 'OCULTO'; }
   // o gestor resolveu: status OK (guarda a anotação) e vale a equipe do site, não a do formulário
@@ -1422,7 +1514,7 @@
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="obsSalvar">Salvar</button>');
     $('#obsNota').focus();
     $('#obsSalvar').addEventListener('click', function () {
-      var nv = copia(r); nv.obs = montarObs($('#obsSt').value, $('#obsNota').value);
+      var nv = copia(r); nv.obs = comSegunda(montarObs($('#obsSt').value, $('#obsNota').value), R.segundaEquipe(r));
       salvarRegistro(nv, 'Observação salva.').then(fecharModal);
     });
   }
@@ -1756,6 +1848,7 @@
     var peds = pedidosDoMapa(r.mapa);
     if (peds.length) h += '<h3 style="margin:6px 0">Pedidos do chat (' + peds.length + ')</h3>' + peds.map(function (p) { return cartaoPedido(p, ed); }).join('');
     h += '<table class="compara"><tr><th colspan="2">Dados da linha</th></tr>' +
+      '<tr><td>Cidade</td><td class="js-cidade">' + cidadeTxt(r.mapa) + '</td></tr>' +
       '<tr><td>Origem</td><td><span class="origem ' + r.origem + '">' + ORIGEM_NOME[r.origem] + '</span></td></tr>' +
       '<tr><td>PROMAX</td><td>' + (r.promax === 'OK' ? 'OK' : 'Pendente') + '</td></tr>' +
       '<tr><td>OBS</td><td>' + esc(r.obs || '—') + '</td></tr>' +
@@ -1776,12 +1869,15 @@
         rod += '<button class="btn" id="gConferido" title="A versão do site está certa; o alerta some">Manter a do site</button>';
       }
       rod += '<button class="btn" id="gEditar">Editar linha</button>';
+      rod += '<button class="btn" id="gSegunda" title="O mapa foi feito por duas equipes: inclui a outra sem apagar esta">+ 2ª equipe</button>';
       rod += '<button class="btn" id="gPromax">' + (r.promax === 'OK' ? 'Desmarcar PROMAX' : 'Marcar PROMAX OK') + '</button>';
       rod += '<button class="btn perigo" id="gExcluir">Excluir mapa</button>';
     } else rod += '<span style="font-size:13px;color:#555">' + (perfil() === 'VISUALIZADOR' ? 'Perfil só de consulta.' : 'Competência fechada.') + '</span>';
     $('#gavetaRodape').innerHTML = rod;
     $('#gaveta').hidden = false;
     ligarPedidos($('#gavetaCorpo'), r);
+    completarCidade($('.js-cidade', $('#gavetaCorpo')), function () { return r.mapa; });
+    if ($('#gSegunda')) $('#gSegunda').addEventListener('click', function () { novaSegundaEquipe(r); });
 
     $$('[data-usar]', $('#gaveta')).forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1809,6 +1905,22 @@
   function fecharGaveta() { $('#gaveta').hidden = true; S.gavetaId = null; }
 
   // ---------- formulário de inclusão / edição ----------
+  // cidade do mapa: só a matriz do dia traz
+  function cidadeTxt(mapa) {
+    var m = R.normMapa(mapa);
+    if (m.length !== 6) return '—';
+    if (!S.conf || S.conf.carregando) return '<span class="lendo-cidade">procurando na matriz…</span>';
+    var b = S.conf.dados ? LC.buscar(lancIndice(), m) : null;
+    return b && b.cidade ? '<b>' + esc(b.cidade) + '</b> (matriz)' : S.conf.erro ? 'não consegui ler a matriz' : 'a matriz importada não tem este mapa';
+  }
+  function completarCidade(el, mapa) {
+    if (S.conf && S.conf.dados) return;
+    carregarConferencia().then(function () { if (el && el.isConnected) el.innerHTML = cidadeTxt(mapa()); });
+  }
+  // outra linha para o mesmo mapa, com a data e a placa da primeira
+  function novaSegundaEquipe(r, equipe, depois) {
+    abrirFormRegistro(null, Object.assign({ mapa: r.mapa, data: r.data, placa: r.placa, obs: '2ª EQUIPE' }, equipe || {}), depois);
+  }
   function abrirFormRegistro(r0, preenchido, depoisDeSalvar) {
     var novo = !r0;
     var r = r0 ? copia(r0) : Object.assign(R.registroVazio(), { data: S.aba || R.hojeISO(), origem: 'MANUAL' }, preenchido || {}, { _placa: undefined, _data: undefined });
@@ -1821,15 +1933,15 @@
     }
     var corpo = '<div id="errosForm"></div><div class="form-grade">' +
       '<div class="campo"><label>Data *</label><input type="date" data-k="data" required value="' + esc(r.data) + '"></div>' +
-      '<div class="campo"><label>Mapa *</label><input data-k="mapa" inputmode="numeric" maxlength="6" value="' + esc(r.mapa) + '"><small>6 dígitos</small></div>' +
+      '<div class="campo"><label>Mapa *</label><input data-k="mapa" inputmode="numeric" maxlength="6" value="' + esc(r.mapa) + '"><small class="cidade-mapa">Cidade: <span id="fCidade"></span></small></div>' +
       '<div class="campo"><label>Placa ou código da placa *</label><input data-k="placa" maxlength="8" value="' + esc(r.placa) + '"></div>' +
       campoPessoa('mot', 'Motorista *') + campoPessoa('mot2', 'Motorista 2') +
       campoPessoa('aj1', 'Ajudante 1') + campoPessoa('aj2', 'Ajudante 2') + campoPessoa('aj3', 'Ajudante 3') + campoPessoa('aj4', 'Ajudante 4') +
       '<div class="campo"><label>PROMAX</label><select data-k="promax"><option value="">Pendente</option><option value="OK"' + (r.promax === 'OK' ? ' selected' : '') + '>OK</option></select></div>' +
       '<div class="campo c4"><label>OBS</label><input data-k="obs" list="dlObs" value="' + esc(r.obs) + '"></div>' +
-      '</div>' + (pend ? '<label class="resolver"><input type="checkbox" id="fResolver"' + (oculto(r0) ? '' : ' checked') + '><span><b>Resolvido, tirar das pendências</b><small>' + esc(pend) + '</small></span></label>' : '') +
+      '</div><label class="resolver segunda" id="fDupla" hidden><input type="checkbox" id="fSegunda"' + (R.segundaEquipe(r) ? ' checked' : '') + '><span><b>É a 2ª equipe deste mapa</b><small></small></span></label>' + (pend ? '<label class="resolver"><input type="checkbox" id="fResolver"' + (oculto(r0) ? '' : ' checked') + '><span><b>Resolvido, tirar das pendências</b><small>' + esc(pend) + '</small></span></label>' : '') +
       '<p style="font-size:12px;color:#555;margin:10px 0 0">Digite o código que o nome aparece sozinho (ou escolha o nome na lista).</p>';
-    abrirModal(novo ? 'Nova linha' : 'Editar linha — mapa ' + (r.mapa || ''), corpo,
+    abrirModal(novo ? (R.segundaEquipe(r) ? '2ª equipe — mapa ' + r.mapa : 'Nova linha') : 'Editar linha — mapa ' + (r.mapa || ''), corpo,
       (novo ? '' : '<button class="btn perigo" id="btnExcluirForm" style="margin-right:auto">Excluir mapa</button>') +
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="btnSalvarForm">Salvar</button>');
     var corpoEl = $('#modalCorpo');
@@ -1869,6 +1981,17 @@
     }
     $('[data-k="mapa"]', corpoEl).addEventListener('change', completarData);
     completarData();
+    // cidade da matriz embaixo do mapa, e a caixinha da 2ª equipe quando o mapa já tem outra linha
+    var iMapa = $('[data-k="mapa"]', corpoEl), dupServidor = '';
+    function outraLinha(m) { return linhasDoMapa(m, true).filter(function (x) { return x.id !== r.id; })[0]; }
+    function doMapa() {
+      var m = R.normMapa(iMapa.value), o = m.length === 6 ? outraLinha(m) : null;
+      $('#fCidade').innerHTML = cidadeTxt(m);
+      $('#fDupla').hidden = !(o || dupServidor || R.segundaEquipe(r));
+      $('#fDupla small').textContent = o ? 'O mapa já está lançado em ' + R.dataBR(o.data) + ' com ' + (R.equipe(o).map(function (x) { return R.primeirosNomes(x.nome); }).join(', ') || 'equipe em branco') +
+        (R.segundaEquipe(o) ? ' (2ª equipe).' : '. Marque para lançar as duas, sem mexer na outra linha.') : dupServidor || 'A outra equipe fica na linha dela.';
+    }
+    iMapa.addEventListener('input', doMapa); doMapa(); completarCidade($('#fCidade'), function () { return iMapa.value; });
     // preenche a placa sozinho e acompanha a troca de motorista; o que foi digitado à mão não muda
     function completarPlaca() {
       function v(k) { return $('[data-k="' + k + '"]', corpoEl).value; }
@@ -1896,10 +2019,13 @@
         else if (k === 'promax') r.promax = v;
         else r[k] = R.norm(v);
       });
+      var seg = !$('#fDupla').hidden && $('#fSegunda').checked;
+      r.obs = comSegunda(r.obs, seg);
       var erros = R.validarRegistro(r, S.cad);
       if (/^\d{1,4}$/.test(r.placa)) erros = erros.map(function (e) { return /^Placa fora/.test(e) ? 'Não achei a placa do código ' + r.placa + '.' : e; });
-      var dup = S.dados.registros.filter(function (x) { return !x.excluido && x.id !== r.id && x.mapa === r.mapa; })[0];
-      if (dup) erros.push('O mapa ' + r.mapa + ' já está lançado em ' + R.dataBR(dup.data) + ' (' + R.primeirosNomes(dup.mot_nome) + ').');
+      var dup = r.mapa && outraLinha(r.mapa);
+      if (dup && seg && r.mot_cod != null && dup.mot_cod === r.mot_cod) erros.push('O motorista ' + R.primeirosNomes(r.mot_nome) + ' já está na outra linha deste mapa. A 2ª equipe precisa ter outro motorista.');
+      else if (dup && !seg && !R.segundaEquipe(dup)) erros.push('O mapa ' + r.mapa + ' já está lançado em ' + R.dataBR(dup.data) + ' (' + R.primeirosNomes(dup.mot_nome) + '). Se foi feito por duas equipes, marque "É a 2ª equipe deste mapa".');
       if (!podeEditar(r.data)) erros.push('A data ' + R.dataBR(r.data) + ' é de uma competência fechada.');
       if (erros.length) {
         $('#errosForm').innerHTML = '<div class="erros-form"><b>Corrija antes de salvar:</b><ul>' + erros.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></div>';
@@ -1912,7 +2038,9 @@
         fecharModal();
         if (novo) { S.aba = s.data; if (S.tela === 'rotina') desenharGrade(); }
         if (depoisDeSalvar) depoisDeSalvar(s);
-      }).catch(function () { /* aviso já mostrado */ });
+      }).catch(function (e) { // o servidor achou o mapa em um mês que não está aberto aqui
+        if (/já está lançado/.test(e.message) && $('#fDupla')) { dupServidor = e.message + ' Se foi feito por duas equipes, marque aqui e salve.'; doMapa(); }
+      });
     });
     setTimeout(function () { var p = r.mapa && !iPlaca.value ? iPlaca : $('input[data-k="mapa"]', corpoEl); if (p) p.focus(); }, 50);
   }
@@ -3365,7 +3493,8 @@
       if (m.length === 6) lerPlanilhaToda();
       if (repetir !== m) repetir = '';
       var jaTem = m.length === 6 && !!naPlanilha(m);
-      $('#lcSinal').innerHTML = sinalPlanilha(m);
+      $('#lcSinal').innerHTML = sinalPlanilha(m) + (jaTem ? '<button type="button" class="btn pequeno" id="lcSegunda">Foi feito por duas equipes? Incluir a 2ª</button>' : '');
+      if (jaTem) $('#lcSegunda').addEventListener('click', function () { novaSegundaEquipe(naPlanilha(m)); });
       iM.classList.toggle('ja', jaTem); $('#lcBotao').textContent = jaTem && repetir ? 'Pôr na lista mesmo assim' : 'Adicionar';
       if (m.length < 6) { el.innerHTML = ''; iC.placeholder = ''; return; }
       if (!S.conf || S.conf.carregando) { el.textContent = 'Lendo as bases…'; return; }
@@ -4237,6 +4366,7 @@
     if (!$('#iImagem')) return;
     ligarPedidos($('#iPedidos'));
     $$('[data-abrir]').forEach(function (tr) { tr.addEventListener('click', function () { abrirDetalhes(tr.dataset.abrir); }); });
+    $$('[data-editar]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); abrirFormRegistro(registroPorId(b.dataset.editar)); }); });
     $$('[data-resolver]').forEach(function (b) {
       b.addEventListener('click', function (ev) {
         ev.stopPropagation(); b.disabled = true;
@@ -4281,13 +4411,13 @@
       '<tr><th>Equipe no Xadrez</th><td>' + (xad.length ? xad.map(function (x) { return esc([x.placa, codPlaca(x.placa), x.cidade].filter(Boolean).join(' · ')) + '<br><small>' + esc([x.mot_nome, x.aj1_nome, x.aj2_nome].filter(Boolean).join(', ')) + '</small>'; }).join('<br>') : 'Não está no Xadrez de ' + esc(R.nomeCompetencia(S.comp))) + '</td></tr></table></div>' +
       '<div class="bloco"><h3>Pendências</h3><p>PROMAX pendente em <b>' + px + '</b> de ' + z.mapas + ' mapas.</p>' + (prob.length ? '<ul class="alertas ind-pend">' + prob.map(function (x) {
         return '<li class="erro" data-abrir="' + esc(x.r.id) + '"><b>Mapa ' + esc(x.r.mapa) + ' · ' + R.dataBR(x.r.data) + '</b>' + esc(pendenciasDe(x.r)) +
-          (podeEditar(x.r.data) && !oculto(x.r) ? '<br><button type="button" class="btn pequeno" data-resolver="' + esc(x.r.id) + '">✓ Resolvido</button>' : '') + '</li>';
+          (podeEditar(x.r.data) ? '<div class="ind-acoes"><button type="button" class="btn pequeno principal" data-editar="' + esc(x.r.id) + '">Editar linha</button>' + (oculto(x.r) ? '' : ' <button type="button" class="btn pequeno" data-resolver="' + esc(x.r.id) + '">✓ Resolvido</button>') + '</div>' : '') + '</li>';
       }).join('') + '</ul>' : '<p>Nenhum mapa com problema.</p>') + '</div></div>' +
       '<div class="bloco" id="iPedidos" style="margin-top:16px"><h3>Solicitações no chat (últimos 120 dias): ' + (S.chat ? peds.length : 'sem conexão') + '</h3>' + (peds.length ? peds.map(function (p) { return cartaoPedido(p, ed, !!registroDoMapa(p.mapa)); }).join('') : '<p>Nenhuma solicitação.</p>') + '</div>' +
-      '<div class="tabela-wrap" style="margin-top:16px"><table class="lista"><tr><th>Data</th><th>Mapa</th><th>Placa</th><th>Função</th><th>Equipe</th><th>PROMAX</th><th>Situação</th></tr>' + (ms.map(function (x) {
+      '<div class="tabela-wrap" style="margin-top:16px"><table class="lista"><tr><th>Data</th><th>Mapa</th><th>Placa</th><th>Função</th><th>Equipe</th><th>PROMAX</th><th>Situação</th><th></th></tr>' + (ms.map(function (x) {
         var e = IN.equipeTxt(x), st = statusDe(x.r);
-        return '<tr class="clicavel" data-abrir="' + esc(x.r.id) + '"><td>' + R.dataBR(x.r.data) + '</td><td><b>' + esc(x.r.mapa) + '</b></td><td>' + esc(x.r.placa) + seloPlaca(x.r.placa) + '</td><td>' + IN.funcaoDe(x.slot) + '</td><td>' + esc(e.mot.concat(e.aj).join(', ') || '—') + '</td><td>' + (x.r.promax === 'OK' ? 'OK' : 'Pendente') + '</td><td>' + (oculto(x.r) ? 'Oculto' : { OK: 'OK', PENDENTE: 'Falta o PROMAX', PROBLEMA: 'Problema' }[st]) + '</td></tr>';
-      }).join('') || '<tr><td colspan="7">Nenhum mapa neste período.</td></tr>') + '</table></div>';
+        return '<tr class="clicavel" data-abrir="' + esc(x.r.id) + '"><td>' + R.dataBR(x.r.data) + '</td><td><b>' + esc(x.r.mapa) + '</b></td><td>' + esc(x.r.placa) + seloPlaca(x.r.placa) + '</td><td>' + IN.funcaoDe(x.slot) + '</td><td>' + esc(e.mot.concat(e.aj).join(', ') || '—') + '</td><td>' + (x.r.promax === 'OK' ? 'OK' : 'Pendente') + '</td><td>' + (oculto(x.r) ? 'Oculto' : { OK: 'OK', PENDENTE: 'Falta o PROMAX', PROBLEMA: 'Problema' }[st]) + '</td><td>' + (podeEditar(x.r.data) ? '<button type="button" class="btn pequeno" data-editar="' + esc(x.r.id) + '">Editar linha</button>' : '') + '</td></tr>';
+      }).join('') || '<tr><td colspan="8">Nenhum mapa neste período.</td></tr>') + '</table></div>';
   }
   // o que vai para o colaborador: sem mapas ocultos
   function dadosDaFolha(I) {

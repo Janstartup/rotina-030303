@@ -220,6 +220,8 @@
       return it;
     }
     function comparar(r, fonte, placa, motNome, motCod) {
+      var irmas = porMapa[chaveMapa(r.mapa)] || [];
+      if (R.mapaDuplo(irmas)) r = irmas.filter(function (x) { return motCod ? Number(x.mot_cod) === Number(motCod) : motNome && mesmaPessoa(x.mot_nome, motNome); })[0] || r; // duas equipes: compara com a que o arquivo mostra
       if (R.normPlaca(placa) && R.normPlaca(r.placa) && R.normPlaca(placa) !== R.normPlaca(r.placa)) add('PLACA', r, null, null, fonte, R.normPlaca(placa), 'placa ' + placa);
       if (motCod) {
         var c = Number(motCod);
@@ -286,7 +288,9 @@
     Object.keys(px.dias).forEach(function (d) { if (noPeriodo(d)) cobertura['031129'][d] = 1; });
     regs.forEach(function (r) {
       if (!chaveMapa(r.mapa)) return;
-      var c = compararPromax(r, px);
+      var c = compararPromax(r, px), irmas = porMapa[chaveMapa(r.mapa)] || [];
+      // o Promax só guarda uma equipe por mapa: basta uma das duas bater
+      if (R.mapaDuplo(irmas) && (R.segundaEquipe(r) || irmas.some(function (x) { return (compararPromax(x, px) || {}).st === 'OK'; }))) return;
       if (c && c.st !== 'OK') add(c.st === 'FALTA' ? 'NAO_PROMAX' : 'EQUIPE_PROMAX', r, null, null, '03.11.29', c.st, c.txt + (c.st === 'DIF' ? ' (na ROTINA: ajudante ' + (['aj1', 'aj2', 'aj3', 'aj4'].map(function (q) { return codN(r[q + '_cod']); }).filter(Boolean).join(', ') || 'nenhum') + ')' : ''));
     });
     Object.keys(px.mapas).forEach(function (k) {

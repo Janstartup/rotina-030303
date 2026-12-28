@@ -762,3 +762,8 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .lc-sinal.ja { border-color: #d97706; background: #fff3d6; color: #7a3d00; }
 .lc-sinal.livre { border-color: #2f9e57; background: #e9f8ee; color: #14532d; }
 .lanc-barra input.ja { border-color: #d97706; background: #fff3d6; }
+.resolver.segunda { border-color: #93b4e8; background: #eef4ff; }
+.resolver.segunda[hidden] { display: none; }
+.ind-acoes { display: flex; gap: 6px; margin-top: 6px; }
+.ind-pend .ind-acoes [data-resolver] { margin-top: 0; }
+#lcSegunda { margin-top: 6px; }

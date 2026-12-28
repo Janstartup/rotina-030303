@@ -349,8 +349,11 @@
   }
 
   // ---------- junção manual + online ----------
+  // mapa feito por duas equipes: a 2ª fica em outra linha, marcada na OBS com "2ª EQUIPE"
+  function segundaEquipe(r) { return /\b2\S? EQUIPE\b/.test(norm(r && r.obs)); }
+  function mapaDuplo(linhas) { return linhas.length > 1 && linhas.filter(function (r) { return !segundaEquipe(r); }).length <= 1; }
   function chaveRegistro(r) {
-    return mapaValido(r.mapa) ? 'M' + r.mapa : 'X' + r.data + '|' + (r.mot_cod || norm(r.mot_nome)) + '|' + r.placa;
+    return mapaValido(r.mapa) ? 'M' + r.mapa + (segundaEquipe(r) ? '|2' : '') : 'X' + r.data + '|' + (r.mot_cod || norm(r.mot_nome)) + '|' + r.placa;
   }
   function fotoEquipe(r) {
     var f = { data: r.data, placa: r.placa, form_hora: r.form_hora };
@@ -376,7 +379,9 @@
     lista.forEach(function (r, i) { if (!r.excluido) indice[chaveRegistro(r)] = i; });
     var res = { inseridos: 0, atualizados: 0, iguais: 0, preservados: 0, juntados: 0, alterados: [] };
     novos.forEach(function (n) {
-      var k = chaveRegistro(n);
+      var k = chaveRegistro(n), i2 = indice[k + '|2'];
+      // resposta do formulário de quem é da 2ª equipe vai para a linha dela
+      if (i2 != null && n.mot_nome && mesmaPessoa({ slot: 'mot', cod: n.mot_cod, nome: n.mot_nome }, { slot: 'mot', cod: lista[i2].mot_cod, nome: lista[i2].mot_nome })) k += '|2';
       var i = indice[k];
       if (i == null) {
         var r = Object.assign(registroVazio(), n);
@@ -447,7 +452,11 @@
     ativos.forEach(function (r) { if (mapaValido(r.mapa)) (mapas[r.mapa] = mapas[r.mapa] || []).push(r); });
     Object.keys(mapas).forEach(function (m) {
       var g = mapas[m];
-      if (g.length > 1) g.forEach(function (r) {
+      if (mapaDuplo(g)) g.forEach(function (r) {
+        add(r, 'DUAS_EQUIPES', 'info', (segundaEquipe(r) ? 'Esta é a 2ª equipe. A outra: ' : 'Este mapa tem outra equipe: ') +
+          g.filter(function (o) { return o !== r; }).map(function (o) { return dataBR(o.data) + ' ' + primeirosNomes(o.mot_nome); }).join('; '));
+      });
+      else if (g.length > 1) g.forEach(function (r) {
         add(r, 'MAPA_REPETIDO', 'erro', 'Mapa ' + m + ' lançado ' + g.length + ' vezes (' +
           g.filter(function (o) { return o !== r; }).map(function (o) { return dataBR(o.data) + ' ' + primeirosNomes(o.mot_nome); }).join('; ') + ')');
       });
@@ -463,6 +472,7 @@
       regs.forEach(function (r) { if (r.placa) (placas[r.placa] = placas[r.placa] || []).push(r); });
       Object.keys(placas).forEach(function (p) {
         var g = placas[p];
+        if (mapaDuplo(g) && g.every(function (r) { return r.mapa === g[0].mapa; })) return; // as duas equipes do mesmo mapa
         var mots = {};
         g.forEach(function (r) { mots[r.mot_cod || primeirosNomes(r.mot_nome)] = 1; });
         if (Object.keys(mots).length > 1) g.forEach(function (r) {
@@ -558,7 +568,7 @@
   function temErro(alertas) { return (alertas || []).some(function (a) { return a.nivel === 'erro'; }); }
 
   var NOMES_ALERTA = {
-    MAPA_REPETIDO: 'Mapa repetido', PLACA_REPETIDA: 'Placa repetida', COLABORADOR_REPETIDO: 'Colaborador em 2 mapas',
+    MAPA_REPETIDO: 'Mapa repetido', DUAS_EQUIPES: 'Duas equipes', PLACA_REPETIDA: 'Placa repetida', COLABORADOR_REPETIDO: 'Colaborador em 2 mapas',
     PESSOA_REPETIDA: 'Pessoa duplicada na linha', SEM_MOTORISTA: 'Sem motorista', SEM_AJUDANTE: 'Sem ajudante',
     MAPA_INVALIDO: 'Mapa inválido', PLACA_INVALIDA: 'Placa inválida', SEM_PLACA: 'Sem placa',
     CODIGO_NOME: 'Código ≠ nome', CODIGO_DESCONHECIDO: 'Código fora do cadastro',
@@ -645,7 +655,7 @@
     lerCampoPessoas: lerCampoPessoas, resolver: resolver,
     registroVazio: registroVazio, novoId: novoId, equipe: equipe, ajudantes: ajudantes, CAMPOS_PESSOA: CAMPOS_PESSOA,
     abaParaRegistros: abaParaRegistros, lerCsv: lerCsv, formularioParaRegistros: formularioParaRegistros,
-    chaveRegistro: chaveRegistro, mesclar: mesclar, mesmaEquipe: mesmaEquipe,
+    chaveRegistro: chaveRegistro, segundaEquipe: segundaEquipe, mapaDuplo: mapaDuplo, mesclar: mesclar, mesmaEquipe: mesmaEquipe,
     divergencias: divergencias, divergeDoFormulario: divergeDoFormulario, temErro: temErro, NOMES_ALERTA: NOMES_ALERTA, validarRegistro: validarRegistro
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Regras;
