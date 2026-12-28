@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Consulta dos colaboradores — ROTINA 03.03.03</title>
-  <link rel="stylesheet" href="style.css?v=46">
+  <link rel="stylesheet" href="style.css?v=50">
   <style>
     body { background: var(--fundo-app); }
     .consulta { max-width: 980px; margin: 16px auto; padding: 0 12px 40px; }
@@ -75,6 +75,22 @@
       .filtros-c { grid-template-columns: 1fr 1fr; }
       .filtros-c > label { grid-column: 1 / -1; }
     }
+    .ver-folha { width: min(860px, 96vw); max-width: none; height: 94vh; max-height: none; margin: auto; padding: 0; border: 0; border-radius: 12px; background: #e5e7eb; overflow: hidden; }
+    .ver-folha[open] { display: flex; flex-direction: column; }
+    .ver-folha::backdrop { background: rgba(0, 0, 0, .55); }
+    .vf-topo { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 12px; background: #fff; border-bottom: 1px solid #d1d5db; }
+    .vf-rola { flex: 1; overflow: auto; padding: 14px; }
+    .vf-papel { background: #fff; color: #111; padding: 22px; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+    .vf-papel small { color: #0f6b31; font-weight: 700; }
+    .vf-papel h2 { margin: 4px 0; font-size: 20px; }
+    .vf-papel p { margin: 0 0 10px; padding-bottom: 8px; border-bottom: 2px solid #0f6b31; line-height: 1.5; }
+    .vf-papel table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .vf-papel th { background: #e9f6ee; color: #0f4f26; text-align: left; }
+    .vf-papel th, .vf-papel td { border: 1px solid #b8c2cc; padding: 5px 6px; vertical-align: top; }
+    .vf-papel td:first-child { text-align: right; color: #555; }
+    .vf-papel td:nth-child(3) { font-weight: 700; }
+    .vf-papel footer { margin-top: 12px; font-size: 12px; color: #444; }
+    @media (max-width: 560px) { .vf-rola { padding: 6px; } .vf-papel { padding: 12px 8px; } .vf-papel table { font-size: 11.5px; } .vf-papel th, .vf-papel td { padding: 4px; } .vf-topo .btn { flex: 1; } }
   </style>
 </head>
 <body>
@@ -115,11 +131,11 @@
 
   <div class="aviso" id="aviso" hidden></div>
 
-  <script src="config.js?v=46"></script>
+  <script src="config.js?v=50"></script>
   <script>if (window.CONFIG.MODO !== 'planilha') document.write('<script src="demo-data.js"><\/script>');</script>
-  <script src="regras.js?v=46"></script>
-  <script src="api.js?v=46"></script>
-  <script src="individual.js?v=46"></script>
-  <script src="consulta.js?v=46"></script>
+  <script src="regras.js?v=50"></script>
+  <script src="api.js?v=50"></script>
+  <script src="individual.js?v=50"></script>
+  <script src="consulta.js?v=50"></script>
 </body>
 </html>

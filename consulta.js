@@ -172,12 +172,51 @@
     var nd = Object.keys(dias).length;
     $('#btnMeus').hidden = true; $('#meus').hidden = false;
     $('#meus').innerHTML = '<h3>' + esc(S.eu.nome) + '</h3><p>' + S.eu.funcao + (S.eu.cod == null ? '' : ' · código <b>' + esc(S.eu.cod) + '</b>') + '<br><b>' + ms.length + '</b> mapa(s) em <b>' + nd + '</b> dia(s), ' + esc(R.rotuloMes(S.comp, C.DIA_INICIO || 26)) + (ver ? ' · ' + ver + ' em verificação' : '') + '</p>' +
-      '<div class="meus-acoes">' + (ms.length ? '<button type="button" class="btn principal" id="meusPdf">Salvar em PDF</button>' : '') + '<button type="button" class="btn" id="meusTodos">Ver todos os mapas</button></div>';
+      '<div class="meus-acoes">' + (ms.length ? '<button type="button" class="btn principal" id="meusVer">Visualizar</button><button type="button" class="btn principal" id="meusPdf">Salvar em PDF</button>' : '') + '<button type="button" class="btn" id="meusTodos">Ver todos os mapas</button></div>';
     $('#meusTodos').addEventListener('click', sairDosMeus);
-    if (ms.length) $('#meusPdf').addEventListener('click', function () {
-      var b = this; b.disabled = true; b.textContent = 'Fazendo o PDF…';
-      salvarPdf(ms, nd).catch(function (e) { window.alert('Não consegui fazer o PDF: ' + e.message); }).then(function () { b.disabled = false; b.textContent = 'Salvar em PDF'; });
+    if (!ms.length) return;
+    $('#meusVer').addEventListener('click', function () { verFolha(ms, nd); });
+    $('#meusPdf').addEventListener('click', function () { botaoPdf(this, ms, nd); });
+  }
+  function botaoPdf(b, ms, nd) {
+    b.disabled = true; b.textContent = 'Fazendo o PDF…';
+    salvarPdf(ms, nd).catch(function (e) { window.alert('Não consegui fazer o PDF: ' + e.message); }).then(function () { b.disabled = false; b.textContent = 'Salvar em PDF'; });
+  }
+  // o conteúdo da folha: o mesmo para ver na tela e para o PDF
+  function dadosFolha(ms, nd) {
+    var eu = S.eu, comp = S.comp, per = R.periodoDaCompetencia(comp, C.DIA_INICIO || 26), prazo = R.prazoDaCompetencia(comp, S.config || { diaPrazo: C.DIA_PRAZO });
+    return {
+      nome: eu.nome, quem: eu.funcao + (eu.cod == null ? '' : ' · código ' + eu.cod),
+      resumo: 'Mapas de ' + R.dataBR(per.de) + ' a ' + R.dataBR(per.ate) + ': ' + ms.length + ' mapa(s) em ' + nd + ' dia(s)',
+      rodape: 'Gerado em ' + R.dataBR(R.hojeISO()) + '. Pedidos de correção destes mapas: até ' + R.dataBR(prazo) + ', pelo chat Central de Mapas.',
+      arquivo: 'Mapas ' + (eu.cod == null ? '' : eu.cod + ' ') + eu.nome + ' ' + comp + '.pdf',
+      cab: ['', 'Data', 'Mapa', 'Placa', 'Equipe'],
+      linhas: ms.map(function (x, i) {
+        var e = IN.equipeTxt(x), t = [];
+        if (IN.funcaoDe(x.slot) !== eu.funcao) t.push('Como ' + IN.funcaoDe(x.slot).toLowerCase());
+        if (e.mot.length) t.push('Motorista: ' + e.mot.join(', '));
+        if (e.aj.length) t.push('Ajudante' + (e.aj.length > 1 ? 's' : '') + ': ' + e.aj.join(', '));
+        if (x.r.verificar) t.push('(em verificação)');
+        return [String(i + 1), R.dataBR(x.r.data), x.r.mapa || '-', x.r.placa || '-', t.join('\n').replace(/—/g, '-') || '-'];
+      })
+    };
+  }
+  // vê a folha na própria página: no celular o navegador não abre PDF dentro do site
+  function verFolha(ms, nd) {
+    var d = dadosFolha(ms, nd), v = document.createElement('dialog');
+    v.className = 'ver-folha'; v.setAttribute('aria-label', 'Mapas de ' + d.nome);
+    v.innerHTML = '<div class="vf-topo"><button type="button" class="btn principal" data-vf="pdf">Salvar em PDF</button><button type="button" class="btn" data-vf="fechar">Fechar</button></div>' +
+      '<div class="vf-rola"><div class="vf-papel"><small>' + esc(C.NOME_SISTEMA) + '</small><h2>' + esc(d.nome) + '</h2><p>' + esc(d.quem) + '<br><b>' + esc(d.resumo) + '</b></p>' +
+      '<table><thead><tr>' + d.cab.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      d.linhas.map(function (l) { return '<tr>' + l.map(function (c) { return '<td>' + esc(c).replace(/\n/g, '<br>') + '</td>'; }).join('') + '</tr>'; }).join('') +
+      '</tbody></table><footer>' + esc(d.rodape) + '</footer></div></div>';
+    document.body.appendChild(v);
+    v.addEventListener('close', function () { v.remove(); });
+    v.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-vf]');
+      if (ev.target === v || (b && b.dataset.vf === 'fechar')) v.close(); else if (b) botaoPdf(b, ms, nd);
     });
+    v.showModal();
   }
   // o PDF é um arquivo de verdade (baixa igual no celular e no computador); as bibliotecas só carregam quando alguém pede
   var PDF_LIBS = [['jspdf@4.2.1/dist/jspdf.umd.min.js', 'sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3'], ['jspdf-autotable@5.0.9/dist/jspdf.plugin.autotable.min.js', 'sha384-A77YsHWitrPuAj8E0AuB033EXzymUxIajnWKPzrrzqFoYYSCEpFennDUjMG2R1L3']], libsPdf = null;
@@ -194,36 +233,29 @@
     return libsPdf;
   }
   function salvarPdf(ms, nd) {
-    var eu = S.eu, comp = S.comp, per = R.periodoDaCompetencia(comp, C.DIA_INICIO || 26), prazo = R.prazoDaCompetencia(comp, S.config || { diaPrazo: C.DIA_PRAZO });
+    var d = dadosFolha(ms, nd);
     return carregarPdf().then(function () {
       var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), larg = doc.internal.pageSize.getWidth(), alt = doc.internal.pageSize.getHeight();
       function txt(t, y, tam, negrito, cor) { doc.setFont('helvetica', negrito ? 'bold' : 'normal'); doc.setFontSize(tam); doc.setTextColor(cor || '#111111'); doc.text(t, 12, y); }
       txt(C.NOME_SISTEMA, 15, 10, true, '#0f6b31');
-      txt(eu.nome, 23, 16, true);
-      txt(eu.funcao + (eu.cod == null ? '' : ' · código ' + eu.cod), 29, 11);
-      txt('Mapas de ' + R.dataBR(per.de) + ' a ' + R.dataBR(per.ate) + ': ' + ms.length + ' mapa(s) em ' + nd + ' dia(s)', 35, 11, true);
+      txt(d.nome, 23, 16, true);
+      txt(d.quem, 29, 11);
+      txt(d.resumo, 35, 11, true);
       doc.setDrawColor('#0f6b31'); doc.setLineWidth(0.8); doc.line(12, 38, larg - 12, 38);
       doc.autoTable({
         startY: 42, margin: { left: 12, right: 12, bottom: 16 }, theme: 'grid', rowPageBreak: 'avoid',
-        head: [['', 'Data', 'Mapa', 'Placa', 'Equipe']],
-        body: ms.map(function (x, i) {
-          var e = IN.equipeTxt(x), t = [];
-          if (IN.funcaoDe(x.slot) !== eu.funcao) t.push('Como ' + IN.funcaoDe(x.slot).toLowerCase());
-          if (e.mot.length) t.push('Motorista: ' + e.mot.join(', '));
-          if (e.aj.length) t.push('Ajudante' + (e.aj.length > 1 ? 's' : '') + ': ' + e.aj.join(', '));
-          if (x.r.verificar) t.push('(em verificação)');
-          return [String(i + 1), R.dataBR(x.r.data), x.r.mapa || '-', x.r.placa || '-', t.join('\n').replace(/—/g, '-') || '-'];
-        }),
+        head: [d.cab],
+        body: d.linhas,
         styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 1.6, textColor: '#111111', lineColor: '#b8c2cc', lineWidth: 0.2 },
         headStyles: { fillColor: '#e9f6ee', textColor: '#0f4f26', fontStyle: 'bold' },
         columnStyles: { 0: { cellWidth: 9, halign: 'right', textColor: '#555555' }, 1: { cellWidth: 24 }, 2: { cellWidth: 20, fontStyle: 'bold' }, 3: { cellWidth: 23 } }
       });
       for (var i = 1, n = doc.getNumberOfPages(); i <= n; i++) {
         doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor('#444444');
-        doc.text('Gerado em ' + R.dataBR(R.hojeISO()) + '. Pedidos de correção destes mapas: até ' + R.dataBR(prazo) + ', pelo chat Central de Mapas.', 12, alt - 8);
+        doc.text(d.rodape, 12, alt - 8);
         doc.text(i + '/' + n, larg - 12, alt - 8, { align: 'right' });
       }
-      doc.save('Mapas ' + (eu.cod == null ? '' : eu.cod + ' ') + eu.nome + ' ' + comp + '.pdf');
+      doc.save(d.arquivo);
     });
   }
 
