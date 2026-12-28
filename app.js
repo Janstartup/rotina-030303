@@ -244,7 +244,7 @@
     if (novaVersao) { abrirVersaoNova(); return; }
     verVersao();
     b.disabled = true; b.classList.add('girando');
-    S.conf = null; S.pux = null; if (S.rem) S.rem.velho = true; if (S.ind) { S.ind.chave = ''; S.ind.regs = null; }
+    S.conf = null; S.cidDia = null; S.pux = null; if (S.rem) S.rem.velho = true; if (S.ind) { S.ind.chave = ''; S.ind.regs = null; }
     S.recarregar = false;
     carregar().then(function () {
       b.disabled = false; b.classList.remove('girando');
@@ -590,8 +590,9 @@
   function linhasDoMapa(m, outrosMeses) {
     var ids = {};
     return (S.dados.registros || []).concat((S.ind && S.ind.regs) || [], (outrosMeses && S.plan && S.plan.regs) || []).filter(function (r) {
-      if (r.excluido || String(r.mapa) !== String(m) || ids[r.id]) return false;
-      return ids[r.id] = true;
+      if (String(r.mapa) !== String(m) || ids[r.id]) return false;
+      ids[r.id] = true;
+      return !r.excluido;
     });
   }
   // mapa com duas equipes: a linha em que está quem pediu, ou o motorista que a pessoa informou
@@ -1520,7 +1521,7 @@
   }
 
   function registroPorId(id) {
-    return S.dados.registros.filter(function (r) { return r.id === id; })[0] || ((S.ind && S.ind.regs) || []).filter(function (r) { return r.id === id; })[0];
+    return S.dados.registros.filter(function (r) { return r.id === id; })[0] || ((S.ind && S.ind.regs) || []).concat((S.plan && S.plan.regs) || []).filter(function (r) { return r.id === id; })[0];
   }
 
   // ---------- código da placa (coluna Veiculo da 03.11.20): 353 = REW2A89 ----------
@@ -1916,6 +1917,16 @@
   function completarCidade(el, mapa) {
     if (S.conf && S.conf.dados) return;
     carregarConferencia().then(function () { if (el && el.isConnected) el.innerHTML = cidadeTxt(mapa()); });
+  }
+  // o mesmo para mapa de outro mês: lê a matriz só do dia dele
+  function cidadeDaData(el, r) {
+    var p = periodo();
+    if (r.data >= p.de && r.data <= p.ate) { el.innerHTML = cidadeTxt(r.mapa); completarCidade(el, function () { return r.mapa; }); return; }
+    var C = S.cidDia = S.cidDia || {};
+    (C[r.data] = C[r.data] || Api.basesConferencia(r.data, r.data).then(LC.indice)).then(function (ix) {
+      var b = LC.buscar(ix, R.normMapa(r.mapa));
+      el.innerHTML = b && b.cidade ? '<b>' + esc(b.cidade) + '</b> (matriz)' : 'a matriz importada não tem este mapa';
+    }, function () { C[r.data] = null; el.textContent = 'não consegui ler a matriz'; });
   }
   // outra linha para o mesmo mapa, com a data e a placa da primeira
   function novaSegundaEquipe(r, equipe, depois) {
@@ -3025,7 +3036,9 @@
       var mudou = guardarPlacas(d.placas);
       if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) desenharGrade(); // códigos das placas e avisos conferidos com a 03.11.29
       if (S.tela === 'xadrez' && (mudou || S.xAba === 'placas') && [$('#xBusca'), $('#plBusca')].indexOf(document.activeElement) < 0) telaXadrez();
-      if (S.tela === 'individual' && !$('#iForm').contains(document.activeElement)) telaIndividual();
+      if (S.tela === 'individual' && $('#iForm')) { // digitando: não redesenha a tela, só o mapa buscado
+        if ($('#iForm').contains(document.activeElement) || $('#iMapaForm').contains(document.activeElement)) mostrarMapaInd(); else telaIndividual();
+      }
     }).catch(function (e) { S.conf.erro = e.message; S.confRes = null; })
       .then(function () { S.conf.carregando = false; if (S.tela === 'conferencia') telaConferencia(); if (S.tela === 'lancamento') lancAtualizar(); if (S.tela === 'vermapa') verMapa(); });
     return S.conf.promessa;
@@ -3345,6 +3358,7 @@
       novo.lendo = false; novo.em = Date.now();
       if (S.plan !== novo) return;
       if (S.tela === 'vermapa') verMapa();
+      if (S.tela === 'individual') mostrarMapaInd();
       if (S.tela !== 'lancamento') return;
       if (S.lancPrevia) S.lancPrevia();
       var l = $('#lcLista'); if (l && !l.contains(document.activeElement) && !S.lancMouse) lancLista();
@@ -4315,6 +4329,40 @@
     S.dados.registros.forEach(function (r) { if (!r.excluido) R.equipe(r).forEach(function (p) { if (p.cod != null && p.nome) add(p.cod, p.nome, p.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE'); }); });
     return out.sort(function (a, b) { return a.nome < b.nome ? -1 : 1; });
   }
+  // qualquer mapa pelo número, dentro da Consulta individual: ver, editar e salvar sem ir para a data dele
+  function mostrarMapaInd() {
+    var el = $('#iMapaRes'), m = S.ind && S.ind.mapa; if (!el) return;
+    if (!m) { el.innerHTML = ''; return; }
+    lerPlanilhaToda();
+    var l = linhasDoMapa(m, true), P = S.plan, ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
+    if (!l.length) {
+      el.innerHTML = '<div class="bloco ind-mapa-res">' + (P.lendo ? '<p>Procurando o mapa ' + esc(m) + ' nos outros meses…</p>' :
+        '<h3>O mapa ' + esc(m) + ' não está na planilha</h3><p>' + (P.regs ? 'Procurei nos mapas de ' + R.dataBR(P.de) + ' a ' + R.dataBR(P.ate) + '.' : 'Só consegui olhar ' + esc(R.nomeCompetencia(S.comp)) + '. Clique em Atualizar para olhar os outros meses.') + '</p>' +
+        '<div class="ind-acoes">' + (ed ? '<button type="button" class="btn pequeno principal" data-mi="novo">Lançar este mapa</button>' : '') + '<button type="button" class="btn pequeno" data-mi="fechar">Fechar</button></div>') + '</div>';
+    } else {
+      el.innerHTML = l.map(function (r) {
+        function pes(k) { return r[k + '_cod'] != null || r[k + '_nome'] ? esc([r[k + '_cod'], r[k + '_nome']].filter(function (x) { return x != null && x !== ''; }).join(' - ')) : ''; }
+        var aj = ['aj1', 'aj2', 'aj3', 'aj4'].map(pes).filter(Boolean), pend = temErroR(r) ? pendenciasDe(r) : '';
+        return '<div class="bloco ind-mapa-res' + (pend ? ' erro' : '') + '"><h3>Mapa ' + esc(r.mapa) + ' · ' + R.dataBR(r.data) + (R.segundaEquipe(r) ? ' · 2ª equipe' : '') + '</h3><table class="ind-tab">' +
+          '<tr><th>Motorista</th><td>' + (['mot', 'mot2'].map(pes).filter(Boolean).join('<br>') || '—') + '</td></tr><tr><th>Ajudantes</th><td>' + (aj.join('<br>') || '—') + '</td></tr>' +
+          '<tr><th>Placa</th><td>' + esc(r.placa || '—') + seloPlaca(r.placa) + '</td></tr><tr><th>Cidade</th><td class="js-cidade"><span class="lendo-cidade">procurando na matriz…</span>' + '</td></tr>' +
+          '<tr><th>PROMAX</th><td>' + (r.promax === 'OK' ? 'OK' : 'Pendente') + '</td></tr><tr><th>OBS</th><td>' + esc(r.obs || '—') + '</td></tr>' + (pend ? '<tr><th>Pendência</th><td class="mi-pend">' + esc(pend) + '</td></tr>' : '') + '</table>' +
+          '<div class="ind-acoes">' + (podeEditar(r.data) ? '<button type="button" class="btn pequeno principal" data-mi="editar" data-id="' + esc(r.id) + '">Editar linha</button><button type="button" class="btn pequeno" data-mi="segunda" data-id="' + esc(r.id) + '">+ 2ª equipe</button>' : ed ? '<span>O mês deste mapa está fechado para correção.</span>' : '') +
+          '<button type="button" class="btn pequeno" data-mi="ver" data-id="' + esc(r.id) + '">Ver detalhes</button><button type="button" class="btn pequeno" data-mi="fechar">Fechar</button></div></div>';
+      }).join('');
+      $$('.js-cidade', el).forEach(function (c, i) { cidadeDaData(c, l[i]); });
+    }
+    $$('[data-mi]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var r = b.dataset.id && registroPorId(b.dataset.id);
+        if (b.dataset.mi === 'fechar') { S.ind.mapa = $('#iMapa').value = ''; mostrarMapaInd(); }
+        else if (b.dataset.mi === 'novo') abrirFormRegistro(null, { mapa: m });
+        else if (b.dataset.mi === 'editar') abrirFormRegistro(r);
+        else if (b.dataset.mi === 'segunda') novaSegundaEquipe(r);
+        else abrirDetalhes(r.id);
+      });
+    });
+  }
   function telaIndividual() {
     var per = periodo(), I = S.ind = S.ind || { termo: '' };
     if (I.comp !== S.comp) { I.comp = S.comp; I.de = per.de; I.ate = per.ate; I.regs = null; I.chave = ''; }
@@ -4344,13 +4392,22 @@
       '<form class="ind-form" id="iForm" autocomplete="off"><label>Código ou nome<input id="iTermo" value="' + esc(I.termo) + '"></label>' +
       '<label>Começa em<input type="date" id="iDe" value="' + I.de + '"></label><label>Termina em<input type="date" id="iAte" value="' + I.ate + '"></label>' +
       '<button class="btn principal">Consultar</button>' + (fora || I.de !== per.de || I.ate !== per.ate ? '<button type="button" class="btn" id="iMes">Voltar para ' + esc(R.nomeCompetencia(S.comp)) + '</button>' : '') + '</form>' +
+      '<form class="ind-form ind-mapa" id="iMapaForm" autocomplete="off"><label>Consultar e editar um mapa<input id="iMapa" inputmode="numeric" maxlength="6" placeholder="Número do mapa" value="' + esc(I.mapa || '') + '"></label><button class="btn principal">Buscar mapa</button></form><div id="iMapaRes"></div>' +
       (antes.length ? '<div class="ind-antes">' + antes.map(function (p, i) {
         return '<button type="button" class="btn pequeno' + (i ? '' : ' principal') + '" data-antes="' + i + '" title="' + esc(p.nome) + ' · ' + (p.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + '">' + (i ? '' : '← Voltar para ') + p.cod + ' ' + esc(R.primeirosNomes(p.nome)) + '</button>';
       }).join('') + '</div>' : '') + corpo + '</div>';
     $$('[data-antes]').forEach(function (b) { b.addEventListener('click', function () { var p = antes[+b.dataset.antes]; I.termo = String(p.cod); I.pes = p; telaIndividual(); window.scrollTo(0, 0); }); });
     function escolher(p) { I.pes = p; telaIndividual(); }
+    $('#iMapaForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var m = R.normMapa($('#iMapa').value);
+      if (m && m.length !== 6) { aviso('O mapa precisa ter 6 números.', 'erro'); return; }
+      I.mapa = m; mostrarMapaInd();
+    });
+    mostrarMapaInd();
     $('#iForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
+      if (/^\d{6}$/.test($('#iTermo').value.trim())) { I.mapa = $('#iMapa').value = $('#iTermo').value.trim(); $('#iTermo').value = I.termo; mostrarMapaInd(); return; } // digitou um mapa no campo da pessoa
       var t = $('#iTermo').value.trim(), de = $('#iDe').value, ate = $('#iAte').value;
       if (!de || !ate || de > ate) { aviso('Confira as datas: a primeira precisa vir antes da última.', 'erro'); return; }
       if ((new Date(ate) - new Date(de)) / 864e5 > 366) { aviso('Escolha um período de no máximo 1 ano.', 'erro'); return; }
@@ -4362,7 +4419,7 @@
     });
     if ($('#iMes')) $('#iMes').addEventListener('click', function () { I.comp = ''; telaIndividual(); });
     $$('[data-pes]').forEach(function (b) { b.addEventListener('click', function () { escolher(achados[+b.dataset.pes]); }); });
-    if (!I.pes) { $('#iTermo').focus(); return; }
+    if (!I.pes) { if (!I.mapa) $('#iTermo').focus(); return; }
     if (!$('#iImagem')) return;
     ligarPedidos($('#iPedidos'));
     $$('[data-abrir]').forEach(function (tr) { tr.addEventListener('click', function () { abrirDetalhes(tr.dataset.abrir); }); });
