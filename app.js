@@ -3184,9 +3184,51 @@
     if (b.placa && (!r.placa || r.placaX)) { r.placa = b.placa; r.placaX = false; }
     if (b.recarga && !r.obs && !r.obsMexida) r.obs = 'RECARGA';
   }
+  // O mapa já está na Planilha Operacional? Olha também os meses vizinhos (2 antes e 1 depois do mês aberto),
+  // porque o mês vira no dia 26 e ainda há mapa do mês anterior para lançar.
+  function compMais(comp, n) { var d = new Date(Date.UTC(+comp.slice(0, 4), +comp.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); }
+  function lerPlanilhaToda() {
+    var P = S.plan, dados = S.dados, velho = !P || P.dados !== dados || (!P.lendo && Date.now() - P.em > 5 * 60000);
+    if (!velho) return;
+    var novo = S.plan = { dados: dados, em: Date.now(), lendo: true, comp: S.comp, regs: (P && P.comp === S.comp && P.regs) || null,
+      de: R.periodoDaCompetencia(compMais(S.comp, -2), diaIni()).de, ate: R.periodoDaCompetencia(compMais(S.comp, 1), diaIni()).ate };
+    Api.carregar(novo.de, novo.ate).then(function (d) { novo.regs = d.registros; novo.erro = false; nomesDoCadastro(novo.regs); }, function () { novo.erro = true; }).then(function () {
+      novo.lendo = false; novo.em = Date.now();
+      if (S.plan !== novo) return;
+      if (S.tela === 'vermapa') verMapa();
+      if (S.tela !== 'lancamento') return;
+      if (S.lancPrevia) S.lancPrevia();
+      var l = $('#lcLista'); if (l && !l.contains(document.activeElement) && !S.lancMouse) lancLista();
+    });
+  }
+  function naPlanilha(m) {
+    var r = registroDoMapa(m); if (r || !S.plan || !S.plan.regs) return r;
+    return S.plan.regs.filter(function (x) { return !x.excluido && String(x.mapa) === m && !S.dados.registros.some(function (y) { return y.id === x.id; }); })[0] || null;
+  }
+  // o que a linha da lista tem de diferente da planilha
+  function difPlanilha(r, p) {
+    function cods(x, ks) { return ks.map(function (k) { return x[k + '_cod'] != null ? String(x[k + '_cod']) : R.norm(x[k + '_nome'] || ''); }).filter(Boolean).sort().join(','); }
+    var d = [];
+    if (r.data && r.data !== p.data) d.push('data');
+    if (R.normPlaca(r.placa) !== R.normPlaca(p.placa || '')) d.push('placa');
+    if (cods(r, ['mot']) !== cods(p, ['mot'])) d.push('motorista');
+    if (cods(r, ['mot2']) !== cods(p, ['mot2'])) d.push('motorista 2');
+    if (cods(r, ['aj1', 'aj2', 'aj3']) !== cods(p, ['aj1', 'aj2', 'aj3', 'aj4'])) d.push('ajudantes');
+    return d;
+  }
+  function sinalPlanilha(m) {
+    if (m.length !== 6) return '';
+    var r = naPlanilha(m), P = S.plan;
+    if (!r && (!P || P.lendo && !P.regs)) return '<div class="lc-sinal lendo">Procurando o mapa ' + esc(m) + ' na Planilha Operacional…</div>';
+    if (!r) return '<div class="lc-sinal livre"><b>✓ Ainda não está na Planilha Operacional.</b><small>' + (P.regs ? 'Procurei nos mapas de ' + R.dataBR(P.de) + ' a ' + R.dataBR(P.ate) + '.' : 'Só consegui olhar ' + esc(R.nomeCompetencia(S.comp)) + '. Clique em Atualizar para olhar os outros meses.') + '</small></div>';
+    function pes(k) { return r[k + '_cod'] != null || r[k + '_nome'] ? [r[k + '_cod'], r[k + '_nome']].filter(function (x) { return x != null && x !== ''; }).join(' - ') : ''; }
+    var aj = ['aj1', 'aj2', 'aj3', 'aj4'].map(pes).filter(Boolean);
+    return '<div class="lc-sinal ja"><b>⚠ O mapa ' + esc(m) + ' já está na Planilha Operacional</b>, dia ' + R.dataBR(r.data) + ' (' + esc(R.nomeCompetencia(R.competencia(r.data, diaIni()))) + ').' +
+      '<small>' + esc([['mot', 'mot2'].map(pes).filter(Boolean).join(' e ') || 'sem motorista', aj.join(' e ') || 'sem ajudante', r.placa || 'sem placa', r.promax === 'OK' ? 'PROMAX OK' : 'falta o PROMAX'].join(' · ')) + '</small></div>';
+  }
   // Conferir mapa: digita o número e vê motorista, ajudantes e placa. Só leitura.
   function telaVerMapa() {
-    carregarConferencia();
+    carregarConferencia(); lerPlanilhaToda();
     $('#conteudo').innerHTML = '<div class="pagina lanc"><h2 style="margin:0;font-size:18px">Conferir mapa</h2>' +
       '<p class="conf-ajuda" style="margin-bottom:10px">Digite só o número do mapa. A placa da <b>matriz</b> é comparada com os outros arquivos importados. Aqui nada é lançado nem alterado.</p>' +
       '<div class="lanc-barra"><label>Mapa<input id="vmMapa" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" value="' + esc(S.verMapa || '') + '"></label></div>' +
@@ -3203,7 +3245,7 @@
   // a mesma conferência aparece na página Conferir mapa e no Lançamento rápido
   function conferirMapa(m) {
     if (m.length !== 6) return '';
-    var r = registroDoMapa(m), lendo = !S.conf || S.conf.carregando, erro = S.conf && S.conf.erro;
+    var r = naPlanilha(m), lendo = !S.conf || S.conf.carregando, erro = S.conf && S.conf.erro;
     var ix = lancIndice(), b = lendo || erro ? null : LC.buscar(ix, m), px = b && ix.promax.mapas[m], c = null, selo = '';
     function pes(cod, nome) { return cod != null || nome ? (cod != null ? '<b>' + esc(cod) + '</b> - ' : '') + esc(nome || '(fora do cadastro)') : ''; }
     function doCad(cod, fun) { var x = R.porCodigo(S.cad, cod, fun); return pes(cod, x && x.nome); }
@@ -3223,7 +3265,7 @@
     if (b && b.recarga) selo += ' <span class="conf-tag">RECARGA</span>';
     return '<p class="vm-tit"><b>Mapa ' + esc(m) + '</b> ' + selo + '</p><div class="vm-lado">' +
       (r ? cartao('Planilha Operacional', r.data, r.placa, [pes(r.mot_cod, r.mot_nome), pes(r.mot2_cod, r.mot2_nome)], ['aj1', 'aj2', 'aj3', 'aj4'].map(function (k) { return pes(r[k + '_cod'], r[k + '_nome']); }), r.obs)
-        : vazio('Planilha Operacional', 'Este mapa não está na planilha do mês aberto.')) +
+        : vazio('Planilha Operacional', S.plan && S.plan.regs ? 'Este mapa não está na planilha (procurei de ' + R.dataBR(S.plan.de) + ' a ' + R.dataBR(S.plan.ate) + ').' : S.plan && S.plan.lendo ? 'Procurando na planilha…' : 'Este mapa não está na planilha do mês aberto.')) +
       (lendo ? vazio('03.11.29 (Promax)', 'Lendo as bases…') : erro ? vazio('03.11.29 (Promax)', 'Não consegui ler as bases. ' + esc(erro))
         : px ? cartao('03.11.29 (Promax)', px.data, px.placa, [px.motCod ? doCad(px.motCod, 'MOT') : 'Sem motorista no Promax'], px.ajs.map(function (a) { return doCad(a, 'AJ'); }))
           : vazio('03.11.29 (Promax)', 'Este mapa não está na 03.11.29.')) +
@@ -3253,6 +3295,7 @@
   function telaLancamento() {
     var L = lanc();
     carregarConferencia(); // só lê de novo se mudou a competência
+    lerPlanilhaToda();
     $('#conteudo').innerHTML = '<div class="pagina lanc">' +
       '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Lançamento rápido</h2>' +
       '<p class="conf-ajuda">Os arquivos importados na <b>Conferência</b> já valem aqui. Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Motorista que saiu como ajudante vai no <b>Motorista 2</b>. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez.</p></div>' +
@@ -3262,11 +3305,11 @@
       '<label>Mapa<input id="lcMapa" inputmode="numeric" maxlength="6" placeholder="000000"></label>' +
       '<label>Cód. motorista<input id="lcMot" inputmode="numeric" maxlength="5"></label>' +
       '<label>Emissão<input id="lcEmissao" class="lanc-emissao" type="date" readonly tabindex="-1"></label>' +
-      '<button class="btn principal" type="submit">Adicionar</button>' +
-      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
+      '<button class="btn principal" type="submit" id="lcBotao">Adicionar</button>' +
+      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
       '<div id="lcPromax"></div><div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
-    var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', dataDe = '', motDe = '';
+    var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', repetir = '', dataDe = '', motDe = '';
     // data de emissão do mapa (03.11.20); sem ela, diz de onde veio a data
     function emissao(m) {
       var pronto = m.length === 6 && S.conf && !S.conf.carregando, b = pronto ? LC.buscar(lancIndice(), m) : null;
@@ -3298,6 +3341,11 @@
       emissao(R.normMapa(iM.value));
       var m = R.normMapa(iM.value), el = $('#lcPrevia'), n = iC.value.replace(/\D/g, '');
       $('#lcConf').innerHTML = conferirMapa(m);
+      if (m.length === 6) lerPlanilhaToda();
+      if (repetir !== m) repetir = '';
+      var jaTem = m.length === 6 && !!naPlanilha(m);
+      $('#lcSinal').innerHTML = sinalPlanilha(m);
+      iM.classList.toggle('ja', jaTem); $('#lcBotao').textContent = jaTem && repetir ? 'Pôr na lista mesmo assim' : 'Adicionar';
       if (m.length < 6) { el.innerHTML = ''; iC.placeholder = ''; return; }
       if (!S.conf || S.conf.carregando) { el.textContent = 'Lendo as bases…'; return; }
       var b = LC.buscar(lancIndice(), m), sug = lancSugestao(b), ja = L.linhas.some(function (r) { return r.mapa === m; });
@@ -3328,6 +3376,10 @@
       if (m.length !== 6) { aviso('O mapa precisa ter 6 números.', 'erro'); iM.focus(); return; }
       if (!S.conf || S.conf.carregando) { aviso('Espere um instante: ainda estou lendo as bases.'); return; }
       if (L.linhas.some(function (r) { return r.mapa === m; })) { aviso('O mapa ' + m + ' já está na lista.', 'erro'); iM.select(); return; }
+      if (repetir !== m && naPlanilha(m)) { // já lançado: só vai para a lista se a pessoa insistir
+        repetir = m; previa(); iM.focus(); iM.select();
+        aviso('O mapa ' + m + ' já está na Planilha Operacional. Para corrigir por aqui, clique de novo em Pôr na lista mesmo assim.', 'erro'); return;
+      }
       var b = LC.buscar(lancIndice(), m);
       if (b && b.fora && forcar !== m) { // spot e freteiro não entram: anota e segue para o próximo
         if (!L.fora.some(function (x) { return x.mapa === m; })) L.fora.push({ mapa: m, tipo: b.fora });
@@ -3349,7 +3401,7 @@
       lancDasBases(r, b); if (!lancEquipePromax(r, b)) lancEquipe(r);
       L.linhas.unshift(r);
       L.fora = L.fora.filter(function (x) { return x.mapa !== m; });
-      forcar = ''; guardarLanc(); lancLista();
+      forcar = ''; repetir = ''; guardarLanc(); lancLista();
       iM.value = ''; iC.value = ''; delete iC.dataset.auto; dataDe = ''; motDe = ''; previa(); iM.focus();
     });
     lancAtualizar();
@@ -3490,6 +3542,8 @@
   function lancAvisos(r) {
     var L = lanc(), b = LC.buscar(lancIndice(), r.mapa), out = [], f = LC.faltando(r);
     if (f.length) out.push(['t-FALTA', 'Falta ' + f.join(', ')]);
+    var pl = !r.naPlanilha && naPlanilha(String(r.mapa)), dp = pl ? difPlanilha(r, pl) : [];
+    if (pl) out.push([dp.length ? 't-FALTA' : 't-OK', 'Já está na planilha, ' + (dp.length ? 'diferente: ' + dp.join(', ') : 'igual')]);
     var semCad = ['aj1', 'aj2', 'aj3'].filter(function (k) { return r[k + '_cod'] != null && !r[k + '_nome']; }).map(function (k) { return r[k + '_cod']; });
     if (semCad.length) out.push(['t-FALTA', 'Ajudante ' + semCad.join(' e ') + ' fora do cadastro']);
     if (b && b.fora) out.push(['t-FALTA', b.fora]);

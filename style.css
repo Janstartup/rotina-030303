@@ -755,3 +755,10 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .resolver input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
 .resolver small { display: block; margin-top: 2px; color: #4b5563; }
 .versao-nova { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 90; display: flex; gap: 12px; align-items: center; background: #0b1f4d; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; box-shadow: 0 6px 24px #0004; }
+#lcSinal { flex: 1 0 100%; }
+#lcSinal:empty { display: none; }
+.lc-sinal { padding: 10px 14px; border-radius: 9px; border: 1px solid #cbd5e1; border-left-width: 6px; background: #fff; font-size: 15px; line-height: 1.45; }
+.lc-sinal small { display: block; margin-top: 2px; font-size: 13px; color: #374151; }
+.lc-sinal.ja { border-color: #d97706; background: #fff3d6; color: #7a3d00; }
+.lc-sinal.livre { border-color: #2f9e57; background: #e9f8ee; color: #14532d; }
+.lanc-barra input.ja { border-color: #d97706; background: #fff3d6; }
