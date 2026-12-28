@@ -1840,6 +1840,8 @@
   }
 
   function salvarRegistro(r, msgOk) {
+    var eraPx = r.id && registroPorId(r.id);
+    if (!eraPx || eraPx.promax === r.promax) r = comPromax(r); // quem mudou o PROMAX à mão manda
     return Api.salvarRegistro(r).then(function (salvo) {
       var lista = S.dados.registros, i = -1;
       for (var k = 0; k < lista.length; k++) if (lista[k].id === salvo.id) { i = k; break; }
@@ -2054,7 +2056,7 @@
   function abrirFormRegistro(r0, preenchido, depoisDeSalvar) {
     var novo = !r0;
     var r = r0 ? copia(r0) : Object.assign(R.registroVazio(), { data: S.aba || R.hojeISO(), origem: 'MANUAL' }, preenchido || {}, { _placa: undefined, _data: undefined });
-    var doPedido = (preenchido && preenchido._placa) || '';
+    var doPedido = (preenchido && preenchido._placa) || '', pxAbriu = r.promax;
     var pend = r0 && registroPorId(r0.id) && temErroR(registroPorId(r0.id)) ? pendenciasDe(registroPorId(r0.id)) : '';
     function campoPessoa(k, rot) {
       var lista = k.indexOf('mot') === 0 ? 'dlMotoristas' : 'dlAjudantes';
@@ -2185,6 +2187,7 @@
       }
       var stNovo = obsStatus(r).st, mudouSt = stNovo !== obsStatus(r0 || r).st && (stNovo === 'VERIFICAR' || stNovo === 'OCULTO');
       if ($('#fResolver') && $('#fResolver').checked && !mudouSt) r = resolver(r);
+      if (r.promax === pxAbriu) r = comPromax(r);
       salvarRegistro(r, novo ? 'Linha incluída.' : 'Linha salva.').then(function (s) {
         fecharModal();
         if (novo) { S.aba = s.data; if (S.tela === 'rotina') desenharGrade(); }
@@ -3177,7 +3180,7 @@
     var c = S.conf = { de: p.de, carregando: true, lidoDe: atual ? R.periodoDaCompetencia(compMais(S.comp, -1), diaIni()).de : p.de, lidoAte: R.periodoDaCompetencia(compMais(S.comp, 1), diaIni()).ate };
     c.promessa = Api.basesConferencia(c.lidoDe, c.lidoAte).then(function (d) {
       if (S.conf !== c) return S.conf && S.conf.promessa; // trocou o mês ou importou no meio: vale a leitura mais nova
-      c.dados = d; c.erro = ''; recalcularConferencia();
+      c.dados = d; c.erro = ''; recalcularConferencia(); marcarPromax();
       var mudou = guardarPlacas(d.placas);
       if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) desenharGrade(); // códigos das placas e avisos conferidos com a 03.11.29
       if (S.tela === 'xadrez' && (mudou || S.xAba === 'placas') && [$('#xBusca'), $('#plBusca')].indexOf(document.activeElement) < 0) telaXadrez();
@@ -3187,6 +3190,42 @@
     }).catch(function (e) { if (S.conf !== c) return; c.erro = e.message; S.confRes = null; })
       .then(function () { if (S.conf !== c) return; c.carregando = false; if (S.tela === 'conferencia') telaConferencia(); if (S.tela === 'lancamento') lancAtualizar(); if (S.tela === 'vermapa') verMapa(); });
     return c.promessa;
+  }
+  // Regra do usuário: mapa, código do motorista e códigos dos ajudantes iguais aos da 03.11.29 = PROMAX OK
+  function batePromax(r) {
+    if (!r || !r.mapa || !S.conf || !S.conf.dados) return false;
+    var c = CF.compararPromax(r, lancIndice().promax);
+    return !!c && c.st === 'OK' && R.ajudantes(r).every(function (a) { return a.cod != null; });
+  }
+  function comPromax(r) {
+    if (r.promax === 'OK' || !batePromax(r)) return r;
+    return Object.assign(copia(r), { promax: 'OK', obs: String(r.obs || '').replace(/\s*-?\s*NÃO ESTÁ NA ROTINA 030303 PROMAX - VERIFICAR/i, '').trim() });
+  }
+  // marca na planilha os que batem e ainda estão sem PROMAX; dias = os do arquivo que acabou de entrar
+  function marcarPromax(dias) {
+    if (!Api.promaxDaBase || (perfil() !== 'ADMIN' && perfil() !== 'GESTOR')) return;
+    var tem = S.dados.registros.concat((S.plan && S.plan.regs) || []).some(function (r) {
+      return !r.excluido && r.promax !== 'OK' && r.data && !compFechada(R.competencia(r.data, diaIni())) && batePromax(r);
+    });
+    if (!tem && !dias) return;
+    Api.promaxDaBase(dias).then(function (l) {
+      if (!l.length) return;
+      var por = {}; l.forEach(function (x) { por[x.id] = x; });
+      [S.dados.registros, S.ind && S.ind.regs, S.plan && S.plan.regs].forEach(function (regs) {
+        (regs || []).forEach(function (r) { var x = por[r.id]; if (x) { r.promax = x.promax; r.obs = x.obs; } });
+      });
+      S.recarregar = true; recalcular(); if (S.ind && S.ind.regs) analisarInd();
+      var livre = $('#modal').hidden && !($('#conteudo').contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
+      if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) { desenharGrade(); desenharResumo(); }
+      if (S.tela === 'individual') { if (livre) telaIndividual(); else mostrarMapaInd(); }
+      if (S.tela === 'conferencia' && livre) telaConferencia();
+      if (S.tela === 'painel' && livre) telaPainel();
+      if (S.tela === 'vermapa') verMapa();
+      if (S.tela === 'lancamento' && S.lancPrevia) S.lancPrevia();
+      if (!$('#gaveta').hidden && S.gavetaId && por[S.gavetaId]) abrirDetalhes(S.gavetaId);
+      atualizarSino();
+      aviso(l.length + (l.length === 1 ? ' mapa bate' : ' mapas batem') + ' com a 03.11.29 e ' + (l.length === 1 ? 'ficou' : 'ficaram') + ' com PROMAX OK.', 'ok');
+    }).catch(function () { /* tenta de novo na próxima leitura das bases */ });
   }
   // só os dias que contam para o mês aberto (com a folga de 3 dias antes e 1 depois, para data trocada)
   function basesDoMes() {
@@ -3357,12 +3396,13 @@
       if (ruim) { aviso(ruim.arquivo + ': ' + MI.pendencia(ruim.imagem), 'erro'); return; }
       prontos.forEach(function (a) { if (a.imagem && !a.feito) { a.cab = MI.CAB; a.linhas = MI.paraLinhas(a.imagem); } });
       btn.disabled = true; $$('#cfPrevia .img-conf').forEach(function (e) { e.remove(); });
-      var fila = prontos.filter(function (a) { return !a.erro && !a.feito; }), erros = 0;
+      var fila = prontos.filter(function (a) { return !a.erro && !a.feito; }), erros = 0, diasPx = {};
       fila.reduce(function (pr, a) {
         return pr.then(function () {
           var i = prontos.indexOf(a), cel = $('[data-st="' + i + '"]');
           if (cel) cel.textContent = 'Enviando…';
           return Api.importarBase(a.tipo, a.arquivo, a.cab, a.linhas).then(function (r) {
+            if (a.tipo === '031129') { var iD = a.cab.map(R.norm).indexOf('DATA'); a.linhas.forEach(function (l) { var k = CF.dataISO(l[iD]); if (k) diasPx[k] = 1; }); }
             a.feito = '✔ ' + r.detalhe; if (cel) cel.innerHTML = '<span class="conf-ok-txt">' + esc(a.feito) + '</span>';
           }).catch(function (e) {
             erros++; if (cel) cel.innerHTML = '<span class="conf-erro-txt">' + esc(e.message) + '</span>';
@@ -3372,6 +3412,8 @@
         $('#modalRodape').innerHTML = '<button class="btn principal" data-fechar-modal>Fechar</button>';
         $$('#modalRodape [data-fechar-modal]').forEach(function (b) { b.addEventListener('click', fecharModal); });
         aviso(erros ? erros + ' arquivo(s) com erro. Veja na lista.' : 'Bases importadas. A conferência foi atualizada.', erros ? 'erro' : 'ok');
+        var novosPx = Object.keys(diasPx).sort();
+        if (novosPx.length) marcarPromax(novosPx); // antes de ler as bases: lá já não sobra nada para marcar
         carregarConferencia(true);
         if (S.tela === 'conferencia') telaConferencia();
         if (S.tela === 'lancamento') lancAtualizar();
@@ -3562,7 +3604,7 @@
     function pes(k) { return r[k + '_cod'] != null || r[k + '_nome'] ? [r[k + '_cod'], r[k + '_nome']].filter(function (x) { return x != null && x !== ''; }).join(' - ') : ''; }
     var aj = ['aj1', 'aj2', 'aj3', 'aj4'].map(pes).filter(Boolean);
     return '<div class="lc-sinal ja"><b>⚠ O mapa ' + esc(m) + ' já está na Planilha Operacional</b>, dia ' + R.dataBR(r.data) + ' (' + esc(R.nomeCompetencia(R.competencia(r.data, diaIni()))) + ').' +
-      '<small>' + esc([['mot', 'mot2'].map(pes).filter(Boolean).join(' e ') || 'sem motorista', aj.join(' e ') || 'sem ajudante', r.placa || 'sem placa', r.promax === 'OK' ? 'PROMAX OK' : 'falta o PROMAX'].join(' · ')) + '</small></div>';
+      '<small>' + esc([['mot', 'mot2'].map(pes).filter(Boolean).join(' e ') || 'sem motorista', aj.join(' e ') || 'sem ajudante', r.placa || 'sem placa', r.promax === 'OK' ? 'PROMAX OK' : 'falta o PROMAX' + (semDiaPromax(r) ? ' (a 03.11.29 de ' + R.dataBR(semDiaPromax(r)) + ' não foi importada)' : '')].join(' · ')) + '</small></div>';
   }
   // o mapa que está sendo lançado tem pedido na Central de Mapas? Mostra se já foi resolvido
   function pedidosDaCentral(m) {
@@ -3599,6 +3641,13 @@
   }
   function verMapa() { if ($('#vmRes')) $('#vmRes').innerHTML = conferirMapa(S.verMapa || ''); }
   // a mesma conferência aparece na página Conferir mapa e no Lançamento rápido
+  // dia do mapa (pela emissão, senão pela linha) que ainda não tem 03.11.29 importada; vazio = já tem ou não dá para saber
+  function semDiaPromax(r) {
+    if (!S.conf || !S.conf.dados) return '';
+    var ix = lancIndice(), b = LC.buscar(ix, r.mapa), dia = (b && b.data) || r.data || '';
+    if (!dia || ix.promax.mapas[CF.chaveMapa(r.mapa)] || dia < S.conf.lidoDe || dia > S.conf.lidoAte || ix.promax.dias[dia]) return '';
+    return dia;
+  }
   function conferirMapa(m) {
     if (m.length !== 6) return '';
     var r = naPlanilha(m), lendo = !S.conf || S.conf.carregando, erro = S.conf && S.conf.erro;
@@ -3624,7 +3673,7 @@
         : vazio('Planilha Operacional', S.plan && S.plan.regs ? 'Este mapa não está na planilha (procurei de ' + R.dataBR(S.plan.de) + ' a ' + R.dataBR(S.plan.ate) + ').' : S.plan && S.plan.lendo ? 'Procurando na planilha…' : 'Este mapa não está na planilha do mês aberto.')) +
       (lendo ? vazio('03.11.29 (Promax)', 'Lendo as bases…') : erro ? vazio('03.11.29 (Promax)', 'Não consegui ler as bases. ' + esc(erro))
         : px ? cartao('03.11.29 (Promax)', px.data, px.placa, [px.motCod ? doCad(px.motCod, 'MOT') : 'Sem motorista no Promax'], px.ajs.map(function (a) { return doCad(a, 'AJ'); }))
-          : vazio('03.11.29 (Promax)', 'Este mapa não está na 03.11.29 (procurei de ' + R.dataBR(S.conf.lidoDe) + ' a ' + R.dataBR(S.conf.lidoAte) + ').')) +
+          : vazio('03.11.29 (Promax)', semDiaPromax(r || { mapa: m }) ? 'A 03.11.29 de <b>' + R.dataBR(semDiaPromax(r || { mapa: m })) + '</b> ainda não foi importada. Importe esse dia: se a equipe bater, o PROMAX fica OK sozinho.' : 'Este mapa não está na 03.11.29 (procurei de ' + R.dataBR(S.conf.lidoDe) + ' a ' + R.dataBR(S.conf.lidoAte) + ').')) +
       (lendo ? vazio('Matriz do dia', 'Lendo as bases…') : erro ? '' : verMatriz(m, r, ix[CF.chaveMapa(m)] || {})) + '</div>';
   }
   // cidade e placa da matriz, e a placa de cada arquivo importado comparada com a dela
