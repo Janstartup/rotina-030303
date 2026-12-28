@@ -551,6 +551,7 @@
       '<a class="btn" href="' + esc(C.CHAT_URL || '#') + '" target="_blank" rel="noopener">Abrir o chat</a><button class="btn principal" data-fechar-modal>Fechar</button>');
     $('#modal .modal-caixa').classList.add('larga');
     if ($('#chatPrazo')) $('#chatPrazo').addEventListener('click', function () { fecharModal(); abrirPrazo(abrirCentralChat); });
+    if ($('#painelAgente') && !S.agente && !S.agPre && Api.modo === 'planilha') S.agPre = Api.agentePainel(true).catch(function () { return null; });
     function desenhar() {
       var todos = S.chat.itens, cont = {};
       todos.forEach(function (p) { cont[p.status] = (cont[p.status] || 0) + 1; });
@@ -591,29 +592,49 @@
   }
 
   // ---------- agente da Central: três filas e histórico ----------
-  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Tem dúvida: precisa de você'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['HISTORICO', 'Histórico', '']];
-  var AG_ACAO = { INCLUIR: 'Incluir o mapa', ALTERAR: 'Corrigir a equipe', RETIRAR: 'Tirar a pessoa', FECHAR: 'Só fechar o pedido', HUMANO: 'Precisa de uma pessoa', NADA: 'Não mexer' };
+  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Tem dúvida: precisa de você'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['FORA', 'Fora do mês', 'Mapa de um mês que já fechou'], ['HISTORICO', 'Histórico', '']];
+  var AG_ACAO = { INCLUIR: 'Incluir o mapa', ALTERAR: 'Corrigir a equipe', RETIRAR: 'Tirar a pessoa', FECHAR: 'Só fechar o pedido', FORA: 'Mapa fora do mês', HUMANO: 'Precisa de uma pessoa', NADA: 'Não mexer' };
   function carregarAgente() {
     var el = $('#painelAgente'); if (!el) return;
-    el.innerHTML = '<p class="sem-dados">Conferindo os pedidos com as bases…</p>';
-    return Api.agentePainel().then(function (d) { S.agente = d; desenharAgente(); }).catch(function (e) { if (el.isConnected) el.innerHTML = '<div class="erros-form">' + esc(e.message) + '</div>'; });
+    // mostra na hora a última conferência guardada; a completa (alguns segundos, lê as bases inteiras) entra sozinha depois
+    var vez = S.agVez = (S.agVez || 0) + 1, pronto = false;
+    if (S.agente) { S.agente.conferindo = true; desenharAgente(); }
+    else el.innerHTML = '<p class="sem-dados">Abrindo a última conferência…</p>';
+    agenteGuardado(vez).then(function (d) {
+      if (pronto || vez !== S.agVez) return;
+      if (d) { d.conferindo = true; S.agente = d; desenharAgente(); }
+      else if (!S.agente && el.isConnected) el.innerHTML = '<p class="sem-dados">Primeira conferência com as bases, leva alguns segundos…</p>';
+    });
+    return Api.agentePainel().then(function (d) { pronto = true; if (vez === S.agVez) { S.agente = d; desenharAgente(); } }).catch(function (e) {
+      pronto = true; if (vez !== S.agVez) return;
+      if (S.agente) { S.agente.conferindo = false; desenharAgente(); aviso('Não consegui conferir de novo com as bases. Você está vendo a conferência anterior.', 'erro'); }
+      else if (el.isConnected) el.innerHTML = '<div class="erros-form">' + esc(e.message) + '</div>';
+    });
+  }
+  // ao abrir a Central já deixa a última conferência pronta, antes de clicar em Agente
+  function agenteGuardado(vez) {
+    var g = S.agPre; S.agPre = null;
+    return (vez === 1 && g) || Api.agentePainel(true).catch(function () { return null; });
   }
   function desenharAgente() {
     var el = $('#painelAgente'), d = S.agente; if (!el || !d) return;
-    var fila = S.agFila || 'VERDE', cont = { HISTORICO: d.historico.length };
+    var histFora = d.historico.filter(function (h) { return h.acao === 'FORA'; }), hist = d.historico.filter(function (h) { return h.acao !== 'FORA'; });
+    var fila = S.agFila || 'VERDE', cont = { HISTORICO: hist.length, FORA: histFora.filter(function (h) { return h.situacao !== 'DESFEITO'; }).length };
     d.itens.forEach(function (r) { cont[r.fila] = (cont[r.fila] || 0) + 1; });
     var atras = d.bases.filter(function (b) { return b.atrasada; });
-    var h = '<div class="ag-topo"><div><b>' + (d.ligado ? '● Agente ligado' : '○ Agente desligado: só simulação, nada muda sozinho') + '</b>' + (d.ultimaRodada ? '<small>Última rodada: ' + esc(dataHoraBR(d.ultimaRodada)) + '</small>' : '') + '</div>' +
+    var h = '<div class="ag-topo"><div><b>' + (d.ligado ? '● Agente ligado' : '○ Agente desligado: só simulação, nada muda sozinho') + '</b>' + (d.ultimaRodada ? '<small>Última rodada: ' + esc(dataHoraBR(d.ultimaRodada)) + '</small>' : '') + '<small class="ag-quando">Conferido em ' + esc(dataHoraBR(d.geradoEm)) + (d.conferindo ? ' · <b>conferindo novidades com as bases…</b>' : '') + '</small></div>' +
       '<div><button class="btn pequeno" id="agAtualizar">Atualizar</button> ' + (perfil() === 'ADMIN' ? '<button class="btn pequeno' + (d.ligado ? ' perigo' : ' principal') + '" id="agLigar">' + (d.ligado ? 'Desligar' : 'Ligar o agente') + '</button>' : '') + '</div></div>' +
       (d.parado.length ? '<div class="erros-form"><b>Agente parado:</b> ' + esc(d.parado.join('; ')) + '. Importe o arquivo na Conferência.</div>' : '') +
       (d.limiteDia ? '<div class="erros-form"><b>Agente em pausa até amanhã:</b> já usou o tempo do dia. O botão Aplicar continua funcionando.</div>' : '') +
       '<p class="ag-bases">Resolve sozinho o que as bases confirmam. Caixa zerada: olha a Remuneração. 2 ou 3 mapas no dia: só com recarga na matriz ou com a pessoa em todos na 03.11.29. Mais de 3 mapas, "não sei" para motorista e ajudante ou dúvida: espera por você.</p>' +
       '<p class="ag-bases">' + d.bases.map(function (b) { return esc(b.nome) + ' até <b' + (b.atrasada ? ' class="atras"' : '') + '>' + (b.ultimo ? R.dataBR(b.ultimo).slice(0, 5) : 'nenhum dia') + '</b>'; }).join(' · ') + '</p>' +
       '<div class="chips">' + FILAS.map(function (f) { return '<button class="chip ag-' + f[0].toLowerCase() + (fila === f[0] ? ' ativo' : '') + '" data-ag="' + f[0] + '">' + f[1] + '<span class="n">' + (cont[f[0]] || 0) + '</span></button>'; }).join('') + '</div><div class="central-lista">';
-    if (fila === 'HISTORICO') h += d.historico.length ? d.historico.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhuma correção ainda.</p>';
+    if (fila === 'HISTORICO') h += hist.length ? hist.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhuma correção ainda.</p>';
     else {
+      if (fila === 'FORA') h += '<p class="ag-bases">Pedidos de mapas emitidos antes do mês que ainda aceita correção, pela data da 03.11.20, da matriz ou das outras bases. O agente marca como resolvido e não muda a ROTINA. Para reabrir um pedido, clique em Desfazer.</p>';
       var l = d.itens.filter(function (r) { return r.fila === fila; });
-      h += l.length ? l.map(function (r) { return cartaoAgente(r, d.itens.indexOf(r)); }).join('') : '<p class="sem-dados">Nenhum pedido nesta fila.</p>';
+      h += l.length ? l.map(function (r) { return cartaoAgente(r, d.itens.indexOf(r)); }).join('') : fila === 'FORA' && histFora.length ? '' : '<p class="sem-dados">Nenhum pedido nesta fila.</p>';
+      if (fila === 'FORA') h += histFora.map(cartaoHistorico).join('');
     }
     el.innerHTML = h + '</div>';
     $$('[data-ag]', el).forEach(function (b) { b.addEventListener('click', function () { S.agFila = b.dataset.ag; desenharAgente(); }); });
@@ -657,7 +678,7 @@
     return carregar().then(function () { irPara(S.tela); return carregarAgente(); });
   }
   function cartaoAgente(r, i) {
-    var pode = r.fila !== 'VERMELHO' && r.acao !== 'HUMANO' && r.acao !== 'NADA', rot = { INCLUIR: 'Incluir mapa', ALTERAR: 'Aplicar correção', RETIRAR: 'Tirar do mapa', FECHAR: r.caixas ? 'Marcar como resolvido' : 'Fechar pedido' }[r.acao];
+    var pode = r.fila !== 'VERMELHO' && r.acao !== 'HUMANO' && r.acao !== 'NADA', rot = { INCLUIR: 'Incluir mapa', ALTERAR: 'Aplicar correção', RETIRAR: 'Tirar do mapa', FECHAR: r.caixas ? 'Marcar como resolvido' : 'Fechar pedido', FORA: 'Marcar como resolvido' }[r.acao];
     return '<div class="pedido ag-cartao ag-' + r.fila.toLowerCase() + '"><div class="pedido-topo"><b>Mapa ' + esc(r.mapa || '—') + ' · ' + esc(r.pessoa) + ' (' + esc(r.funcao) + ' ' + esc(r.codigo) + ')</b><span class="st">' + AG_ACAO[r.acao] + '</span></div>' +
       '<small>' + esc(r.tipo) + ' · ' + esc(r.protocolo) + ' · ' + esc(r.quando) + (r.repetidos.length ? ' · pedido repetido ' + (r.repetidos.length + 1) + ' vezes' : '') + '</small>' +
       (r.descricao ? '<div>💬 "' + esc(r.descricao) + '"</div>' : '') +
@@ -665,12 +686,12 @@
       (r.textoAntes ? '<div class="ag-linha"><span>Hoje</span>' + esc(r.textoAntes) + '</div>' : r.acao === 'INCLUIR' ? '<div class="ag-linha"><span>Hoje</span>não está na ROTINA</div>' : '') +
       (r.textoDepois ? '<div class="ag-linha novo"><span>Fica</span>' + esc(r.textoDepois) + '</div>' + (r.acao === 'INCLUIR' ? '<small>Data: ' + esc(r.dataDe) + (r.placaDe ? ' · Placa: ' + esc(r.placaDe) : '') + '</small>' : '') : '') +
       '<div class="pedido-acoes">' + (pode ? '<button class="btn pequeno principal" data-ag-aplicar="' + i + '">' + rot + '</button>' : '') +
-      (r.mapa && r.acao !== 'FECHAR' ? '<button class="btn pequeno" data-ag-mao="' + i + '">Fazer à mão</button>' : '') + '<button class="btn pequeno perigo" data-ag-recusar="' + i + '">Recusar</button></div></div>';
+      (r.mapa && r.acao !== 'FECHAR' && r.acao !== 'FORA' ? '<button class="btn pequeno" data-ag-mao="' + i + '">Fazer à mão</button>' : '') + '<button class="btn pequeno perigo" data-ag-recusar="' + i + '">Recusar</button></div></div>';
   }
   function cartaoHistorico(h) {
-    var sit = { 'A CONFERIR': 'Corrigido pelo agente, a conferir', APROVADO: 'Aprovado', DESFEITO: 'Desfeito' }[h.situacao] || h.situacao;
+    var sit = { 'A CONFERIR': 'Corrigido pelo agente, a conferir', RESOLVIDO: 'Resolvido pelo agente', APROVADO: 'Aprovado', DESFEITO: 'Desfeito' }[h.situacao] || h.situacao;
     return '<div class="pedido ag-cartao"><div class="pedido-topo"><b>Mapa ' + esc(h.mapa) + ' · ' + esc(h.pessoa) + '</b><span class="st">' + esc(sit) + '</span></div>' +
-      '<small>' + esc(AG_ACAO[h.acao] || h.acao) + ' · ' + esc(h.protocolo) + ' · ' + esc(dataHoraBR(h.quando)) + ' por ' + esc(h.quem) + (h.decidido_em && h.situacao !== 'A CONFERIR' ? ' · ' + esc(sit.toLowerCase()) + ' por ' + esc(h.decidido_por) + ' em ' + esc(dataHoraBR(h.decidido_em)) : '') + '</small>' +
+      '<small>' + esc(AG_ACAO[h.acao] || h.acao) + ' · ' + esc(h.protocolo) + ' · ' + esc(dataHoraBR(h.quando)) + ' por ' + esc(h.quem) + (h.decidido_em && h.situacao !== 'A CONFERIR' && h.situacao !== 'RESOLVIDO' ? ' · ' + esc(sit.toLowerCase()) + ' por ' + esc(h.decidido_por) + ' em ' + esc(dataHoraBR(h.decidido_em)) : '') + '</small>' +
       '<div>' + esc(h.motivo) + '</div>' + (h.textoAntes ? '<div class="ag-linha"><span>Antes</span>' + esc(h.textoAntes) + '</div>' : '') + (h.textoDepois ? '<div class="ag-linha novo"><span>Depois</span>' + esc(h.textoDepois) + '</div>' : '') +
       (h.situacao === 'DESFEITO' ? '' : '<div class="pedido-acoes">' + (h.situacao === 'A CONFERIR' ? '<button class="btn pequeno principal" data-ag-dec="' + esc(h.id) + '|APROVAR">Aprovar</button>' : '') + '<button class="btn pequeno perigo" data-ag-dec="' + esc(h.id) + '|DESFAZER">Desfazer</button></div>') + '</div>';
   }

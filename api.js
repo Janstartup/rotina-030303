@@ -521,7 +521,7 @@
     importarBase: function (tipo, arquivo, cab, linhas) { return chamar('importarBase', { tipo: tipo, arquivo: arquivo, cab: cab, linhas: linhas }); },
     basesConferencia: function (de, ate) { return chamar('basesConferencia', { de: de, ate: ate }); },
     pedidosBases: function () { return chamar('pedidosBases', {}); },
-    agentePainel: function () { return chamar('agentePainel', {}); },
+    agentePainel: function (rapido) { return chamar('agentePainel', { rapido: !!rapido }); },
     agenteAplicar: function (r) { return chamar('agenteAplicar', { protocolo: r.protocolo, mapa: r.mapa, assinatura: r.assinatura }); },
     agenteDecidir: function (id, decisao) { return chamar('agenteDecidir', { id: id, decisao: decisao }); },
     agenteLigar: function (ligar) { return chamar('agenteLigar', { ligar: ligar }); },
