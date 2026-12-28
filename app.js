@@ -3689,16 +3689,105 @@
     $('#conteudo').innerHTML = '<div class="pagina lanc"><h2 style="margin:0;font-size:18px">Conferir mapa</h2>' +
       '<p class="conf-ajuda" style="margin-bottom:10px">Digite só o número do mapa. A placa da <b>matriz</b> é comparada com os outros arquivos importados. Aqui nada é lançado nem alterado.</p>' +
       '<div class="lanc-barra"><label>Mapa<input id="vmMapa" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" value="' + esc(S.verMapa || '') + '"></label></div>' +
-      '<div id="vmRes" aria-live="polite"></div></div>';
+      '<div id="vmRes" aria-live="polite"></div>' +
+      '<section class="vm-dia"><h2>Matriz do dia x Planilha Operacional</h2>' +
+      '<p class="conf-ajuda">Escolha o dia e veja quais mapas da matriz ainda não foram adicionados. Mapa PUX, spot e freteiro não contam como falta.</p>' +
+      '<div class="lanc-barra"><label>Dia<input id="vmData" type="date"></label></div><div id="vmDia" aria-live="polite"></div></section></div>';
+    $('#vmData').value = S.vmData || '';
+    $('#vmData').addEventListener('change', function () { S.vmData = this.value; compararDia(); });
     var i = $('#vmMapa');
     i.addEventListener('input', function () {
-      S.verMapa = R.normMapa(i.value); verMapa();
+      S.verMapa = R.normMapa(i.value); $('#vmRes').innerHTML = conferirMapa(S.verMapa);
       if (S.verMapa.length === 6) i.select(); // o próximo número já entra por cima
     });
     i.addEventListener('focus', function () { i.select(); });
     verMapa(); i.focus();
   }
-  function verMapa() { if ($('#vmRes')) $('#vmRes').innerHTML = conferirMapa(S.verMapa || ''); }
+  function verMapa() { if (!$('#vmRes')) return; $('#vmRes').innerHTML = conferirMapa(S.verMapa || ''); compararDia(); }
+  // Matriz do dia x Planilha Operacional: a chave é o número do mapa (sem espaços nem zeros à esquerda)
+  function separarDia(dia) {
+    var z = S.conf.dados.matriz, ix = lancIndice(), naMatriz = {}, porMapa = {}, fora = vmFora(dia);
+    var g = { linhas: 0, falta: [], outroDia: [], ambos: [], pux: [], spot: [], minhas: [], semMapa: [], soPlanilha: [], planilha: 0 };
+    var todos = S.dados.registros.concat(((S.plan && S.plan.regs) || []).filter(function (x) { return !S.dados.registros.some(function (y) { return y.id === x.id; }); })).filter(function (r) { return !r.excluido; });
+    todos.forEach(function (r) { var k = CF.chaveMapa(r.mapa); if (k) (porMapa[k] = porMapa[k] || []).push(r); });
+    LC.objetos(z).forEach(function (b) {
+      if (b.data !== dia) return;
+      var k = CF.chaveMapa(b.mapa), ordem = R.norm(b.ordem), px = ix.promax.mapas[k], obs = [], l = porMapa[k];
+      var x = { mapa: k, mot: b.mot, placa: R.normPlaca(b.placa), cidade: b.cidade, tipo: b.tipo || '' };
+      if (!k) { g.semMapa.push(x); return; }
+      if (naMatriz[k]) return;
+      naMatriz[k] = 1; g.linhas++;
+      if (/RECARGA/.test(ordem + ' ' + R.norm(b.mot))) obs.push('RECARGA');
+      if (/^PUX\b/.test(ordem)) obs.push(b.ordem);
+      if (l) {
+        var aqui = l.filter(function (r) { return r.data === dia; })[0];
+        if (!aqui) obs.unshift('na planilha em ' + R.dataBR(l[0].data));
+        x.obs = obs.join(' · '); (aqui ? g.ambos : g.outroDia).push(x); return;
+      }
+      if (/^PUX\b/.test(ordem)) { x.obs = obs.join(' · '); g.pux.push(x); return; }
+      var tipoFora = LC.buscar(ix, k).fora;
+      if (tipoFora) { x.obs = [tipoFora].concat(obs).join(' · '); g.spot.push(x); return; }
+      if (px && /SPOT/.test(R.norm(px.sup))) obs.push('na 03.11.29 foi com spot');
+      x.obs = obs.join(' · '); (fora[k] ? g.minhas : g.falta).push(x);
+    });
+    todos.forEach(function (r) {
+      if (r.data !== dia) return;
+      g.planilha++;
+      var k = CF.chaveMapa(r.mapa); if (naMatriz[k]) return;
+      var b = k && LC.buscar(ix, k), obs = [r.obs];
+      if (b && b.dataMatriz) obs.push('na matriz de ' + R.dataBR(b.dataMatriz));
+      else if (b && b.emissao && b.emissao !== dia) obs.push('emissão ' + R.dataBR(b.emissao));
+      g.soPlanilha.push({ mapa: k || r.mapa || 'sem mapa', mot: [r.mot_cod, r.mot_nome].filter(Boolean).join(' - '), placa: r.placa, cidade: (b && b.cidade) || '', tipo: '', obs: obs.filter(Boolean).join(' · ') });
+    });
+    return g;
+  }
+  // mapas que a pessoa mandou desconsiderar naquele dia (ficam guardados só neste navegador)
+  function vmFora(dia, novo) {
+    var t = {}; try { t = JSON.parse(localStorage.getItem('rotina030303_desconsiderar')) || {}; } catch (e) { t = {}; }
+    if (novo) { t[dia] = novo; try { localStorage.setItem('rotina030303_desconsiderar', JSON.stringify(t)); } catch (e) { } }
+    return t[dia] || {};
+  }
+  function compararDia() {
+    var el = $('#vmDia'), c = S.conf; if (!el) return;
+    if (!c || c.carregando) { el.innerHTML = '<p>Lendo as bases…</p>'; return; }
+    if (c.erro || !c.dados) { el.innerHTML = '<p class="conf-erro">Não consegui ler as bases. ' + esc(c.erro || '') + '</p>'; return; }
+    var z = c.dados.matriz, i = z.cols.indexOf('data'), dias = z.linhas.map(function (l) { return l[i]; }).filter(function (d) { return d >= c.lidoDe && d <= c.lidoAte; }).sort();
+    if (!S.vmData && dias.length) S.vmData = dias[dias.length - 1]; // começa no último dia importado
+    var dia = S.vmData; if ($('#vmData').value !== (dia || '')) $('#vmData').value = dia || '';
+    if (!dia) { el.innerHTML = '<p>Nenhuma matriz importada.</p>'; return; }
+    if (dia < c.lidoDe || dia > c.lidoAte) { el.innerHTML = '<p>Este dia é de outro mês. Troque o mês no alto da página.</p>'; return; }
+    if (dias.indexOf(dia) < 0) { el.innerHTML = '<p>A matriz de <b>' + R.dataBR(dia) + '</b> ainda não foi importada. <button type="button" class="btn pequeno" id="vmImportar">Importar arquivos</button></p>'; $('#vmImportar').addEventListener('click', abrirImportarBases); return; }
+    if (lendoPlanilha() && !(S.plan && S.plan.regs)) { el.innerHTML = '<p>Lendo a Planilha Operacional…</p>'; return; }
+    var g = separarDia(dia), abertas = $$('details[open]', el).map(function (d) { return d.dataset.g; });
+    function tabela(l, acao) {
+      return '<div class="tabela-wrap"><table class="lista vm-tab"><thead><tr><th>Mapa</th><th>Motorista</th><th>Carro</th><th>Cidade</th><th>Tipo</th><th>Observação</th>' + (acao ? '<th></th>' : '') + '</tr></thead><tbody>' + l.map(function (x) {
+        return '<tr><td><b>' + esc(x.mapa) + '</b></td><td>' + esc(x.mot || '—') + '</td><td>' + esc(x.placa || '—') + '</td><td>' + esc(x.cidade || '—') + '</td><td>' + esc(x.tipo || '—') + '</td><td>' + esc(x.obs || '') + '</td>' +
+          (acao ? '<td class="vm-acoes">' + acao(x) + '</td>' : '') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    }
+    function dobra(k, tit, l, acao) { return l.length ? '<details data-g="' + k + '"' + (abertas.indexOf(k) >= 0 ? ' open' : '') + '><summary>' + tit + ' (' + l.length + ')</summary>' + tabela(l, acao) + '</details>' : ''; }
+    el.innerHTML = '<p class="vm-tit"><b>' + R.dataBR(dia) + '</b>: ' + g.linhas + ' mapas na matriz e ' + g.planilha + ' na Planilha Operacional.</p>' +
+      (S.plan && S.plan.erro ? '<p class="conf-erro">Só consegui olhar o mês aberto da planilha. Clique em Atualizar.</p>' : '') +
+      '<h3>Estão na matriz e faltam na Planilha Operacional (' + g.falta.length + ')</h3>' + (g.falta.length ? tabela(g.falta, function (x) {
+        return '<button type="button" class="btn pequeno principal" data-lancar="' + esc(x.mapa) + '">Lançar</button> <button type="button" class="btn pequeno" data-fora="' + esc(x.mapa) + '">Desconsiderar</button>';
+      }) : '<p class="vm-certo">✓ Nenhum mapa faltando.</p>') +
+      '<h3>Estão na Planilha Operacional e não estão na matriz deste dia (' + g.soPlanilha.length + ')</h3>' + (g.soPlanilha.length ? tabela(g.soPlanilha) : '<p class="vm-certo">✓ Nenhum.</p>') +
+      dobra('outro', 'Na matriz deste dia, mas lançados na planilha com outra data', g.outroDia) +
+      dobra('ambos', 'Já adicionados: estão na matriz e na planilha', g.ambos) +
+      dobra('pux', 'PUX, não contam como falta', g.pux) +
+      dobra('spot', 'Spot e freteiro, não entram na rotina', g.spot) +
+      dobra('minhas', 'Desconsiderados por você', g.minhas, function (x) { return '<button type="button" class="btn pequeno" data-volta="' + esc(x.mapa) + '">Voltar para a lista</button>'; }) +
+      dobra('sem', 'Linhas da matriz sem número do mapa', g.semMapa);
+    $$('[data-fora], [data-volta]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var f = vmFora(dia); if (b.dataset.fora) f[b.dataset.fora] = 1; else delete f[b.dataset.volta];
+        vmFora(dia, f); compararDia();
+      });
+    });
+    $$('[data-lancar]', el).forEach(function (b) {
+      b.addEventListener('click', function () { irPara('lancamento'); $('#lcMapa').value = ('00000' + b.dataset.lancar).slice(-6); S.lancPrevia(); });
+    });
+  }
   // a mesma conferência aparece na página Conferir mapa e no Lançamento rápido
   // dia do mapa (pela emissão, senão pela linha) que ainda não tem 03.11.29 importada; vazio = já tem ou não dá para saber
   function semDiaPromax(r) {

@@ -603,6 +603,16 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .lanc-tabela .lc-av { min-width: 120px; }
 .lanc-tabela .lc-copiar { white-space: nowrap; }
 .lc-troca { display: block; cursor: pointer; }
+.vm-dia { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--linha-card); }
+.vm-dia h2 { margin: 0; font-size: 18px; }
+.vm-dia h3 { margin: 18px 0 8px; font-size: 15px; }
+.vm-dia .lanc-barra { margin-top: 10px; }
+.vm-dia .lanc-barra input { width: 190px; }
+.vm-dia details { margin-top: 12px; }
+.vm-dia summary { cursor: pointer; font-weight: 700; font-size: 14px; padding: 6px 0; }
+.vm-dia .vm-acoes { display: flex; gap: 6px; justify-content: flex-end; }
+.vm-dia .tabela-wrap { max-height: none; }
+.vm-certo { margin: 0; color: #14532d; font-weight: 600; }
 .vm-tit { margin: 0 0 10px; font-size: 16px; }
 .vm-lado { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 @media (max-width: 760px) { .vm-lado { grid-template-columns: 1fr; } }

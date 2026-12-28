@@ -94,5 +94,5 @@
         r.aj2_nome, r.aj2_cod, r.aj3_nome, r.aj3_cod, r.promax, r.obs].map(t).join('\t');
     }).join('\r\n');
   }
-  raiz.Lancamento = { CAB: CAB, indice: indice, buscar: buscar, equipe: equipe, faltando: faltando, ordenar: ordenar, saida: saida, paraColar: paraColar };
+  raiz.Lancamento = { CAB: CAB, objetos: objetos, indice: indice, buscar: buscar, equipe: equipe, faltando: faltando, ordenar: ordenar, saida: saida, paraColar: paraColar };
 })(typeof window !== 'undefined' ? window : globalThis);
