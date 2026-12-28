@@ -1840,6 +1840,8 @@
   }
 
   function salvarRegistro(r, msgOk) {
+    var certa = dataCerta(r);
+    if (certa) { r = Object.assign(copia(r), { data: certa }); msgOk = (msgOk || 'Salvo.') + ' A data ficou ' + R.dataBR(certa) + ', a emissão na 03.11.20.'; }
     var eraPx = r.id && registroPorId(r.id);
     if (!eraPx || eraPx.promax === r.promax) r = comPromax(r); // quem mudou o PROMAX à mão manda
     return Api.salvarRegistro(r).then(function (salvo) {
@@ -3229,7 +3231,7 @@
     var c = S.conf = { de: p.de, carregando: true, lidoDe: atual ? R.periodoDaCompetencia(compMais(S.comp, -1), diaIni()).de : p.de, lidoAte: R.periodoDaCompetencia(compMais(S.comp, 1), diaIni()).ate };
     c.promessa = Api.basesConferencia(c.lidoDe, c.lidoAte).then(function (d) {
       if (S.conf !== c) return S.conf && S.conf.promessa; // trocou o mês ou importou no meio: vale a leitura mais nova
-      c.dados = d; c.erro = ''; recalcularConferencia(); marcarPromax();
+      c.dados = d; c.erro = ''; recalcularConferencia(); acertarDatas(); marcarPromax();
       var mudou = guardarPlacas(d.placas);
       if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) desenharGrade(); // códigos das placas e avisos conferidos com a 03.11.29
       if (S.tela === 'xadrez' && (mudou || S.xAba === 'placas') && [$('#xBusca'), $('#plBusca')].indexOf(document.activeElement) < 0) telaXadrez();
@@ -3255,6 +3257,43 @@
     var o = String(r.obs || '').replace(/\s*-?\s*NÃO ESTÁ NA ROTINA 030303 PROMAX - VERIFICAR/i, '').trim();
     return !r.editado_no_site && /^VERIFICAR$/i.test(o) ? '' : o;
   }
+  // o servidor mudou estas linhas ([{id, campos…}]): passa para o que está na tela
+  function refletirNaTela(l, campos) {
+    var por = {}; l.forEach(function (x) { por[x.id] = x; });
+    [S.dados.registros, S.ind && S.ind.regs, S.plan && S.plan.regs].forEach(function (regs) {
+      (regs || []).forEach(function (r) { var x = por[r.id]; if (x) campos.forEach(function (k) { r[k] = x[k]; }); });
+    });
+    S.recarregar = true; recalcular(); if (S.ind && S.ind.regs) analisarInd();
+    var livre = $('#modal').hidden && !($('#conteudo').contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
+    if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) { desenharGrade(); desenharResumo(); }
+    if (S.tela === 'individual') { if (livre) telaIndividual(); else mostrarMapaInd(); }
+    if (S.tela === 'conferencia' && livre) telaConferencia();
+    if (S.tela === 'painel' && livre) telaPainel();
+    if (S.tela === 'vermapa') verMapa();
+    if (S.tela === 'lancamento' && S.lancPrevia) S.lancPrevia();
+    if (!$('#gaveta').hidden && S.gavetaId && por[S.gavetaId]) abrirDetalhes(S.gavetaId);
+    atualizarSino();
+  }
+  // Regra do usuário: a data do mapa é a emissão da 03.11.20
+  function dataCerta(r) {
+    var b = r && !r.excluido && r.mapa && r.data && S.conf && S.conf.dados ? LC.buscar(lancIndice(), r.mapa) : null;
+    return b && b.emissao && b.emissao !== r.data && !compFechada(R.competencia(r.data, diaIni())) && !compFechada(R.competencia(b.emissao, diaIni())) ? b.emissao : '';
+  }
+  function acertarDatas() {
+    if (!Api.datasDaBase || (perfil() !== 'ADMIN' && perfil() !== 'GESTOR')) return;
+    if (!S.dados.registros.concat((S.plan && S.plan.regs) || []).some(dataCerta)) return;
+    Api.datasDaBase().then(function (l) {
+      if (!l.length) return;
+      refletirNaTela(l, ['data']);
+      // quem mudou de mês sai do mês aberto (e quem é do mês aberto entra)
+      var p = periodo(), noMes = {};
+      S.dados.registros.forEach(function (r) { guardarNoPlano(r); });
+      S.dados.registros = S.dados.registros.filter(function (r) { noMes[r.id] = 1; return r.data >= p.de && r.data <= p.ate; });
+      ((S.plan && S.plan.regs) || []).forEach(function (r) { if (!noMes[r.id] && l.some(function (x) { return x.id === r.id; }) && r.data >= p.de && r.data <= p.ate) S.dados.registros.push(r); });
+      refletirNaTela([], []);
+      aviso((l.length === 1 ? 'O mapa ' + l[0].mapa + ' estava' : l.length + ' mapas estavam') + ' com a data diferente da emissão. ' + (l.length === 1 ? 'Corrigi pela' : 'Corrigi todos pela') + ' 03.11.20.', 'ok');
+    }).catch(function () { /* tenta de novo na próxima leitura das bases */ });
+  }
   // marca na planilha os que batem e ainda estão sem PROMAX; dias = os do arquivo que acabou de entrar
   function marcarPromax(dias) {
     if (!Api.promaxDaBase || (perfil() !== 'ADMIN' && perfil() !== 'GESTOR')) return;
@@ -3264,20 +3303,7 @@
     if (!tem && !dias) return;
     Api.promaxDaBase(dias).then(function (l) {
       if (!l.length) return;
-      var por = {}; l.forEach(function (x) { por[x.id] = x; });
-      [S.dados.registros, S.ind && S.ind.regs, S.plan && S.plan.regs].forEach(function (regs) {
-        (regs || []).forEach(function (r) { var x = por[r.id]; if (x) { r.promax = x.promax; r.obs = x.obs; } });
-      });
-      S.recarregar = true; recalcular(); if (S.ind && S.ind.regs) analisarInd();
-      var livre = $('#modal').hidden && !($('#conteudo').contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
-      if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) { desenharGrade(); desenharResumo(); }
-      if (S.tela === 'individual') { if (livre) telaIndividual(); else mostrarMapaInd(); }
-      if (S.tela === 'conferencia' && livre) telaConferencia();
-      if (S.tela === 'painel' && livre) telaPainel();
-      if (S.tela === 'vermapa') verMapa();
-      if (S.tela === 'lancamento' && S.lancPrevia) S.lancPrevia();
-      if (!$('#gaveta').hidden && S.gavetaId && por[S.gavetaId]) abrirDetalhes(S.gavetaId);
-      atualizarSino();
+      refletirNaTela(l, ['promax', 'obs']);
       aviso(l.length + (l.length === 1 ? ' mapa bate' : ' mapas batem') + ' com a 03.11.29 e ' + (l.length === 1 ? 'ficou' : 'ficaram') + ' com PROMAX OK.', 'ok');
     }).catch(function () { /* tenta de novo na próxima leitura das bases */ });
   }

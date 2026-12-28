@@ -345,6 +345,7 @@
       if (!salvarDb()) throw new Error('O navegador não tem espaço para guardar essa base no modo demonstração.');
       return { aba: t.aba, linhasArquivo: linhas.length, linhasAba: b[tipo].linhas.length, detalhe: detalhe };
     },
+    datasDaBase: function () { return []; },
     promaxDaBase: function () { return []; }, // na demonstração o PROMAX é marcado à mão
     basesConferencia: function (de, ate) {
       exigir(['ADMIN', 'GESTOR', 'VISUALIZADOR']);
@@ -531,6 +532,7 @@
     consultaPublica: function (termo, de, ate) { return chamar('consultaPublica', { termo: termo, de: de, ate: ate }); },
     rotinaPublica: function (de, ate) { return chamar('rotinaPublica', { de: de, ate: ate }); },
     importarBase: function (tipo, arquivo, cab, linhas) { return chamar('importarBase', { tipo: tipo, arquivo: arquivo, cab: cab, linhas: linhas }); },
+    datasDaBase: function () { return chamar('datasDaBase', {}); },
     promaxDaBase: function (dias) { return chamar('promaxDaBase', { dias: dias || [] }); },
     basesConferencia: function (de, ate) { return chamar('basesConferencia', { de: de, ate: ate }); },
     pedidosBases: function () { return chamar('pedidosBases', {}); },
