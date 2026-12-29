@@ -755,7 +755,7 @@
   }
 
   // ---------- agente da Central: três filas e histórico ----------
-  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Tem dúvida: precisa de você'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['FORA', 'Fora do mês', 'Mapa de um mês que já fechou'], ['HISTORICO', 'Histórico', '']];
+  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Tem dúvida: precisa de você'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['FORA', 'Fora do mês', 'Mapa de um mês que já fechou'], ['HISTORICO', 'Histórico', ''], ['APROVADOS', 'Aprovados', '']];
   var AG_ACAO = { INCLUIR: 'Incluir o mapa', ALTERAR: 'Corrigir a equipe', RETIRAR: 'Tirar a pessoa', FECHAR: 'Só fechar o pedido', FORA: 'Mapa fora do mês', HUMANO: 'Precisa de uma pessoa', NADA: 'Não mexer' };
   function carregarAgente() {
     var el = $('#painelAgente'); if (!el) return;
@@ -782,7 +782,7 @@
   function desenharAgente() {
     var el = $('#painelAgente'), d = S.agente; if (!el || !d) return;
     var histFora = d.historico.filter(function (h) { return h.acao === 'FORA'; }), hist = d.historico.filter(function (h) { return h.acao !== 'FORA'; });
-    var fila = S.agFila || 'VERDE', cont = { HISTORICO: hist.length, FORA: histFora.filter(function (h) { return h.situacao !== 'DESFEITO'; }).length };
+    var fila = S.agFila || 'VERDE', aprov = hist.filter(function (h) { return h.situacao === 'APROVADO'; }), cont = { HISTORICO: hist.length, APROVADOS: aprov.length, FORA: histFora.filter(function (h) { return h.situacao !== 'DESFEITO'; }).length };
     d.itens.forEach(function (r) { cont[r.fila] = (cont[r.fila] || 0) + 1; });
     var atras = d.bases.filter(function (b) { return b.atrasada; });
     var h = '<div class="ag-topo"><div><b>' + (d.ligado ? '● Agente ligado' : '○ Agente desligado: só simulação, nada muda sozinho') + '</b>' + (d.ultimaRodada ? '<small>Última rodada: ' + esc(dataHoraBR(d.ultimaRodada)) + '</small>' : '') + '<small class="ag-quando">Conferido em ' + esc(dataHoraBR(d.geradoEm)) + (d.conferindo ? ' · <b>conferindo novidades com as bases…</b>' : '') + '</small></div>' +
@@ -793,6 +793,7 @@
       '<p class="ag-bases">' + d.bases.map(function (b) { return esc(b.nome) + ' até <b' + (b.atrasada ? ' class="atras"' : '') + '>' + (b.ultimo ? R.dataBR(b.ultimo).slice(0, 5) : 'nenhum dia') + '</b>'; }).join(' · ') + '</p>' +
       '<div class="chips">' + FILAS.map(function (f) { return '<button class="chip ag-' + f[0].toLowerCase() + (fila === f[0] ? ' ativo' : '') + '" data-ag="' + f[0] + '">' + f[1] + '<span class="n">' + (cont[f[0]] || 0) + '</span></button>'; }).join('') + '</div><div class="central-lista">';
     if (fila === 'HISTORICO') h += hist.length ? hist.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhuma correção ainda.</p>';
+    else if (fila === 'APROVADOS') h += aprov.length ? aprov.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhum pedido aprovado ainda.</p>';
     else {
       if (fila === 'FORA') h += '<p class="ag-bases">Pedidos de mapas emitidos antes do mês que ainda aceita correção, pela data da 03.11.20, da matriz ou das outras bases. O agente marca como resolvido e não muda a ROTINA. Para reabrir um pedido, clique em Desfazer.</p>';
       var l = d.itens.filter(function (r) { return r.fila === fila; });
