@@ -621,6 +621,8 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .vm-cartao dl { display: grid; grid-template-columns: 90px 1fr; gap: 10px; margin: 0; font-size: 16px; line-height: 1.45; }
 .vm-cartao dt { color: #4b5563; font-size: 13px; padding-top: 2px; }
 .vm-cartao dd { margin: 0; }
+.vm-bts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.vm-px { margin: 10px 0 0; }
 .vm-placas > div { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
 .vm-matriz { grid-column: 1 / -1; }
 .vm-cartao .vm-placas { grid-column: 1 / -1; }

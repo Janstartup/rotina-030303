@@ -1740,6 +1740,7 @@
         recalcular(); fecharGaveta();
         if (S.tela === 'rotina') desenharGrade();
         if (S.tela === 'individual') telaIndividual();
+        if (S.tela === 'vermapa') verMapa();
         aviso('Mapa ' + r.mapa + ' excluído.', 'ok');
       }).catch(falhou);
     });
@@ -1905,6 +1906,7 @@
       recalcular();
       if (noInd) analisarInd();
       if (S.tela === 'rotina') desenharGrade();
+      if (S.tela === 'vermapa') verMapa();
       if (S.tela === 'xadrez' && S.xAba === 'placas') telaPlacas();
       if (S.tela === 'individual') telaIndividual();
       if (!$('#gaveta').hidden && S.gavetaId === salvo.id) abrirDetalhes(salvo.id);
@@ -3999,11 +4001,11 @@
       return '<small>' + esc(p.nome) + ': ' + esc(p.tipo) + ' · ' + esc(p.protocolo) + ' · <b>' + esc(CHAT_STATUS[p.status] || p.status) + '</b>' + (p.status !== 'PENDENTE' && p.tratadoPor ? ' por ' + esc(p.tratadoPor) + (p.tratadoEm ? ' em ' + esc(dataHoraBR(p.tratadoEm)) : '') : '') + '</small>';
     }).join('') + '<button type="button" class="btn pequeno" id="lcVerPedido">Ver na Central</button></div>';
   }
-  // Conferir mapa: digita o número e vê motorista, ajudantes e placa. Só leitura.
+  // Conferir mapa: digita o número, vê motorista, ajudantes e placa, e corrige a linha ali mesmo
   function telaVerMapa() {
     carregarConferencia(); lerPlanilhaToda();
     $('#conteudo').innerHTML = '<div class="pagina lanc"><h2 style="margin:0;font-size:18px">Conferir mapa</h2>' +
-      '<p class="conf-ajuda" style="margin-bottom:10px">Digite só o número do mapa. A placa da <b>matriz</b> é comparada com os outros arquivos importados. Aqui nada é lançado nem alterado.</p>' +
+      '<p class="conf-ajuda" style="margin-bottom:10px">Digite só o número do mapa. A placa da <b>matriz</b> é comparada com os outros arquivos importados. Se algo estiver errado, corrija aqui mesmo em <b>Editar linha</b>.</p>' +
       '<div class="lanc-barra"><label>Mapa<input id="vmMapa" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" value="' + esc(S.verMapa || '') + '"></label></div>' +
       '<div id="vmRes" aria-live="polite"></div>' +
       '<section class="vm-dia"><h2>Matriz do dia x Planilha Operacional</h2>' +
@@ -4013,13 +4015,33 @@
     $('#vmData').addEventListener('change', function () { S.vmData = this.value; compararDia(); });
     var i = $('#vmMapa');
     i.addEventListener('input', function () {
-      S.verMapa = R.normMapa(i.value); $('#vmRes').innerHTML = conferirMapa(S.verMapa);
+      S.verMapa = R.normMapa(i.value); $('#vmRes').innerHTML = conferirMapa(S.verMapa, true);
       if (S.verMapa.length === 6) i.select(); // o próximo número já entra por cima
     });
     i.addEventListener('focus', function () { i.select(); });
+    $('#conteudo > .lanc').addEventListener('click', function (ev) {
+      var a = ev.target.closest('[data-vm]'), r = a && a.dataset.id && registroPorId(a.dataset.id), k = a && a.dataset.vm; if (!a || (k !== 'lancar' && !r)) return;
+      function voltar() { if (S.tela === 'vermapa' && $('#vmMapa')) { verMapa(); if (a.closest('#vmRes')) $('#vmMapa').focus(); } }
+      if (k === 'lancar') { irPara('lancamento'); $('#lcMapa').value = S.verMapa; S.lancPrevia(); }
+      else if (k === 'ver') abrirDetalhes(r.id);
+      else if (mesFechado(r)) return;
+      else if (k === 'editar') abrirFormRegistro(r, null, voltar);
+      else if (k === 'segunda') novaSegundaEquipe(r, null, voltar);
+      else if (k === 'excluir') excluirMapa(r);
+      else if (k === 'promax') { a.disabled = true; var n = copia(r); n.promax = r.promax === 'OK' ? '' : 'OK'; salvarRegistro(n, n.promax ? 'PROMAX OK.' : 'PROMAX desmarcado.').catch(function () { a.disabled = false; }); }
+    });
     verMapa(); i.focus();
   }
-  function verMapa() { if (!$('#vmRes')) return; $('#vmRes').innerHTML = conferirMapa(S.verMapa || ''); compararDia(); }
+  function vmBotoes(r) {
+    if (!podeEditar(r.data)) return '<p class="vm-bts">O mês deste mapa está fechado para correção.</p>';
+    function bt(k, txt, cls) { return '<button type="button" class="btn pequeno' + (cls || '') + '" data-vm="' + k + '" data-id="' + esc(r.id) + '">' + txt + '</button>'; }
+    return '<div class="vm-bts">' + bt('editar', '✎ Editar linha', ' principal') + bt('promax', r.promax === 'OK' ? 'Desmarcar PROMAX' : '✓ Marcar PROMAX OK') + bt('segunda', '+ 2ª equipe') + bt('ver', 'Ver detalhes') + bt('excluir', 'Excluir') + '</div>';
+  }
+  function vmEditar(x) { // nas listas do dia: um botão por linha da planilha
+    var l = (x.regs || []).filter(function (r) { return podeEditar(r.data); });
+    return l.map(function (r) { return '<button type="button" class="btn pequeno" data-vm="editar" data-id="' + esc(r.id) + '">✎ Editar' + (l.length > 1 ? ' ' + esc(R.primeirosNomes(r.mot_nome) || 'sem motorista') : '') + '</button>'; }).join(' ');
+  }
+  function verMapa() { if (!$('#vmRes')) return; $('#vmRes').innerHTML = conferirMapa(S.verMapa || '', true); compararDia(); }
   // Matriz do dia x Planilha Operacional: a chave é o número do mapa (sem espaços nem zeros à esquerda)
   function separarDia(dia) {
     var z = S.conf.dados.matriz, ix = lancIndice(), naMatriz = {}, porMapa = {}, fora = vmFora(dia);
@@ -4038,7 +4060,7 @@
       if (l) {
         var aqui = l.filter(function (r) { return r.data === dia; })[0];
         if (!aqui) obs.unshift('na planilha em ' + R.dataBR(l[0].data));
-        x.obs = obs.join(' · '); (aqui ? g.ambos : g.outroDia).push(x); return;
+        x.regs = l; x.obs = obs.join(' · '); (aqui ? g.ambos : g.outroDia).push(x); return;
       }
       if (/^PUX\b/.test(ordem)) { x.obs = obs.join(' · '); g.pux.push(x); return; }
       var tipoFora = LC.buscar(ix, k).fora;
@@ -4053,7 +4075,7 @@
       var b = k && LC.buscar(ix, k), obs = [r.obs];
       if (b && b.dataMatriz) obs.push('na matriz de ' + R.dataBR(b.dataMatriz));
       else if (b && b.emissao && b.emissao !== dia) obs.push('emissão ' + R.dataBR(b.emissao));
-      g.soPlanilha.push({ mapa: k || r.mapa || 'sem mapa', mot: [r.mot_cod, r.mot_nome].filter(Boolean).join(' - '), placa: r.placa, cidade: (b && b.cidade) || '', tipo: '', obs: obs.filter(Boolean).join(' · ') });
+      g.soPlanilha.push({ regs: [r], mapa: k || r.mapa || 'sem mapa', mot: [r.mot_cod, r.mot_nome].filter(Boolean).join(' - '), placa: r.placa, cidade: (b && b.cidade) || '', tipo: '', obs: obs.filter(Boolean).join(' · ') });
     });
     return g;
   }
@@ -4087,9 +4109,9 @@
       '<h3>Estão na matriz e faltam na Planilha Operacional (' + g.falta.length + ')</h3>' + (g.falta.length ? tabela(g.falta, function (x) {
         return '<button type="button" class="btn pequeno principal" data-lancar="' + esc(x.mapa) + '">Lançar</button> <button type="button" class="btn pequeno" data-fora="' + esc(x.mapa) + '">Desconsiderar</button>';
       }) : '<p class="vm-certo">✓ Nenhum mapa faltando.</p>') +
-      '<h3>Estão na Planilha Operacional e não estão na matriz deste dia (' + g.soPlanilha.length + ')</h3>' + (g.soPlanilha.length ? tabela(g.soPlanilha) : '<p class="vm-certo">✓ Nenhum.</p>') +
-      dobra('outro', 'Na matriz deste dia, mas lançados na planilha com outra data', g.outroDia) +
-      dobra('ambos', 'Já adicionados: estão na matriz e na planilha', g.ambos) +
+      '<h3>Estão na Planilha Operacional e não estão na matriz deste dia (' + g.soPlanilha.length + ')</h3>' + (g.soPlanilha.length ? tabela(g.soPlanilha, vmEditar) : '<p class="vm-certo">✓ Nenhum.</p>') +
+      dobra('outro', 'Na matriz deste dia, mas lançados na planilha com outra data', g.outroDia, vmEditar) +
+      dobra('ambos', 'Já adicionados: estão na matriz e na planilha', g.ambos, vmEditar) +
       dobra('pux', 'PUX, não contam como falta', g.pux) +
       dobra('spot', 'Spot e freteiro, não entram na rotina', g.spot) +
       dobra('minhas', 'Desconsiderados por você', g.minhas, function (x) { return '<button type="button" class="btn pequeno" data-volta="' + esc(x.mapa) + '">Voltar para a lista</button>'; }) +
@@ -4112,18 +4134,18 @@
     if (!dia || ix.promax.mapas[CF.chaveMapa(r.mapa)] || dia < S.conf.lidoDe || dia > S.conf.lidoAte || ix.promax.dias[dia]) return '';
     return dia;
   }
-  function conferirMapa(m) {
+  function conferirMapa(m, editar) {
     if (m.length !== 6) return '';
     var r = naPlanilha(m), lendo = !S.conf || S.conf.carregando, erro = S.conf && S.conf.erro;
     var ix = lancIndice(), b = lendo || erro ? null : LC.buscar(ix, m), px = b && ix.promax.mapas[m], c = null, selo = '';
     function pes(cod, nome) { return cod != null || nome ? (cod != null ? '<b>' + esc(cod) + '</b> - ' : '') + esc(nome || '(fora do cadastro)') : ''; }
     function doCad(cod, fun) { var x = R.porCodigo(S.cad, cod, fun); return pes(cod, x && x.nome); }
-    function cartao(tit, data, placa, mots, ajs, obs) {
+    function cartao(tit, data, placa, mots, ajs, obs, bts) {
       return '<section class="vm-cartao"><h3>' + tit + (data ? ' <small>' + R.dataBR(data) + '</small>' : '') + '</h3><dl>' +
         '<dt>Motorista</dt><dd>' + (mots.filter(Boolean).join('<br>') || '—') + '</dd><dt>Ajudantes</dt><dd>' + (ajs.filter(Boolean).join('<br>') || (R.terceirizado({ obs: obs }) ? 'Terceirizados' : 'Sem ajudante')) + '</dd>' +
-        '<dt>Placa</dt><dd>' + (placa ? '<b>' + esc(placa) + '</b>' + seloPlaca(placa) : '—') + '</dd>' + (obs ? '<dt>Obs.</dt><dd>' + esc(obs) + '</dd>' : '') + '</dl></section>';
+        '<dt>Placa</dt><dd>' + (placa ? '<b>' + esc(placa) + '</b>' + seloPlaca(placa) : '—') + '</dd>' + (obs ? '<dt>Obs.</dt><dd>' + esc(obs) + '</dd>' : '') + '</dl>' + (bts || '') + '</section>';
     }
-    function vazio(tit, txt) { return '<section class="vm-cartao"><h3>' + tit + '</h3><p>' + txt + '</p></section>'; }
+    function vazio(tit, txt, bts) { return '<section class="vm-cartao"><h3>' + tit + '</h3><p>' + txt + '</p>' + (bts || '') + '</section>'; }
     if (r && px) {
       c = CF.compararPromax(r, ix.promax);
       var dif = c && c.st !== 'OK' ? [c.txt] : [];
@@ -4133,8 +4155,10 @@
     if (b && b.fora) selo += ' <span class="conf-tag">' + esc(b.fora) + ', não entra na ROTINA</span>';
     if (b && b.recarga) selo += ' <span class="conf-tag">RECARGA</span>';
     return '<p class="vm-tit"><b>Mapa ' + esc(m) + '</b> ' + selo + '</p><div class="vm-lado">' +
-      (r ? cartao('Planilha Operacional', r.data, r.placa, [pes(r.mot_cod, r.mot_nome), pes(r.mot2_cod, r.mot2_nome)], ['aj1', 'aj2', 'aj3', 'aj4'].map(function (k) { return pes(r[k + '_cod'], r[k + '_nome']); }), r.obs)
-        : vazio('Planilha Operacional', S.plan && S.plan.regs ? 'Este mapa não está na planilha (procurei de ' + R.dataBR(S.plan.de) + ' a ' + R.dataBR(S.plan.ate) + ').' : S.plan && S.plan.lendo ? 'Procurando na planilha…' : 'Este mapa não está na planilha do mês aberto.')) +
+      (r ? (editar ? linhasNaPlanilha(m) : [r]).map(function (r) {
+        return cartao('Planilha Operacional' + (editar && R.segundaEquipe(r) ? ' · 2ª equipe' : ''), r.data, r.placa, [pes(r.mot_cod, r.mot_nome), pes(r.mot2_cod, r.mot2_nome)], ['aj1', 'aj2', 'aj3', 'aj4'].map(function (k) { return pes(r[k + '_cod'], r[k + '_nome']); }), r.obs,
+          editar ? '<p class="vm-px">' + (r.promax === 'OK' ? '<span class="conf-tag t-OK">PROMAX OK</span>' : '<span class="conf-tag t-FALTA">PROMAX pendente</span>') + '</p>' + vmBotoes(r) : ''); }).join('')
+        : vazio('Planilha Operacional', S.plan && S.plan.regs ? 'Este mapa não está na planilha (procurei de ' + R.dataBR(S.plan.de) + ' a ' + R.dataBR(S.plan.ate) + ').' : S.plan && S.plan.lendo ? 'Procurando na planilha…' : 'Este mapa não está na planilha do mês aberto.', editar && !(S.plan && S.plan.lendo) && !(b && b.fora) ? '<div class="vm-bts"><button type="button" class="btn pequeno principal" data-vm="lancar">Lançar este mapa</button></div>' : '')) +
       (lendo ? vazio('03.11.29 (Promax)', 'Lendo as bases…') : erro ? vazio('03.11.29 (Promax)', 'Não consegui ler as bases. ' + esc(erro))
         : px ? cartao('03.11.29 (Promax)', px.data, px.placa, [px.motCod ? doCad(px.motCod, 'MOT') : 'Sem motorista no Promax'], px.ajs.map(function (a) { return doCad(a, 'AJ'); }))
           : vazio('03.11.29 (Promax)', semDiaPromax(r || { mapa: m }) ? 'A 03.11.29 de <b>' + R.dataBR(semDiaPromax(r || { mapa: m })) + '</b> ainda não foi importada. Importe esse dia: se a equipe bater, o PROMAX fica OK sozinho.' : 'Este mapa não está na 03.11.29 (procurei de ' + R.dataBR(S.conf.lidoDe) + ' a ' + R.dataBR(S.conf.lidoAte) + ').')) +
