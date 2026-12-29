@@ -3983,7 +3983,13 @@
       if (m.length === 6) lerPlanilhaToda();
       if (repetir !== m) repetir = '';
       var jaTem = m.length === 6 && !!naPlanilha(m);
-      $('#lcSinal').innerHTML = sinalPlanilha(m) + (jaTem ? '<button type="button" class="btn pequeno" id="lcSegunda">Foi feito por duas equipes? Incluir a 2ª</button>' : '');
+      var naP = jaTem ? linhasNaPlanilha(m) : [], edP = naP.filter(function (r) { return podeEditar(r.data); });
+      $('#lcSinal').innerHTML = sinalPlanilha(m) + edP.map(function (r) {
+        return '<button type="button" class="btn pequeno principal" data-lcedit="' + esc(r.id) + '">' + '✎ Editar a linha' + (edP.length > 1 ? ' de ' + esc(R.primeirosNomes(r.mot_nome) || 'sem motorista') : ' do mapa') + '</button>'; }).join('') + (jaTem ? '<button type="button" class="btn pequeno" id="lcSegunda">Foi feito por duas equipes? Incluir a 2ª</button>' : '');
+      $$('#lcSinal [data-lcedit]').forEach(function (x) { x.addEventListener('click', function () {
+        var r = linhasNaPlanilha(m).filter(function (y) { return y.id === x.dataset.lcedit; })[0];
+        if (r) abrirFormRegistro(r, null, function () { if (S.tela === 'lancamento' && S.lancPrevia) { S.lancPrevia(); lancLista(); $('#lcMapa').focus(); $('#lcMapa').select(); } });
+      }); });
       if (jaTem) $('#lcSegunda').addEventListener('click', function () { novaSegundaEquipe(naPlanilha(m)); });
       botaoPromax(m);
       $('#lcCentral').innerHTML = sinalCentral(m);
@@ -3994,6 +4000,13 @@
       var b = LC.buscar(lancIndice(), m), sug = lancSugestao(b), ja = L.linhas.some(function (r) { return r.mapa === m; });
       iC.placeholder = sug ? String(sug.cod) : '';
       if (ja) { el.innerHTML = '<span class="conf-tag t-FALTA">Já está na lista</span>'; return; }
+      if (jaTem && repetir !== m) { // já lançado: aqui vale a equipe da planilha, não a do Xadrez
+        el.innerHTML = naP.map(function (r) {
+          function l(ks) { return ks.filter(function (k) { return r[k + '_cod'] != null || r[k + '_nome']; }).map(function (k) { return codNome(r[k + '_cod'] == null ? 'sem código' : r[k + '_cod'], r[k + '_nome'] || '(sem nome)'); }); }
+          return '<b>' + R.dataBR(r.data) + '</b> · <b>' + esc(r.placa || 'sem placa') + '</b> <small>(na planilha)</small><br>' + (l(['mot', 'mot2']).join('<br>') || 'Sem motorista') + '<br>' + (l(['aj1', 'aj2', 'aj3', 'aj4']).join('<br>') || (R.terceirizado(r) ? 'Ajudantes terceirizados' : 'Sem ajudante'));
+        }).join('<br>');
+        return;
+      }
       if (!b) {
         var cx = n ? R.porCodigo(S.cad, Number(n), 'MOT') : null, px = placaXadrez(cx);
         el.innerHTML = '<span class="conf-tag">Não achei nas bases</span> ' + (!n ? 'Digite o motorista e a data.' : !cx ? 'Código ' + esc(n) + ' não está no cadastro' :
@@ -4007,7 +4020,7 @@
         return;
       }
       var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sug, pb = b.placa || placaXadrez(c);
-      el.innerHTML = '<b>' + (b.data ? R.dataBR(b.data) : 'sem data') + '</b> · <b>' + esc(pb || 'sem placa') + '</b>' + (pb && !b.placa ? ' (Xadrez)' : '') + (b.cidade ? ' · ' + esc(b.cidade) : '') +
+      el.innerHTML = (jaTem ? '<small>Se puser na lista, vai assim:</small><br>' : '') + '<b>' + (b.data ? R.dataBR(b.data) : 'sem data') + '</b> · <b>' + esc(pb || 'sem placa') + '</b>' + (pb && !b.placa ? ' (Xadrez)' : '') + (b.cidade ? ' · ' + esc(b.cidade) : '') +
         (b.recarga ? ' <span class="conf-tag">RECARGA</span>' : '') + (b.naoGera ? ' <span class="conf-tag t-FALTA">Não gera carregamento</span>' : '') +
         '<br>' + (n ? (c ? codNome(c.cod, c.nome) : 'Código ' + esc(n) + ' não está no cadastro') : (c ? codNome(c.cod, c.nome) + ' <small>(da base, Enter usa este)</small>' : (b.motNome ? 'Na base: ' + esc(b.motNome) : ''))) + (c ? ajudantesTxt(b, c) : '');
     }
@@ -4021,7 +4034,7 @@
       if (L.linhas.some(function (r) { return r.mapa === m; })) { aviso('O mapa ' + m + ' já está na lista.', 'erro'); iM.select(); return; }
       if (repetir !== m && naPlanilha(m)) { // já lançado: só vai para a lista se a pessoa insistir
         repetir = m; previa(); iM.focus(); iM.select();
-        aviso('O mapa ' + m + ' já está na Planilha Operacional. Para corrigir por aqui, clique de novo em Pôr na lista mesmo assim.', 'erro'); return;
+        aviso('O mapa ' + m + ' já está na Planilha Operacional. Para corrigir, clique em Editar a linha do mapa.', 'erro'); return;
       }
       var b = LC.buscar(lancIndice(), m);
       if (b && b.fora && forcar !== m) { // spot e freteiro não entram: anota e segue para o próximo
