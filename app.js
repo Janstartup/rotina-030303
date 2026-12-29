@@ -1210,18 +1210,17 @@
     if (col.tipo === 'obs') return temErroR(r) ? 'VERIFICAR' : (v || (alertas(r).some(function (a) { return a.tipo === 'RECARGA'; }) ? 'RECARGA' : ''));
     return v == null ? '' : String(v);
   }
+  function sairDaBusca() { if (!mapaBuscado()) return; S.busca = ''; S.abaAntes = ''; if ($('#busca')) $('#busca').value = ''; }
   function mapaBuscado() { var t = String(S.busca || '').trim(); return /^\d{6}$/.test(t) ? t : ''; }
-  // a busca pelo mapa não mostrou nada: diz onde ele está (outro dia, filtro ligado ou outro mês)
-  function ondeEstaMapa(m) {
-    var r = registrosDoPeriodo().filter(function (x) { return String(x.mapa) === m; })[0];
-    if (r) return 'O mapa <b>' + m + '</b> é de ' + R.dataBR(r.data) + ', mas ' + (S.aba && S.aba !== r.data ? 'a tela está em ' + R.dataBR(S.aba) : 'um filtro está escondendo') + '.<br><button type="button" class="btn principal" id="vzMostrar">Mostrar o mapa</button>';
-    lerPlanilhaToda();
-    r = linhasNaPlanilha(m)[0];
-    if (r) { var c = R.competencia(r.data, diaIni()); return 'O mapa <b>' + m + '</b> é de ' + R.dataBR(r.data) + ', do mês ' + esc(R.nomeCompetencia(c)) + '.<br><button type="button" class="btn principal" id="vzMes" data-comp="' + c + '">Abrir ' + esc(R.nomeCompetencia(c)) + '</button>'; }
-    if (S.plan && S.plan.lendo) return 'Procurando o mapa <b>' + m + '</b> nos outros meses…';
-    return 'O mapa <b>' + m + '</b> não está na Planilha Operacional' + (S.plan && S.plan.regs ? '. Procurei de ' + R.dataBR(S.plan.de) + ' a ' + R.dataBR(S.plan.ate) : '') + '.';
+  // o número do mapa vale mais que o dia, o mês e os filtros da tela: aparece onde estiver
+  function linhasDaBusca(m) { lerPlanilhaToda(); return linhasNaPlanilha(m); }
+  function semMapa(m) {
+    var P = S.plan;
+    if (lendoPlanilha() && !P.regs) return 'Procurando o mapa <b>' + m + '</b> em todos os meses…';
+    return 'O mapa <b>' + m + '</b> não está na Planilha Operacional. ' + (P && P.erro ? 'Só consegui olhar o mês aberto; clique em Atualizar.' : P && P.regs ? 'Procurei de ' + R.dataBR(P.de) + ' a ' + R.dataBR(P.ate) + '.' : '');
   }
   function linhasVisiveis() {
+    if (mapaBuscado()) return linhasDaBusca(mapaBuscado());
     var lista = registrosDoPeriodo();
     if (S.aba) lista = lista.filter(function (r) { return r.data === S.aba; });
     if (S.origem !== 'TODAS') lista = lista.filter(function (r) { return r.origem === S.origem; });
@@ -1293,7 +1292,7 @@
       '    <option value="TODAS">Todas</option><option value="MANUAL">Manual</option><option value="ONLINE">Online</option><option value="AMBOS">Manual + Online</option></select></label>' +
       '  <label class="f-caixa"><span>Status:</span><select id="fSit"><option value="">Todos</option><option value="OK">OK</option><option value="PENDENTE">Pendente</option><option value="PROBLEMA">Problema</option><option value="OCULTO">Ocultos da consulta</option></select></label>' +
       '  <label class="f-caixa"><span>Ordenar:</span><select id="fOrdem"><option value="">Motorista</option><option value="mapa">Mapa</option><option value="placa">Placa</option><option value="data">Data</option></select></label>' +
-      '  <label class="f-caixa busca">' + icone('lupa') + '<input id="busca" placeholder="Buscar motorista, ajudante, código, mapa ou placa…" value="' + esc(S.busca) + '"></label>' +
+      '  <label class="f-caixa busca">' + icone('lupa') + '<input id="busca" placeholder="Nº do mapa (todos os meses), nome, código ou placa…" value="' + esc(S.busca) + '"></label>' +
       (ed ? '<button class="btn azul" id="btnImportar">' + icone('nuvem') + 'Importar Excel</button>' : '') +
       '  <button class="btn verde" id="btnExportar">' + icone('baixar') + 'Exportar</button>' +
       (ed ? '<button class="btn" id="btnNova" title="Nova linha">+ Nova linha</button>' : '') +
@@ -1324,13 +1323,15 @@
       else if (S.abaAntes) { if (!S.aba) S.aba = S.abaAntes; S.abaAntes = ''; }
       desenharGrade();
     });
+    $('#busca').addEventListener('focus', lerPlanilhaToda); // já vai lendo os outros meses
     $('#btnTodos').addEventListener('click', function () { S.aba = ''; S.abaAntes = ''; S.pagina = 1; S.sel = null; desenharGrade(); });
     if ($('#btnNova')) $('#btnNova').addEventListener('click', function () { abrirFormRegistro(null); });
     if ($('#btnImportar')) $('#btnImportar').addEventListener('click', abrirImportar);
     $('#btnExportar').addEventListener('click', exportarRotina);
     $('#btnAtualizar').addEventListener('click', atualizarTudo);
-    $('#fData').addEventListener('change', function () { if (escolheuMes(this.value)) return; S.aba = this.value; S.pagina = 1; S.sel = null; desenharGrade(); });
+    $('#fData').addEventListener('change', function () { if (escolheuMes(this.value)) return; sairDaBusca(); S.aba = this.value; S.pagina = 1; S.sel = null; desenharGrade(); });
     $('#btnHoje').addEventListener('click', function () {
+      sairDaBusca();
       var atual = R.competencia(R.hojeISO(), diaIni());
       if (S.comp !== atual) { trocarCompetencia(atual); return; } // hoje é de outro mês
       S.aba = R.hojeISO(); S.pagina = 1; S.sel = null; desenharGrade(); });
@@ -1472,15 +1473,14 @@
     pag.forEach(function (r) { h += linhaRotina(r, ed0); });
     h += '</tbody></table>';
     var mb = mapaBuscado();
-    if (!pag.length) h += '<div class="vazio-grade">' + (mb ? ondeEstaMapa(mb) + '</div>' : 'Nenhuma linha ' + (S.busca || S.soErro || S.origem !== 'TODAS' ? 'com esses filtros' : 'nesta data') + '.</div>');
+    if (!pag.length) h += '<div class="vazio-grade">' + (mb ? semMapa(mb) + '</div>' : 'Nenhuma linha ' + (S.busca || S.soErro || S.origem !== 'TODAS' ? 'com esses filtros' : 'nesta data') + '.</div>');
+    var deFora = mb ? pag.map(function (r) { return R.competencia(r.data, diaIni()); }).filter(function (c, i, l) { return c !== S.comp && l.indexOf(c) === i; }) : [];
+    if (deFora.length) h = '<div class="outro-mes">Mapa de <b>' + esc(R.nomeCompetencia(deFora[0])) + '</b>. O mês aberto continua ' + esc(R.nomeCompetencia(S.comp)) + '. <button type="button" class="btn pequeno" id="vzMes" data-comp="' + deFora[0] + '">Abrir ' + esc(R.nomeCompetencia(deFora[0])) + '</button></div>' + h;
     var wrap = $('#gradeWrap');
     var rolagem = [wrap.scrollLeft, wrap.scrollTop];
     wrap.innerHTML = h;
     wrap.scrollLeft = rolagem[0]; wrap.scrollTop = rolagem[1];
     $('#btnTodos').classList.toggle('ativo', !S.aba); $('#btnHoje').classList.toggle('ativo', S.aba === R.hojeISO());
-    if ($('#vzMostrar')) $('#vzMostrar').addEventListener('click', function () {
-      S.aba = ''; S.origem = 'TODAS'; S.soErro = false; S.sit = ''; S.tipoAlerta = ''; S.filtrosCol = {}; S.pagina = 1; $('#fSit').value = ''; desenharGrade();
-    });
     if ($('#vzMes')) $('#vzMes').addEventListener('click', function () { S.abaAntes = ''; trocarCompetencia(this.dataset.comp); });
 
     $$('tbody tr', wrap).forEach(function (tr) {
@@ -1538,7 +1538,7 @@
           (comErro[d] ? '<span class="bolinha" title="Tem divergência"></span>' : '') + '</button>';
       }).join('');
     $$('#abasDatas button').forEach(function (b) {
-      b.addEventListener('click', function () { S.aba = b.dataset.aba; S.pagina = 1; S.sel = null; desenharGrade(); });
+      b.addEventListener('click', function () { sairDaBusca(); S.aba = b.dataset.aba; S.pagina = 1; S.sel = null; desenharGrade(); });
     });
     var ativa = $('#abasDatas .ativo'), barra = $('#abasDatas');
     if (ativa && barra) barra.scrollLeft = Math.max(0, ativa.offsetLeft - barra.clientWidth / 2);
