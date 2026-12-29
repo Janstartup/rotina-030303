@@ -871,3 +871,6 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .lc-sc small { color: #55606e; }
 .lc-sc input { width: 86px; font: 700 14px var(--fonte); padding: 6px 8px; border: 1px solid #9fb0a6; border-radius: 7px; text-align: center; }
 .lc-sc-dica { flex: 1 1 100%; }
+.btn.hoje.ativo { background: var(--verde-inst); color: #fff; }
+.btn.hoje.ativo .icone { color: #fff; }
+.vazio-grade .btn { margin-top: 10px; }

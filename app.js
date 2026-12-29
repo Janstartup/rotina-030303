@@ -1073,7 +1073,7 @@
   }
   function escolheuMes(v) { if (!/^mes:/.test(v)) return false; trocarCompetencia(v.slice(4)); return true; }
   function trocarCompetencia(c) {
-    S.comp = c; S.aba = null; S.pagina = 1; S.sel = null;
+    S.comp = c; S.aba = null; S.abaAntes = ''; S.pagina = 1; S.sel = null;
     if (Api.modo === 'planilha') carregar().then(function () { irPara(S.tela); });
     else { montarBarraCompetencia(); irPara(S.tela); }
   }
@@ -1210,6 +1210,17 @@
     if (col.tipo === 'obs') return temErroR(r) ? 'VERIFICAR' : (v || (alertas(r).some(function (a) { return a.tipo === 'RECARGA'; }) ? 'RECARGA' : ''));
     return v == null ? '' : String(v);
   }
+  function mapaBuscado() { var t = String(S.busca || '').trim(); return /^\d{6}$/.test(t) ? t : ''; }
+  // a busca pelo mapa não mostrou nada: diz onde ele está (outro dia, filtro ligado ou outro mês)
+  function ondeEstaMapa(m) {
+    var r = registrosDoPeriodo().filter(function (x) { return String(x.mapa) === m; })[0];
+    if (r) return 'O mapa <b>' + m + '</b> é de ' + R.dataBR(r.data) + ', mas ' + (S.aba && S.aba !== r.data ? 'a tela está em ' + R.dataBR(S.aba) : 'um filtro está escondendo') + '.<br><button type="button" class="btn principal" id="vzMostrar">Mostrar o mapa</button>';
+    lerPlanilhaToda();
+    r = linhasNaPlanilha(m)[0];
+    if (r) { var c = R.competencia(r.data, diaIni()); return 'O mapa <b>' + m + '</b> é de ' + R.dataBR(r.data) + ', do mês ' + esc(R.nomeCompetencia(c)) + '.<br><button type="button" class="btn principal" id="vzMes" data-comp="' + c + '">Abrir ' + esc(R.nomeCompetencia(c)) + '</button>'; }
+    if (S.plan && S.plan.lendo) return 'Procurando o mapa <b>' + m + '</b> nos outros meses…';
+    return 'O mapa <b>' + m + '</b> não está na Planilha Operacional' + (S.plan && S.plan.regs ? '. Procurei de ' + R.dataBR(S.plan.de) + ' a ' + R.dataBR(S.plan.ate) : '') + '.';
+  }
   function linhasVisiveis() {
     var lista = registrosDoPeriodo();
     if (S.aba) lista = lista.filter(function (r) { return r.data === S.aba; });
@@ -1275,6 +1286,7 @@
       '  <div class="kpis" id="kpis"></div>' +
       '</section>' +
       '<div class="filtros">' +
+      '  <button class="btn hoje" id="btnTodos" title="Mostrar os mapas de todos os dias do mês aberto">Todos</button>' +
       '  <button class="btn hoje" id="btnHoje" title="Mostrar os mapas de hoje">' + icone('calendario') + 'Hoje</button>' +
       '  <label class="f-caixa"><span>Data:</span><select id="fData"></select></label>' +
       '  <label class="f-caixa"><span>Origem:</span><select id="fOrigem">' +
@@ -1305,7 +1317,14 @@
       '    <button class="btn contorno" data-acao="painel">' + icone('doc') + 'Ver Relatórios</button>' +
       '  </section>' +
       '</div>';
-    $('#busca').addEventListener('input', function () { S.busca = this.value; S.pagina = 1; desenharGrade(); });
+    $('#busca').addEventListener('input', function () {
+      S.busca = this.value; S.pagina = 1;
+      // número de mapa procura em todos os dias; ao apagar, volta para o dia de antes
+      if (mapaBuscado()) { if (S.aba) { S.abaAntes = S.aba; S.aba = ''; } }
+      else if (S.abaAntes) { if (!S.aba) S.aba = S.abaAntes; S.abaAntes = ''; }
+      desenharGrade();
+    });
+    $('#btnTodos').addEventListener('click', function () { S.aba = ''; S.abaAntes = ''; S.pagina = 1; S.sel = null; desenharGrade(); });
     if ($('#btnNova')) $('#btnNova').addEventListener('click', function () { abrirFormRegistro(null); });
     if ($('#btnImportar')) $('#btnImportar').addEventListener('click', abrirImportar);
     $('#btnExportar').addEventListener('click', exportarRotina);
@@ -1329,6 +1348,7 @@
         else irPara(a);
       });
     });
+    if (S.aba === null && mapaBuscado()) S.aba = '';
     if (S.aba === null) {
       var ds = datasDoPeriodo(), hoje = R.hojeISO();
       S.aba = ds.indexOf(hoje) >= 0 ? hoje : (ds[ds.length - 1] || '');
@@ -1451,11 +1471,17 @@
       }).join('') + '<th class="c-acoes"></th></tr></thead><tbody>';
     pag.forEach(function (r) { h += linhaRotina(r, ed0); });
     h += '</tbody></table>';
-    if (!pag.length) h += '<div class="vazio-grade">Nenhuma linha ' + (S.busca || S.soErro || S.origem !== 'TODAS' ? 'com esses filtros' : 'nesta data') + '.</div>';
+    var mb = mapaBuscado();
+    if (!pag.length) h += '<div class="vazio-grade">' + (mb ? ondeEstaMapa(mb) + '</div>' : 'Nenhuma linha ' + (S.busca || S.soErro || S.origem !== 'TODAS' ? 'com esses filtros' : 'nesta data') + '.</div>');
     var wrap = $('#gradeWrap');
     var rolagem = [wrap.scrollLeft, wrap.scrollTop];
     wrap.innerHTML = h;
     wrap.scrollLeft = rolagem[0]; wrap.scrollTop = rolagem[1];
+    $('#btnTodos').classList.toggle('ativo', !S.aba); $('#btnHoje').classList.toggle('ativo', S.aba === R.hojeISO());
+    if ($('#vzMostrar')) $('#vzMostrar').addEventListener('click', function () {
+      S.aba = ''; S.origem = 'TODAS'; S.soErro = false; S.sit = ''; S.tipoAlerta = ''; S.filtrosCol = {}; S.pagina = 1; $('#fSit').value = ''; desenharGrade();
+    });
+    if ($('#vzMes')) $('#vzMes').addEventListener('click', function () { S.abaAntes = ''; trocarCompetencia(this.dataset.comp); });
 
     $$('tbody tr', wrap).forEach(function (tr) {
       tr.addEventListener('click', function (ev) {
@@ -3904,6 +3930,7 @@
       novo.salvos.forEach(function (r) { porNaLista(novo.regs, r); }); // o que foi salvo enquanto lia vale mais que a leitura
       if (S.plan !== novo) return;
       if (S.tela === 'vermapa') verMapa();
+      if (S.tela === 'rotina' && mapaBuscado() && $('#gradeWrap .vazio-grade')) desenharGrade();
       if (S.tela === 'individual') mostrarMapaInd();
       if (S.tela === 'painel' && $('#modal').hidden) telaPainel();
       if (S.redesenharCentral) S.redesenharCentral();
