@@ -862,3 +862,12 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .xo-abas { display: flex; margin-top: 8px; border: 1px solid #cfd6df; border-radius: 8px; overflow: hidden; }
 .xo-abas button { flex: 1; font: 600 11px var(--fonte); padding: 6px 2px; border: 0; background: #fff; color: #44505f; cursor: pointer; }
 .xo-abas button.ativo { background: #dbe8ff; color: var(--azul-forte); }
+.lanc-barra #lcMot { width: 190px; }
+.lanc-tabela .lc-cod:focus { width: 116px; }
+.lc-semcod { border: 1px solid #f0d58a; background: #fffbea; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
+.lc-semcod summary { cursor: pointer; }
+.lc-sc { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 7px 0; border-top: 1px solid #f3e3b3; }
+.lc-sc > span { flex: 1 1 320px; }
+.lc-sc small { color: #55606e; }
+.lc-sc input { width: 86px; font: 700 14px var(--fonte); padding: 6px 8px; border: 1px solid #9fb0a6; border-radius: 7px; text-align: center; }
+.lc-sc-dica { flex: 1 1 100%; }

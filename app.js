@@ -4134,22 +4134,79 @@
           '<div><span>' + a.de + '</span><b>' + esc(a.placa) + '</b>' + seloPlaca(a.placa) + (a === ref ? '' : a.placa === ref.placa ? ' <em class="ok">✓ igual</em>' : ' <em class="dif">✗ diferente</em>') + '</div>';
       }).join('') : '—') + '</dd></dl></section>';
   }
+  // quem ainda não tem código: o mapa vai só com o nome, e o código da variável entra depois
+  function lerPessoa(txt, mot) { // código ou nome; null = código fora do cadastro
+    var t = R.norm(txt), n = t.replace(/\D/g, ''), c;
+    if (!/[A-Z]{2}/.test(t)) { c = n ? R.porCodigo(S.cad, Number(n), mot ? 'MOT' : 'AJ') : null; return n && !c ? null : c ? { cod: c.cod, nome: c.nome } : { cod: null, nome: '' }; }
+    var l = S.cad.lista.filter(function (x) { return R.norm(x.nome) === t; });
+    c = l.filter(function (x) { return x.funcao === (mot ? 'MOTORISTA' : 'AJUDANTE'); })[0] || (mot ? null : l[0]);
+    return c ? { cod: c.cod, nome: c.nome } : { cod: null, nome: t };
+  }
+  function parecido(nome, mot) { var c = R.porNome(S.cad, nome, mot ? 'MOT' : 'AJ'); return c && c.funcao === (mot ? 'MOTORISTA' : 'AJUDANTE') ? c : null; }
+  function pessoasSemCodigo() {
+    var g = {}, visto = {};
+    S.dados.registros.concat((S.plan && S.plan.regs) || []).forEach(function (r) {
+      if (r.excluido || visto[r.id]) return; visto[r.id] = 1; if (!podeEditar(r.data) || compFechada(R.competencia(r.data, diaIni()))) return;
+      R.CAMPOS_PESSOA.forEach(function (k) {
+        var n = R.norm(r[k + '_nome']), mot = k.indexOf('mot') === 0; if (!n || r[k + '_cod'] != null) return;
+        var c = (mot ? 'M|' : 'A|') + n; (g[c] = g[c] || { chave: c, nome: n, mot: mot, l: [] }).l.push({ r: r, k: k });
+      });
+    });
+    return Object.keys(g).map(function (c) { return g[c]; }).sort(function (a, b) { return a.nome < b.nome ? -1 : 1; });
+  }
+  function lancSemCodigo() {
+    var el = $('#lcSemCod'); if (!el || el.contains(document.activeElement) && document.activeElement.value) return;
+    var l = pessoasSemCodigo();
+    if (!l.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<details class="lc-semcod"' + (S.semCodAberto ? ' open' : '') + '><summary><b>Sem código (' + l.length + ')</b> <small>pessoas lançadas só com o nome</small></summary><p class="conf-ajuda">Quando tiver o código da variável, digite aqui: ele entra em todos os mapas da pessoa de uma vez.</p>' +
+      l.map(function (p, i) {
+        var s = parecido(p.nome, p.mot), ms = p.l.map(function (x) { return x.r; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+        return '<form class="lc-sc" data-sc="' + i + '"><span><b>' + esc(p.nome) + '</b> <small>' + (p.mot ? 'motorista' : 'ajudante') + ' · ' + p.l.length + (p.l.length === 1 ? ' mapa: ' : ' mapas: ') + esc(ms.slice(0, 4).map(function (r) { return r.mapa + ' (' + R.dataBR(r.data).slice(0, 5) + ')'; }).join(', ')) + (ms.length > 4 ? '…' : '') + '</small></span>' +
+          '<input inputmode="numeric" maxlength="5" placeholder="código" aria-label="Código de ' + esc(p.nome) + '"' + (S.semCodGravando ? ' disabled' : '') + '><button class="btn pequeno principal"' + (S.semCodGravando ? ' disabled' : '') + '>' + (S.semCodGravando === p.chave ? 'Gravando…' : 'Colocar o código') + '</button>' +
+          (s ? '<small class="lc-sc-dica">Pode ser ' + s.cod + ' - ' + esc(s.nome) + '</small>' : '') + '</form>';
+      }).join('') + '</details>';
+    $('details', el).addEventListener('toggle', function () { S.semCodAberto = this.open; });
+    $$('[data-sc]', el).forEach(function (f) { f.addEventListener('submit', function (ev) { ev.preventDefault(); porCodigoEm(l[+f.dataset.sc], Number($('input', f).value.replace(/\D/g, ''))); }); });
+  }
+  function porCodigoEm(p, cod) {
+    if (!cod || S.semCodGravando) { if (!cod) aviso('Digite o código de ' + p.nome + '.', 'erro'); return; }
+    var fn = p.mot ? 'MOTORISTA' : 'AJUDANTE', c = S.dados.colaboradores.filter(function (x) { return R.norm(x.funcao) === fn && Number(x.cod) === cod; })[0], q = p.l.length + (p.l.length === 1 ? ' mapa' : ' mapas');
+    var passo = c ? (R.nomesConferem(c.nome, p.nome) ? Promise.resolve(true) : confirmar('O código ' + cod + ' é de ' + c.nome + '. Trocar ' + p.nome + ' por ' + c.nome + ' em ' + q + '?', 'Trocar'))
+      : confirmar('O código ' + cod + ' ainda não está em Colaboradores. Cadastrar ' + p.nome + ' como ' + fn.toLowerCase() + ' com este código e colocar em ' + q + '?', 'Cadastrar e colocar');
+    passo.then(function (ok) {
+      if (!ok) return;
+      var nome = c ? c.nome : p.nome, novo = { cod: cod, nome: nome, funcao: fn, status: 'Ativo' }, feitos = 0;
+      S.semCodGravando = p.chave; if (document.activeElement) document.activeElement.blur(); lancSemCodigo();
+      return (c ? Promise.resolve() : Api.salvarColaboradores([novo], 'Incluído ' + fn + ' ' + cod + ' ' + nome).then(function () { S.dados.colaboradores = S.dados.colaboradores.concat([novo]); S.recarregar = true; recalcular(); }))
+        .then(function () {
+          var porId = {}; p.l.forEach(function (x) { (porId[x.r.id] = porId[x.r.id] || { r: x.r, ks: [] }).ks.push(x.k); });
+          return Object.keys(porId).reduce(function (a, id) { return a.then(function () {
+            var n = copia(porId[id].r); porId[id].ks.forEach(function (k) { n[k + '_cod'] = cod; n[k + '_nome'] = nome; });
+            return salvarRegistro(n, 'Código ' + cod + ' em ' + nome + ', mapa ' + n.mapa + '.').then(function () { feitos++; });
+          }); }, Promise.resolve());
+        }).then(function () {
+          lanc().linhas.forEach(function (r) { ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (r[k + '_cod'] == null && R.norm(r[k + '_nome']) === p.nome && (k.indexOf('mot') === 0) === p.mot) { r[k + '_cod'] = cod; r[k + '_nome'] = nome; } }); });
+          guardarLanc(); aviso('Código ' + cod + ' colocado em ' + nome + ': ' + feitos + (feitos === 1 ? ' mapa.' : ' mapas.'), 'ok');
+        }).catch(function (e) { aviso((feitos ? 'Parou depois de ' + feitos + ' mapas. ' : '') + (e && e.message || e) + ' Tente de novo: só entra o que faltou.', 'erro'); })
+        .then(function () { S.semCodGravando = ''; if (S.tela === 'lancamento') { lancLista(); if (S.lancPrevia) S.lancPrevia(); } });
+    });
+  }
   function telaLancamento() {
     var L = lanc();
     carregarConferencia(); // só lê de novo se mudou a competência
     lerPlanilhaToda();
     $('#conteudo').innerHTML = '<div class="pagina lanc">' +
       '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Lançamento rápido</h2>' +
-      '<p class="conf-ajuda">Os arquivos importados na <b>Conferência</b> já valem aqui. Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Motorista que saiu como ajudante vai no <b>Motorista 2</b>. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez.</p></div>' +
+      '<p class="conf-ajuda">Os arquivos importados na <b>Conferência</b> já valem aqui. Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Motorista que saiu como ajudante vai no <b>Motorista 2</b>. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez. Quem ainda não tem código pode ir só com o <b>nome</b>, no motorista e nos ajudantes da lista.</p></div>' +
       '<div class="acoes"><button class="btn" id="lcImportar">' + icone('subir') + 'Importar arquivos</button></div></div>' +
       '<div class="lanc-bases" id="lcBases"></div>' +
       '<form class="lanc-barra" id="lcForm" autocomplete="off">' +
       '<label>Mapa<input id="lcMapa" inputmode="numeric" maxlength="6" placeholder="000000"></label>' +
-      '<label>Cód. motorista<input id="lcMot" inputmode="numeric" maxlength="5"></label>' +
+      '<label>Motorista (código ou nome)<input id="lcMot" maxlength="60"></label>' +
       '<label>Emissão<input id="lcEmissao" class="lanc-emissao" type="date" readonly tabindex="-1"></label>' +
       '<button class="btn principal" type="submit" id="lcBotao">Adicionar</button>' +
       '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div class="lanc-px" id="lcPx" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div><div id="lcCentral" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
-      '<div id="lcPromax"></div><div id="lcLista"></div></div>';
+      '<div id="lcSemCod"></div><div id="lcPromax"></div><div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
     var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', repetir = '', dataDe = '', motDe = '';
     // data de emissão do mapa (03.11.20); sem ela, diz de onde veio a data
@@ -4212,16 +4269,17 @@
       return '<div class="lc-xadrez"><small>Xadrez' + (x && x.mes ? ' de ' + esc(R.nomeCompetencia(x.mes)) : '') + ' · só para ver</small>Motorista: ' + codNome(cod, nome) + '<br>' +
         (!x ? 'Este motorista não está no Xadrez.' : (aj.map(function (a, i) { return 'Ajudante ' + (i + 1) + ': ' + a; }).join('<br>') || 'Sem ajudante no Xadrez') + (x.placa ? '<br>Placa: <b>' + esc(R.normPlaca(x.placa)) + '</b>' : '')) + '</div>';
     }
+    function soNome() { var p = /[A-Za-zÀ-ú]{2}/.test(iC.value) ? lerPessoa(iC.value, true) : null; return p && p.nome ? p : null; } // digitou o nome em vez do código
     function previa() {
       motoristaPromax(R.normMapa(iM.value));
       emissao(R.normMapa(iM.value));
-      var m = R.normMapa(iM.value), el = $('#lcPrevia'), n = iC.value.replace(/\D/g, '');
+      var m = R.normMapa(iM.value), el = $('#lcPrevia'), sn = soNome(), n = sn ? (sn.cod == null ? '' : String(sn.cod)) : iC.value.replace(/\D/g, '');
       $('#lcConf').innerHTML = conferirMapa(m);
       if (m.length === 6) lerPlanilhaToda();
       if (repetir !== m) repetir = '';
       var jaTem = m.length === 6 && !!naPlanilha(m);
       var naP = jaTem ? linhasNaPlanilha(m) : [], edP = naP.filter(function (r) { return podeEditar(r.data); });
-      var bx = m.length === 6 && S.conf && !S.conf.carregando ? LC.buscar(lancIndice(), m) : null, sx = !n && !jaTem ? lancSugestao(bx) : null;
+      var bx = m.length === 6 && S.conf && !S.conf.carregando ? LC.buscar(lancIndice(), m) : null, sx = !n && !sn && !jaTem ? lancSugestao(bx) : null;
       var mots = (n && !(jaTem && iC.dataset.auto) ? [Number(n)] : jaTem ? naP.map(function (r) { return r.mot_cod; }) : [sx && sx.cod]).filter(function (c, i, l) { return c != null && l.indexOf(c) === i; });
       $('#lcSinal').innerHTML = sinalPlanilha(m) + '<div class="lc-lado"><div class="lc-botoes">' + edP.map(function (r) {
         return '<button type="button" class="btn pequeno principal" data-lcedit="' + esc(r.id) + '">' + '✎ Editar a linha' + (edP.length > 1 ? ' de ' + esc(R.primeirosNomes(r.mot_nome) || 'sem motorista') : ' do mapa') + '</button>'; }).join('') + (jaTem ? '<button type="button" class="btn pequeno" id="lcSegunda">Foi feito por duas equipes? Incluir a 2ª</button>' : '') + '</div>' + mots.map(function (c) { return cartaoXadrez(c, naP[0] ? naP[0].data : (bx && bx.data) || iD.value); }).join('') + '</div>';
@@ -4248,9 +4306,9 @@
         return;
       }
       if (!b) {
-        var cx = n ? R.porCodigo(S.cad, Number(n), 'MOT') : null, px = placaXadrez(cx);
-        el.innerHTML = '<span class="conf-tag">Não achei nas bases</span> ' + (!n ? 'Digite o motorista e a data.' : !cx ? 'Código ' + esc(n) + ' não está no cadastro' :
-          '<b>' + esc(px || 'sem placa no Xadrez') + '</b>' + (px ? ' (Xadrez)' : '') + (iD.value ? '' : ' · falta a data') + '<br>' + codNome(cx.cod, cx.nome) + ajudantesTxt(b, cx));
+        var cx = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sn, px = placaXadrez(cx);
+        el.innerHTML = '<span class="conf-tag">Não achei nas bases</span> ' + (!n && !sn ? 'Digite o motorista e a data.' : !cx ? 'Código ' + esc(n) + ' não está no cadastro' :
+          '<b>' + esc(px || 'sem placa no Xadrez') + '</b>' + (px ? ' (Xadrez)' : '') + (iD.value ? '' : ' · falta a data') + '<br>' + codNome(cx.cod == null ? 'sem código' : cx.cod, cx.nome) + ajudantesTxt(b, cx));
         return;
       }
       if (b.fora && forcar !== m) {
@@ -4259,10 +4317,10 @@
         $('#lcForcar').addEventListener('click', function () { forcar = m; previa(); iC.focus(); });
         return;
       }
-      var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sug, pb = b.placa || placaXadrez(c);
+      var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sn || sug, pb = b.placa || placaXadrez(c);
       el.innerHTML = (jaTem ? '<small>Se puser na lista, vai assim:</small><br>' : '') + '<b>' + (b.data ? R.dataBR(b.data) : 'sem data') + '</b> · <b>' + esc(pb || 'sem placa') + '</b>' + (pb && !b.placa ? ' (Xadrez)' : '') + (b.cidade ? ' · ' + esc(b.cidade) : '') +
         (b.recarga ? ' <span class="conf-tag">RECARGA</span>' : '') + (b.naoGera ? ' <span class="conf-tag t-FALTA">Não gera carregamento</span>' : '') +
-        '<br>' + (n ? (c ? codNome(c.cod, c.nome) : 'Código ' + esc(n) + ' não está no cadastro') : (c ? codNome(c.cod, c.nome) + ' <small>(da base, Enter usa este)</small>' : (b.motNome ? 'Na base: ' + esc(b.motNome) : ''))) + (c ? ajudantesTxt(b, c) : '');
+        '<br>' + (n ? (c ? codNome(c.cod, c.nome) : 'Código ' + esc(n) + ' não está no cadastro') : (sn ? codNome('sem código', sn.nome) : c ? codNome(c.cod, c.nome) + ' <small>(da base, Enter usa este)</small>' : (b.motNome ? 'Na base: ' + esc(b.motNome) : ''))) + (c ? ajudantesTxt(b, c) : '');
     }
     S.lancPrevia = previa;
     iM.addEventListener('input', previa); iC.addEventListener('input', function () { delete iC.dataset.auto; previa(); }); iC.addEventListener('focus', function () { iC.select(); }); iD.addEventListener('input', previa);
@@ -4282,10 +4340,10 @@
         guardarLanc(); lancLista(); previa(); iM.focus(); iM.select();
         aviso('Mapa ' + m + ' é ' + b.fora + ' e não entra na ROTINA.', 'erro'); return;
       }
-      var n = iC.value.replace(/\D/g, ''), sug = lancSugestao(b);
-      if (!n && document.activeElement === iM) { previa(); iC.focus(); return; }
-      if (!n && !sug) { aviso('Digite o código do motorista.', 'erro'); iC.focus(); return; }
-      var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sug;
+      var sn = soNome(), n = sn ? (sn.cod == null ? '' : String(sn.cod)) : iC.value.replace(/\D/g, ''), sug = lancSugestao(b);
+      if (!n && !sn && document.activeElement === iM) { previa(); iC.focus(); return; }
+      if (!n && !sn && !sug) { aviso('Digite o código ou o nome do motorista.', 'erro'); iC.focus(); return; }
+      var c = n ? R.porCodigo(S.cad, Number(n), 'MOT') : sn || sug;
       if (!c) { aviso('Código ' + n + ' não está no cadastro.', 'erro'); iC.focus(); iC.select(); return; }
       if (!iD.readOnly) { // mapa sem data nas bases: a data é digitada
         if (document.activeElement === iC || document.activeElement === iM) { iD.focus(); return; }
@@ -4377,9 +4435,10 @@
   // o que chama a atenção numa linha do Excel, antes de exportar
   function faltaNoExcel(r) {
     var f = [];
-    if (r.mot_cod == null) f.push('sem motorista');
+    if (r.mot_cod == null && !r.mot_nome) f.push('sem motorista');
     if (!r.placa) f.push('sem placa');
-    if (r.aj1_cod == null && r.aj2_cod == null && !R.terceirizado(r)) f.push('sem ajudante');
+    if (!R.ajudantes(r).length && !R.terceirizado(r)) f.push('sem ajudante');
+    ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (r[k + '_cod'] == null && r[k + '_nome']) f.push(r[k + '_nome'] + ' sem código'); });
     ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (r[k + '_cod'] != null && !r[k + '_nome']) f.push('código ' + r[k + '_cod'] + ' fora do cadastro'); });
     if (/VERIFICAR/.test(r.obs || '')) f.push('VERIFICAR');
     return f;
@@ -4389,7 +4448,7 @@
     if (!S.vpOk) { try { S.vpOk = JSON.parse(localStorage.getItem('rotina_ok_promax') || '{}') || {}; } catch (e) { S.vpOk = {}; } }
     return S.vpOk;
   }
-  function assinaturaLinha(r) { return [r.data, r.placa].concat(['mot', 'mot2', 'aj1', 'aj2', 'aj3'].map(function (k) { return r[k + '_cod'] == null ? '' : r[k + '_cod']; })).join('|'); }
+  function assinaturaLinha(r) { return [r.data, r.placa].concat(['mot', 'mot2', 'aj1', 'aj2', 'aj3'].map(function (k) { return r[k + '_cod'] == null ? r[k + '_nome'] || '' : r[k + '_cod']; })).join('|'); }
   function temOk(r) { return r.mot_cod != null && marcasOk()[r.mapa] === assinaturaLinha(r); }
   function marcarOk(linhas, sim) {
     var m = marcasOk();
@@ -4443,6 +4502,10 @@
     if (pl) out.push([dp.length ? 't-FALTA' : 't-OK', 'Já está na planilha, ' + (dp.length ? 'diferente: ' + dp.join(', ') : 'igual')]);
     var pc = pedidosDaCentral(String(r.mapa)), zc = pc.length && resumoPedidos(pc);
     if (zc) out.push([zc.cor === 'livre' ? 't-OK' : 't-MOTORISTA', 'Central: ' + zc.txt]);
+    ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) {
+      if (r[k + '_cod'] != null || !r[k + '_nome']) return;
+      var s = parecido(r[k + '_nome'], k.indexOf('mot') === 0); out.push(['t-MOTORISTA', 'Sem código: ' + r[k + '_nome'] + (s ? '. Pode ser ' + s.cod + ' - ' + s.nome : '')]);
+    });
     var semCad = ['aj1', 'aj2', 'aj3'].filter(function (k) { return r[k + '_cod'] != null && !r[k + '_nome']; }).map(function (k) { return r[k + '_cod']; });
     if (semCad.length) out.push(['t-FALTA', 'Ajudante ' + semCad.join(' e ') + ' fora do cadastro']);
     if (b && b.fora) out.push(['t-FALTA', b.fora]);
@@ -4516,9 +4579,10 @@
   }
   function lancLista() {
     var L = lanc(), el = $('#lcLista'); if (!el) return;
+    lancSemCodigo();
     function pessoa(r, i, k, rot) {
-      return '<td class="lc-pes"><input class="lc-cod" data-i="' + i + '" data-k="' + k + '_cod" inputmode="numeric" maxlength="5" aria-label="Código ' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k + '_cod'] == null ? '' : r[k + '_cod']) + '">' +
-        '<small title="' + esc(r[k + '_nome']) + '">' + esc(r[k + '_nome']) + '</small>' + (k === 'aj1' ? terc(r, i) : '') + '</td>';
+      return '<td class="lc-pes"><input class="lc-cod" data-i="' + i + '" data-k="' + k + '_cod" maxlength="60" title="Código, ou o nome de quem ainda não tem código" aria-label="Código ou nome ' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k + '_cod'] == null ? r[k + '_nome'] || '' : r[k + '_cod']) + '">' +
+        '<small title="' + esc(r[k + '_nome']) + '">' + (r[k + '_cod'] == null && r[k + '_nome'] ? '<b>sem código</b> ' : '') + esc(r[k + '_nome']) + '</small>' + (k === 'aj1' ? terc(r, i) : '') + '</td>';
     }
     // só aparece onde não há ajudante confirmado: linha vazia ou preenchida pelo Xadrez
     function terc(r, i) {
@@ -4570,9 +4634,9 @@
       inp.addEventListener('change', function () {
         var r = L.linhas[+inp.dataset.i], k = inp.dataset.k;
         if (/_cod$/.test(k)) {
-          var s = k.replace('_cod', ''), n = inp.value.replace(/\D/g, '');
-          var c = n ? R.porCodigo(S.cad, Number(n), s.indexOf('mot') === 0 ? 'MOT' : 'AJ') : null;
-          if (n && !c) { aviso('Código ' + n + ' não está no cadastro.', 'erro'); inp.value = r[k] == null ? '' : r[k]; return; }
+          var s = k.replace('_cod', ''), c = lerPessoa(inp.value, s.indexOf('mot') === 0);
+          if (!c) { aviso('Código ' + inp.value.replace(/\D/g, '') + ' não está no cadastro. Se a pessoa ainda não tem código, digite o nome.', 'erro'); inp.value = r[k] == null ? r[s + '_nome'] || '' : r[k]; return; }
+          if (!c.nome) c = null;
           r[k] = c ? c.cod : null; r[s + '_nome'] = c ? c.nome : '';
           if (s === 'mot') { if (c) { if (r.auto) lancEquipe(r); else lancPlaca(r); } }
           else if (s !== 'mot2') { r.auto = false; if (c) r.obs = comTerc(r.obs, false); } // ajudante trocado à mão não é mais mexido
