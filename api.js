@@ -521,7 +521,7 @@
     pedidosChat: function () { return chamar('pedidosChat', {}); },
     statusChat: function (protocolo, status, obs) { return chamar('statusChat', { protocolo: protocolo, status: status, obs: obs }); },
     sincronizarFormulario: function () { return chamar('sincronizarFormulario', {}); },
-    salvarXadrez: function (mes, linhas) { return chamar('salvarXadrez', { mes: mes, linhas: linhas }); },
+    salvarXadrez: function (mes, linhas, base) { return chamar('salvarXadrez', { mes: mes, linhas: linhas, base: base == null ? null : base }); },
     salvarColaboradores: function (lista, descricao, fichas, completar) { return chamar('salvarColaboradores', { lista: lista, descricao: descricao, fichas: fichas || [], completar: !!completar }); },
     fichasResumo: function () { return chamar('fichasResumo', {}); },
     fichaColaborador: function (funcao, cod) { return chamar('fichaColaborador', { funcao: funcao, cod: cod }); },

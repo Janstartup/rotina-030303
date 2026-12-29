@@ -553,11 +553,11 @@
         if (r.mot_cod == null) return;
         var x = porMot[String(r.data).slice(0, 7) + '|' + r.mot_cod];
         if (!x) return;
-        var doX = [x.aj1_cod, x.aj2_cod].filter(function (c) { return c != null; }).map(String).sort().join(',');
+        var doX = [x.aj1_cod, x.aj2_cod, x.aj3_cod].filter(function (c) { return c != null; }).map(String).sort().join(',');
         var daLinha = ajudantes(r).map(function (p) { return String(p.cod); }).sort().join(',');
         if (doX && doX !== daLinha) {
           add(r, 'FORA_XADREZ', 'info', 'Equipe do Xadrez: ' + [x.aj1_cod ? x.aj1_cod + ' ' + primeirosNomes(x.aj1_nome) : '',
-            x.aj2_cod ? x.aj2_cod + ' ' + primeirosNomes(x.aj2_nome) : ''].filter(Boolean).join(', '));
+            x.aj2_cod ? x.aj2_cod + ' ' + primeirosNomes(x.aj2_nome) : '', x.aj3_cod ? x.aj3_cod + ' ' + primeirosNomes(x.aj3_nome) : ''].filter(Boolean).join(', '));
         }
       });
     }

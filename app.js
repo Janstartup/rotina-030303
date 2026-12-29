@@ -478,7 +478,7 @@
       function serve(c) { var n = R.norm(c.nome).split(' '); return pal.every(function (w) { return n.some(function (y) { return y.indexOf(w) === 0; }); }); }
       var xs = S.dados.xadrez.filter(function (y) { return y.mes === mapa; }), vistos = {}, l = [];
       if (!xs.length) xs = S.dados.xadrez;
-      xs.forEach(function (y) { (mot ? ['mot'] : ['aj1', 'aj2']).forEach(function (z) { var c = { cod: y[z + '_cod'], nome: y[z + '_nome'], daEquipe: !mot && eq.mot && eq.mot.cod != null && Number(y.mot_cod) === Number(eq.mot.cod) }; if (c.cod == null || vistos[c.cod] || !serve(c)) return; vistos[c.cod] = 1; l.push(c); }); });
+      xs.forEach(function (y) { (mot ? ['mot'] : ['aj1', 'aj2', 'aj3']).forEach(function (z) { var c = { cod: y[z + '_cod'], nome: y[z + '_nome'], daEquipe: !mot && eq.mot && eq.mot.cod != null && Number(y.mot_cod) === Number(eq.mot.cod) }; if (c.cod == null || vistos[c.cod] || !serve(c)) return; vistos[c.cod] = 1; l.push(c); }); });
       if (!l.length) l = S.cad.lista.filter(function (c) { return c.funcao === (mot ? 'MOTORISTA' : 'AJUDANTE') && !/^INATIV/.test(R.norm(c.status)) && serve(c); }).map(function (c) { return { cod: c.cod, nome: c.nome }; });
       var comeca = l.filter(function (c) { return R.norm(c.nome).indexOf(pal[0]) === 0; }); // "JESUS" é antes quem se chama JESUS do que quem tem JESUS no meio
       l = (comeca.length ? comeca : l).filter(function (c) { return !['mot', 'mot2', 'aj1', 'aj2'].some(function (o) { return o !== k && (o.indexOf('mot') === 0) === mot && eq[o] && Number(eq[o].cod) === Number(c.cod) && eq[o].cod != null; }); });
@@ -2156,20 +2156,20 @@
       deAj.textContent = '';
       if (!cod || cod === motAntes) return;
       var x = LC.equipe(S.dados.xadrez, Number(cod), iData.value), antes = lerAjs();
-      var novos = ['aj1', 'aj2'].map(function (k) {
+      var novos = (x && x.aj3_cod != null ? ['aj1', 'aj2', 'aj3'] : ['aj1', 'aj2']).map(function (k) {
         var c = x && x[k + '_cod'] != null ? R.porCodigo(S.cad, x[k + '_cod'], 'AJ') : null;
         return [x && x[k + '_cod'] != null ? String(x[k + '_cod']) : '', (c && c.nome) || (x && x[k + '_nome']) || ''];
       });
       if (!nomesAjs(novos)) { deAj.textContent = (x ? 'No Xadrez este motorista está sem ajudante.' : 'Este motorista não está no Xadrez.') + (nomesAjs(antes) ? ' Confira os ajudantes.' : ''); return; }
       if (ajMao && !mandou) {
-        if (novos.map(function (a) { return a[0]; }).sort().join() === antes.slice(0, 2).map(function (a) { return a[0]; }).sort().join()) return;
+        if (novos.map(function (a) { return a[0]; }).sort().join() === antes.slice(0, novos.length).map(function (a) { return a[0]; }).sort().join()) return;
         deAj.innerHTML = 'No Xadrez: ' + esc(nomesAjs(novos)) + '. <button type="button" class="link">Usar</button>';
         $('button', deAj).addEventListener('click', function () { ajudantesDoXadrez(true); });
         return;
       }
       var usados = novos.map(function (a) { return a[0]; }).filter(Boolean);
       ajBase = antes; ajPosto = true; ajMao = false;
-      porAjs(novos.concat(antes.slice(2).map(function (a) { return a[0] && usados.indexOf(a[0]) >= 0 ? ['', ''] : a; })));
+      porAjs(novos.concat(antes.slice(novos.length).map(function (a) { return a[0] && usados.indexOf(a[0]) >= 0 ? ['', ''] : a; })));
       var b = S.conf && S.conf.dados ? LC.buscar(lancIndice(), R.normMapa(campoF('mapa').value)) : null, px = b && b.pxMot && String(b.pxMot) === cod ? (b.pxAjs || []).filter(Boolean).map(String) : null;
       var difere = px && px.slice().sort().join() !== usados.slice().sort().join();
       deAj.innerHTML = 'Ajudantes do Xadrez' + (difere ? '. Na 03.11.29: ' + esc(px.join(' e ') || 'sem ajudante') : '') + '.' + (nomesAjs(antes) ? ' Antes: ' + esc(nomesAjs(antes)) + '. <button type="button" class="link">Voltar</button>' : '');
@@ -2746,40 +2746,43 @@
   }
   function telaXadrez() {
     if (S.xAba === 'placas') { telaPlacas(); return; }
+    if (S.xOrg) { telaOrganizar(); return; }
     var meses = {};
     S.dados.xadrez.forEach(function (x) { meses[x.mes] = 1; });
-    meses[S.comp] = 1;
+    meses[S.comp] = 1; meses[compMais(S.comp, 1)] = 1; meses[R.hojeISO().slice(0, 7)] = 1; if (S.xadrezMes) meses[S.xadrezMes] = 1;
     if (!S.xadrezMes) S.xadrezMes = S.dados.xadrez.some(function (x) { return x.mes === S.comp; }) ? S.comp : (Object.keys(meses).sort().reverse()[0]);
     var mes = S.xadrezMes, ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
     var linhas = S.dados.xadrez.filter(function (x) { return x.mes === mes; });
     var regsMes = S.dados.registros.filter(function (r) { return !r.excluido && String(r.data).slice(0, 7) === mes; });
-    linhas.sort(function (a, b) { return (a.cidade + a.placa) < (b.cidade + b.placa) ? -1 : 1; });
+    var tem3 = linhas.some(function (x) { return x.aj3_cod != null || x.aj3_nome; });
+    // mês sem equipes: parte da cópia do anterior mais próximo (ou do que houver)
+    var comEq = S.dados.xadrez.map(function (x) { return x.mes; }).filter(function (m, i, l) { return l.indexOf(m) === i; }).sort(), modelo = comEq.filter(function (m) { return m < mes; }).pop() || comEq[0];
     $('#conteudo').innerHTML = '<div class="pagina">' + abasXadrez() +
       '<div class="ferr-simples"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">Xadrez</h2>' +
       '<select id="selMesX" class="btn">' + Object.keys(meses).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (m === mes ? ' selected' : '') + '>' + R.nomeCompetencia(m) + '</option>'; }).join('') + '</select>' +
       '<label class="f-caixa busca" style="min-width:280px">' + icone('lupa') + '<input id="xBusca" placeholder="Código da placa, placa, motorista, ajudante ou cidade…" value="' + esc(S.xBusca || '') + '"></label>' +
       '<span style="font-size:13px;color:#555" id="xInfo">' + linhas.length + ' equipes</span></div>' +
-      '<div class="acoes">' + (ed ? '<button class="btn principal" id="xNova">+ Equipe</button><button class="btn" id="xImport">' + icone('subir') + 'Importar Xadrez</button>' : '') +
+      '<div class="acoes">' + (ed ? '<button class="btn" id="xNova">+ Equipe</button>' + (linhas.length ? '<button class="btn principal" id="xOrganizar">Quadro de equipes</button>' : '') + '<button class="btn" id="xImport">' + icone('subir') + 'Importar Xadrez</button>' : '') +
       '<button class="btn" id="xExp">' + icone('baixar') + 'Exportar Excel</button></div></div>' +
-      '<div class="tabela-wrap"><table class="lista"><tr><th>Cidade</th><th>Cód. placa</th><th>Placa</th><th>Situação</th><th>Cód.</th><th>Motorista</th><th>Cód.</th><th>Ajudante 1</th><th>Cód.</th><th>Ajudante 2</th><th>Puxador</th><th>Prazo</th><th>Mapas no mês</th><th>Fora do Xadrez</th></tr>' +
+      '<div class="tabela-wrap"><table class="lista"><tr><th>Cidade</th><th>Cód. placa</th><th>Placa</th><th>Situação</th><th>Cód.</th><th>Motorista</th><th>Cód.</th><th>Ajudante 1</th><th>Cód.</th><th>Ajudante 2</th>' + (tem3 ? '<th>Cód.</th><th>Ajudante 3</th>' : '') + '<th>Puxador</th><th>Prazo</th><th>Mapas no mês</th><th>Fora do Xadrez</th></tr>' +
       linhas.map(function (x, i) {
         var dele = regsMes.filter(function (r) { return r.mot_cod != null && r.mot_cod === x.mot_cod; });
         var fora = dele.filter(function (r) { return alertas(r).some(function (a) { return a.tipo === 'FORA_XADREZ'; }); }).length;
         return '<tr class="clicavel" data-ix="' + i + '"><td>' + esc(x.cidade) + '</td><td class="cod">' + esc(codPlaca(x.placa)) + '</td><td>' + esc(x.placa) + '</td><td>' + esc(x.situacao) + '</td>' +
           '<td class="cod">' + esc(x.mot_cod == null ? '' : x.mot_cod) + '</td><td>' + esc(x.mot_nome) + '</td>' +
           '<td class="cod">' + esc(x.aj1_cod == null ? '' : x.aj1_cod) + '</td><td>' + esc(x.aj1_nome) + '</td>' +
-          '<td class="cod">' + esc(x.aj2_cod == null ? '' : x.aj2_cod) + '</td><td>' + esc(x.aj2_nome) + '</td>' +
+          '<td class="cod">' + esc(x.aj2_cod == null ? '' : x.aj2_cod) + '</td><td>' + esc(x.aj2_nome) + '</td>' + (tem3 ? '<td class="cod">' + esc(x.aj3_cod == null ? '' : x.aj3_cod) + '</td><td>' + esc(x.aj3_nome) + '</td>' : '') +
           '<td>' + esc(x.puxador) + '</td><td>' + esc(x.prazo) + '</td><td>' + dele.length + '</td><td' + (fora ? ' style="color:#b45f06;font-weight:700"' : '') + '>' + fora + '</td></tr>';
       }).join('') + '</table></div>' +
-      (linhas.length ? '' : '<p>Nenhuma equipe neste mês. ' + (ed ? 'Importe o Xadrez ou inclua as equipes.' : '') + '</p>') + '</div>';
+      (linhas.length ? '' : '<p>Nenhuma equipe neste mês. ' + (ed ? 'Comece com uma cópia, importe o Xadrez ou inclua as equipes.' : '') + '</p>' + (ed && modelo ? '<button class="btn principal" id="xCopiar">Copiar as equipes de ' + esc(R.nomeCompetencia(modelo)) + '</button>' : '')) + '</div>';
     ligarAbasXadrez();
     $('#selMesX').addEventListener('change', function () { S.xadrezMes = this.value; telaXadrez(); });
     function filtrarX() {
       var t = R.norm(S.xBusca || ''), n = 0;
       $$('.lista tr[data-ix]').forEach(function (tr) {
         var x = linhas[+tr.dataset.ix];
-        var txt = R.norm([x.cidade, x.placa, x.situacao, x.mot_cod, x.mot_nome, x.aj1_cod, x.aj1_nome, x.aj2_cod, x.aj2_nome, x.puxador].join(' '));
-        var codOk = /^\d+$/.test(t) && [x.mot_cod, x.aj1_cod, x.aj2_cod, codPlaca(x.placa) || null].some(function (c) { return c != null && Number(c) === Number(t); });
+        var txt = R.norm([x.cidade, x.placa, x.situacao, x.mot_cod, x.mot_nome, x.aj1_cod, x.aj1_nome, x.aj2_cod, x.aj2_nome, x.aj3_cod, x.aj3_nome, x.puxador].join(' '));
+        var codOk = /^\d+$/.test(t) && [x.mot_cod, x.aj1_cod, x.aj2_cod, x.aj3_cod, codPlaca(x.placa) || null].some(function (c) { return c != null && Number(c) === Number(t); });
         var ok = !t || codOk || (!/^\d+$/.test(t) && t.split(' ').every(function (p) { return txt.indexOf(p) >= 0; })) || (/^\d+$/.test(t) && t.length > 4 && txt.indexOf(t) >= 0);
         tr.hidden = !ok; if (ok) n++;
         tr.classList.toggle('achado', !!t && ok);
@@ -2791,16 +2794,239 @@
     filtrarX();
     if (ed) {
       $('#xNova').addEventListener('click', function () { formXadrez(null, mes, linhas); });
+      if ($('#xOrganizar')) $('#xOrganizar').addEventListener('click', function () { abrirOrganizar(mes); });
+      if ($('#xCopiar')) $('#xCopiar').addEventListener('click', function () { abrirOrganizar(mes, modelo); });
       $('#xImport').addEventListener('click', abrirImportar);
       $$('[data-ix]').forEach(function (tr) { tr.addEventListener('click', function () { formXadrez(linhas[+tr.dataset.ix], mes, linhas); }); });
     }
     $('#xExp').addEventListener('click', function () {
-      exportar('Xadrez ' + mes + '.xlsx', [{ nome: 'XADREZ ' + mes, cabecalho: ['CIDADE', 'PLACA', 'SITUAÇÃO', 'CÓD', 'MOTORISTA', 'CÓD', 'AJUDANTE 1', 'CÓD', 'AJUDANTE 2', 'PUXADOR', 'PRAZO', 'CÓD. PLACA'],
-        linhas: linhas.map(function (x) { return [x.cidade, x.placa, x.situacao, x.mot_cod, x.mot_nome, x.aj1_cod, x.aj1_nome, x.aj2_cod, x.aj2_nome, x.puxador, x.prazo, codPlaca(x.placa)]; }) }]);
+      exportar('Xadrez ' + mes + '.xlsx', [{ nome: 'XADREZ ' + mes, cabecalho: ['CIDADE', 'PLACA', 'SITUAÇÃO', 'CÓD', 'MOTORISTA', 'CÓD', 'AJUDANTE 1', 'CÓD', 'AJUDANTE 2', 'PUXADOR', 'PRAZO', 'CÓD. PLACA', 'CÓD', 'AJUDANTE 3'],
+        linhas: linhas.map(function (x) { return [x.cidade, x.placa, x.situacao, x.mot_cod, x.mot_nome, x.aj1_cod, x.aj1_nome, x.aj2_cod, x.aj2_nome, x.puxador, x.prazo, codPlaca(x.placa), x.aj3_cod, x.aj3_nome]; }) }]);
     });
   }
+  // ---------- organizar as equipes: rascunho do mês, nada muda até Salvar ----------
+  // resumo do Xadrez do mês, igual ao do servidor (xadrezAssinatura): diz se outra pessoa mudou no meio
+  function assinaXadrez(l) {
+    return l.map(function (x) {
+      return [x.cidade, x.placa, x.situacao].concat(['mot', 'aj1', 'aj2', 'aj3'].map(function (k) { return x[k + '_cod'] != null && x[k + '_cod'] !== '' ? Number(x[k + '_cod']) : x[k + '_nome'] ? '?' : ''; }), [x.puxador, x.prazo])
+        .map(function (v) { return String(v == null ? '' : v).trim(); }).join('|');
+    }).join('\n');
+  }
+  function xadrezDoMes(mes) { return S.dados.xadrez.filter(function (x) { return x.mes === mes; }); }
+  function gravarXadrez(mes, nova, base) {
+    return Api.salvarXadrez(mes, nova, base).then(function () {
+      S.dados.xadrez = S.dados.xadrez.filter(function (y) { return y.mes !== mes; }).concat(nova);
+      S.recarregar = true; recalcular();
+    });
+  }
+  function orgMudou() { return !!S.xOrg && assinaXadrez(S.xOrg.linhas) !== S.xOrg.inicio; }
+  window.addEventListener('beforeunload', function (ev) { if (orgMudou()) { ev.preventDefault(); ev.returnValue = ''; } });
+  function abrirOrganizar(mes, deMes) {
+    var base = xadrezDoMes(mes), l = (deMes ? xadrezDoMes(deMes) : base).map(function (x) { return Object.assign(copia(x), { mes: mes }); });
+    S.xOrg = { mes: mes, de: deMes || '', base: assinaXadrez(base), inicio: assinaXadrez(base), linhas: l, hist: [], sel: null, busca: '', buscaSem: '' };
+    telaOrganizar();
+  }
+  // quem está sem equipe: rodou nos últimos 45 dias ou estava no Xadrez, e não está em nenhuma equipe do rascunho
+  function semEquipe(O) {
+    var tem = {}, fora = {}, lim = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+    function tipo(k) { return k.indexOf('mot') === 0 ? 'mot' : 'aj'; }
+    O.linhas.forEach(function (x) { tem['placa' + R.normPlaca(x.placa)] = 1; ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (x[k + '_cod'] != null) tem[tipo(k) + x[k + '_cod']] = 1; }); });
+    function porPlaca(v, xad) { v = R.normPlaca(v || ''); if (!v || tem['placa' + v]) return; var p = fora['placa' + v] = fora['placa' + v] || { t: 'placa', cod: v, nome: v, mapas: 0, xad: false }; if (xad) p.xad = true; else p.mapas++; }
+    function por(t, cod, nome, xad) {
+      if (cod == null || cod === '' || tem[t + cod]) return;
+      var c = R.porCodigo(S.cad, Number(cod), t === 'mot' ? 'MOT' : 'AJ'); if (!c || /inativ|demit|deslig/i.test(c.status || '')) return;
+      var p = fora[t + cod] = fora[t + cod] || { t: t, cod: Number(cod), nome: c.nome, mapas: 0, xad: false }; if (xad) p.xad = true; else p.mapas++;
+    }
+    S.dados.xadrez.forEach(function (x) { porPlaca(x.placa, true); ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { por(tipo(k), x[k + '_cod'], x[k + '_nome'], true); }); });
+    var vistos = {};
+    S.dados.registros.concat((S.plan && S.plan.regs) || []).forEach(function (r) {
+      if (r.excluido || r.data < lim || vistos[r.id]) return; vistos[r.id] = 1; porPlaca(r.placa);
+      ['mot', 'aj1', 'aj2', 'aj3', 'aj4'].forEach(function (k) { por(tipo(k), r[k + '_cod'], r[k + '_nome']); });
+    });
+    var t = R.norm(O.buscaSem);
+    if (t) Object.keys(placas()).forEach(function (v) { if (!fora['placa' + v]) porPlaca(v, true); });
+    if (t) S.cad.lista.forEach(function (c) { // procurando: vale qualquer pessoa ativa do cadastro
+      var q = c.funcao === 'MOTORISTA' ? 'mot' : c.funcao === 'AJUDANTE' ? 'aj' : ''; if (q && !fora[q + c.cod]) { por(q, c.cod, c.nome, true); if (fora[q + c.cod]) fora[q + c.cod].xad = false; }
+    });
+    return Object.keys(fora).map(function (k) { return fora[k]; }).filter(function (p) { return !t || (/^\d+$/.test(t) ? Number(p.t === 'placa' ? codPlaca(p.cod) || NaN : p.cod) === Number(t) : R.norm(p.nome).indexOf(t) >= 0); })
+      .sort(function (a, b) { return a.nome < b.nome ? -1 : 1; });
+  }
+  function telaOrganizar() {
+    var O = S.xOrg, mesT = R.nomeCompetencia(O.mes), arrasta = null;
+    $('#conteudo').innerHTML = '<div class="pagina xo">' + abasXadrez() +
+      '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Quadro de equipes de ' + esc(mesT) + '</h2><p class="conf-ajuda">Cada cartão é uma equipe. Arraste a placa ou a pessoa para outro cartão, ou clique nela e depois no lugar novo. Em cima de alguém, os dois trocam. Também dá para digitar o código. Só este mês muda, e nada é gravado antes de <b>Salvar</b>.' + (O.de ? ' Começou como cópia de ' + esc(R.nomeCompetencia(O.de)) + '.' : '') + '</p></div>' +
+      '<div class="acoes"><button class="btn" id="oDesfazer">Desfazer</button><button class="btn" id="oSair">Cancelar</button><button class="btn principal" id="oSalvar">Salvar</button></div></div>' +
+      '<div class="xo-barra"><label class="f-caixa busca">' + icone('lupa') + '<input id="oBusca" placeholder="Achar código, placa, nome ou cidade…" value="' + esc(O.busca) + '"></label>' +
+      '<button class="btn pequeno" id="oNova">+ Equipe</button><label>Ordenar por <select id="oOrdem"><option value="">minha ordem</option><option value="cidade">Cidade</option><option value="placa">Placa</option><option value="codigo">Código da placa</option><option value="motorista">Motorista</option></select></label><button class="btn pequeno" id="oModo"></button><span id="oInfo" aria-live="polite"></span></div>' +
+      '<div class="xo-corpo"><div class="tabela-wrap"><table class="lista xo-tab"><thead><tr><th>Ordem</th><th>Cidade</th><th>Placa</th><th>Motorista</th><th>Ajudante 1</th><th>Ajudante 2</th><th>Ajudante 3</th><th>Situação</th><th></th></tr></thead><tbody></tbody></table></div>' +
+      '<aside class="xo-sem"><h3>Sem equipe</h3><input id="oSemBusca" placeholder="Nome, código ou placa…" aria-label="Procurar pessoa ou placa sem equipe" value="' + esc(O.buscaSem) + '"><div id="oSem"></div></aside></div>' +
+      '<datalist id="dlCidadesX">' + S.dados.xadrez.map(function (x) { return x.cidade; }).filter(function (c, i, l) { return c && l.indexOf(c) === i; }).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>';
+    ligarAbasXadrez();
+    var tb = $('.xo-tab tbody');
+    function tipoDe(k) { return k === 'placa' ? 'placa' : k === 'mot' ? 'mot' : 'aj'; }
+    function pega(i, k) { var x = O.linhas[i]; return k === 'placa' ? { placa: x.placa } : { cod: x[k + '_cod'] == null ? null : x[k + '_cod'], nome: x[k + '_nome'] || '' }; }
+    function poe(i, k, v) { var x = O.linhas[i]; if (k === 'placa') x.placa = v.placa || ''; else { x[k + '_cod'] = v.cod == null ? null : v.cod; x[k + '_nome'] = v.nome || ''; } }
+    function guarda() { O.hist.push(JSON.stringify(O.linhas)); if (O.hist.length > 60) O.hist.shift(); }
+    function celula(i, k, rot) {
+      var x = O.linhas[i], n = i + 1;
+      return '<td class="xo-pes" data-cel="' + k + '" data-rot="' + rot.charAt(0).toUpperCase() + rot.slice(1) + '"><input class="xo-cod' + (k === 'placa' ? ' placa' : '') + '" data-of="' + k + '"' + (k === 'placa' ? ' maxlength="8"' : ' inputmode="numeric" maxlength="5"') + ' aria-label="' + (k === 'placa' ? 'Placa ou código da placa' : 'Código do ' + rot) + ', equipe ' + n + '">' +
+        '<button type="button" class="xo-chip" draggable="true" data-chip="' + k + '"></button></td>';
+    }
+    function linhas() {
+      tb.innerHTML = O.linhas.map(function (x, i) {
+        return '<tr data-ol="' + i + '"><td class="xo-ord"><span class="xo-pega" draggable="true" title="Arraste para mudar a ordem" aria-hidden="true">⠿</span><input data-of="ordem" inputmode="numeric" maxlength="3" aria-label="Posição da equipe ' + (i + 1) + '"><button type="button" class="mini-btn" data-sobe aria-label="Subir a equipe ' + (i + 1) + '">↑</button><button type="button" class="mini-btn" data-desce aria-label="Descer a equipe ' + (i + 1) + '">↓</button></td>' +
+          '<td><input class="xo-cidade" data-of="cidade" list="dlCidadesX" aria-label="Cidade da equipe ' + (i + 1) + '"></td>' + celula(i, 'placa', 'placa') + celula(i, 'mot', 'motorista') + celula(i, 'aj1', 'ajudante 1') + celula(i, 'aj2', 'ajudante 2') + celula(i, 'aj3', 'ajudante 3') +
+          '<td><select data-of="situacao" aria-label="Situação da equipe ' + (i + 1) + '"><option value="OK">OK</option><option value="RESERVA">RESERVA</option></select></td><td><button type="button" class="mini-btn" data-tira aria-label="Tirar a equipe ' + (i + 1) + ' deste mês" title="Tirar a equipe deste mês">×</button></td></tr>';
+      }).join('');
+      pinta();
+    }
+    function repetidos() {
+      var c = {}; O.linhas.forEach(function (x) { ['placa', 'mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { var v = k === 'placa' ? R.normPlaca(x.placa) : x[k + '_cod']; if (v != null && v !== '') { v = tipoDe(k) + v; c[v] = (c[v] || 0) + 1; } }); });
+      return c;
+    }
+    // passa o rascunho para a tela sem refazer as linhas: quem está digitando não perde o campo
+    function pinta() {
+      var c = repetidos(), s = O.sel, t = R.norm(O.busca), num = /^\d+$/.test(t), vis = 0;
+      $$('tr[data-ol]', tb).forEach(function (tr) {
+        var i = +tr.dataset.ol, x = O.linhas[i], ac = document.activeElement;
+        $$('[data-of]', tr).forEach(function (f) {
+          var k = f.dataset.of; if (f === ac && f.dataset.mexeu) return;
+          f.value = k === 'ordem' ? i + 1 : /^(mot|aj1|aj2|aj3)$/.test(k) ? (x[k + '_cod'] == null ? '' : x[k + '_cod']) : k === 'situacao' ? (x.situacao === 'RESERVA' ? 'RESERVA' : 'OK') : x[k] || '';
+        });
+        $$('[data-chip]', tr).forEach(function (b) {
+          var k = b.dataset.chip, v = pega(i, k), chave = tipoDe(k) + (k === 'placa' ? R.normPlaca(v.placa || '') : v.cod), rep = c[chave] > 1;
+          b.textContent = k === 'placa' ? (v.placa ? (codPlaca(v.placa) ? 'cód. ' + codPlaca(v.placa) : 'sem código') : 'sem placa') : v.nome || (v.cod != null ? 'cód. ' + v.cod : 'vazio');
+          b.className = 'xo-chip' + (k === 'placa' ? ' placa' : '') + (k !== 'placa' && !v.nome && v.cod == null ? ' vazio' : '') + (rep ? ' rep' : '') + (s && s.i === i && s.k === k ? ' sel' : s && s.t === tipoDe(k) ? ' alvo' : '');
+          b.title = rep ? (k === 'placa' ? 'Esta placa está em ' : 'Está em ') + c[chave] + ' equipes' : 'Clique e depois clique em outro para trocar';
+        });
+        var txt = R.norm([x.cidade, x.placa, x.mot_nome, x.aj1_nome, x.aj2_nome, x.aj3_nome].join(' '));
+        var ok = !t || (num ? [x.mot_cod, x.aj1_cod, x.aj2_cod, x.aj3_cod, codPlaca(x.placa) || null].some(function (v) { return v != null && Number(v) === Number(t); }) : t.split(' ').every(function (p) { return txt.indexOf(p) >= 0; }));
+        tr.hidden = !ok; if (ok) vis++;
+      });
+      var nr = Object.keys(c).filter(function (k) { return c[k] > 1; }).length, mudou = orgMudou();
+      $('#oInfo').innerHTML = '<b>' + (t ? vis + ' de ' : '') + O.linhas.length + '</b> equipes' + (nr ? ' · <span class="conf-erro-txt">' + nr + (nr === 1 ? ' repetido' : ' repetidos') + ' em mais de uma equipe (em vermelho)</span>' : '') + (mudou ? ' · <b>alterações não salvas</b>' : '');
+      $('#oSalvar').disabled = !mudou || O.gravando; $('#oSalvar').textContent = O.gravando ? 'Salvando…' : 'Salvar'; $('#oDesfazer').disabled = !O.hist.length || O.gravando;
+      var sem = semEquipe(O);
+      if (s && s.i >= 0) O.aba = s.t;
+      var gs = [['mot', 'Motoristas'], ['aj', 'Ajudantes'], ['placa', 'Placas']];
+      $('#oSem').innerHTML = (O.buscaSem ? '' : '<div class="xo-abas">' + gs.map(function (g) { return '<button type="button" data-sab="' + g[0] + '"' + ((O.aba || 'mot') === g[0] ? ' class="ativo" aria-pressed="true"' : '') + '>' + g[1] + '</button>'; }).join('') + '</div>') +
+        gs.filter(function (g) { return O.buscaSem || g[0] === (O.aba || 'mot'); }).map(function (g) {
+        var l = sem.filter(function (p) { return p.t === g[0]; }), corte = l.slice(0, 80);
+        return '<h4>' + g[1] + ' (' + l.length + ')</h4>' + (corte.map(function (p) {
+          return '<button type="button" class="xo-chip' + (s && s.i === -1 && s.t === p.t && s.cod === p.cod ? ' sel' : '') + '" draggable="true" data-sem="' + p.t + '|' + p.cod + '"><b>' + (p.t === 'placa' ? esc(p.cod) : p.cod) + '</b> ' + (p.t === 'placa' ? (codPlaca(p.cod) ? 'cód. ' + codPlaca(p.cod) : '') : esc(p.nome)) + (p.mapas ? '<small>' + p.mapas + (p.mapas === 1 ? ' mapa' : ' mapas') + ' em 45 dias</small>' : '') + '</button>'; }).join('') || '<p class="conf-ajuda">' + (O.buscaSem ? 'Ninguém com essa busca.' : 'Ninguém.') + '</p>') + (l.length > 80 ? '<p class="conf-ajuda">Mais ' + (l.length - 80) + '. Use a busca.</p>' : '');
+      }).join('') + (s && s.i >= 0 ? '<button type="button" class="btn pequeno" id="oSolta">Deixar sem equipe</button>' : '');
+      if ($('#oSolta')) $('#oSolta').addEventListener('click', function () { solta(O.sel); });
+    }
+    function nomeSem(cod, t) { var c = R.porCodigo(S.cad, cod, t === 'mot' ? 'MOT' : 'AJ'); return c ? c.nome : ''; }
+    function troca(a, b) { // a: quem foi pego; b: lugar { i, k }
+      O.sel = null; if (a.t !== tipoDe(b.k) || (a.i === b.i && a.k === b.k)) { pinta(); return; }
+      guarda(); var la = a.i >= 0 ? pega(a.i, a.k) : a.t === 'placa' ? { placa: a.cod } : { cod: a.cod, nome: nomeSem(a.cod, a.t) }, lb = pega(b.i, b.k);
+      poe(b.i, b.k, la); if (a.i >= 0) poe(a.i, a.k, lb);
+      pinta();
+    }
+    function solta(a) { O.sel = null; if (!a || a.i < 0) { pinta(); return; } guarda(); poe(a.i, a.k, {}); pinta(); }
+    // solto no cartão, fora de um lugar certo: placa e motorista trocam; ajudante vai para o primeiro lugar vazio
+    function noCartao(a, i) {
+      if (a.i === i) return; if (a.t !== 'aj') { troca(a, { i: i, k: a.t }); return; }
+      var x = O.linhas[i], k = ['aj1', 'aj2', 'aj3'].filter(function (q) { return x[q + '_cod'] == null && !x[q + '_nome']; })[0];
+      if (k) troca(a, { i: i, k: k }); else aviso('Esta equipe já tem 3 ajudantes. Solte em cima de quem vai sair.', 'erro');
+    }
+    function lerSem(b) { var q = b.dataset.sem.split('|'); return { i: -1, t: q[0], cod: q[0] === 'placa' ? q[1] : Number(q[1]) }; }
+    function modo() { $('.xo-tab').classList.toggle('quadro', S.xModo !== 'lista'); $('#oModo').textContent = S.xModo === 'lista' ? 'Ver em quadro' : 'Ver em lista'; }
+    function move(de, para) {
+      para = Math.max(0, Math.min(O.linhas.length - 1, para)); if (de === para) { pinta(); return; }
+      guarda(); O.sel = null; O.linhas.splice(para, 0, O.linhas.splice(de, 1)[0]); linhas();
+      var tr = $('tr[data-ol="' + para + '"]', tb); if (tr) tr.classList.add('achado');
+    }
+    function vizinha(i, passo) { for (var j = i + passo; j >= 0 && j < O.linhas.length; j += passo) if (!$('tr[data-ol="' + j + '"]', tb).hidden) return j; return i; }
+    function lugar(el) { var tr = el.closest('tr'), k = el.closest('[data-cel]').dataset.cel; return { i: +tr.dataset.ol, k: k, t: tipoDe(k) }; }
+    tb.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button'), tr = ev.target.closest('tr'); if (!b || !tr) return;
+      var i = +tr.dataset.ol;
+      if (b.dataset.chip) { var l = lugar(b), s = O.sel; if (s && s.t === l.t) { troca(s, l); return; } O.sel = l; pinta(); return; }
+      if ('sobe' in b.dataset || 'desce' in b.dataset) { var q = 'sobe' in b.dataset ? 'sobe' : 'desce', p = vizinha(i, q === 'sobe' ? -1 : 1); move(i, p); var f = $('tr[data-ol="' + p + '"] [data-' + q + ']', tb); if (f) f.focus(); return; }
+      if ('tira' in b.dataset) { guarda(); O.sel = null; O.linhas.splice(i, 1); linhas(); }
+    });
+    tb.addEventListener('input', function (ev) { ev.target.dataset.mexeu = '1'; });
+    tb.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target.matches('input')) { ev.preventDefault(); ev.target.blur(); } });
+    tb.addEventListener('change', function (ev) {
+      var f = ev.target, k = f.dataset.of, i = +f.closest('tr').dataset.ol, x = O.linhas[i], v = f.value.trim(), n = v.replace(/\D/g, ''); delete f.dataset.mexeu;
+      if (k === 'ordem') { if (n) { move(i, Number(n) - 1); return; } pinta(); return; }
+      if (k === 'placa') { var lp = lerPlaca(v); if (/^\d{1,4}$/.test(lp)) { aviso('Não achei a placa do código ' + lp + '.', 'erro'); f.value = x.placa || ''; return; } guarda(); x.placa = lp; f.value = lp; }
+      else if (k === 'cidade' || k === 'situacao') { guarda(); x[k] = v; }
+      else {
+        var c = n ? R.porCodigo(S.cad, Number(n), k === 'mot' ? 'MOT' : 'AJ') : null;
+        if (n && !c) { aviso('Código ' + n + ' não está no cadastro de ' + (k === 'mot' ? 'motoristas' : 'ajudantes') + '.', 'erro'); f.value = x[k + '_cod'] == null ? '' : x[k + '_cod']; return; }
+        guarda(); poe(i, k, c || {});
+      }
+      pinta();
+    });
+    // arrastar: pessoa ou placa sobre outra troca; o ⠿ muda a ordem da equipe
+    var pag = $('.xo');
+    pag.addEventListener('dragstart', function (ev) {
+      var e = ev.target.closest('[data-chip],[data-sem],.xo-pega'); if (!e) return;
+      if (e.dataset.sem) arrasta = lerSem(e); else arrasta = e.dataset.chip ? lugar(e) : { linha: +e.closest('tr').dataset.ol };
+      ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', e.textContent);
+    });
+    function alvo(ev) {
+      if (!arrasta) return null; var tr = ev.target.closest('tr[data-ol]');
+      if (arrasta.linha != null) return tr;
+      var cel = tr && ev.target.closest('[data-cel]'); if (cel && tipoDe(cel.dataset.cel) === arrasta.t) return cel; if (tr) return tr;
+      return arrasta.i >= 0 ? ev.target.closest('.xo-sem') : null;
+    }
+    function limpaAlvo() { $$('.xo-sobre').forEach(function (e) { e.classList.remove('xo-sobre'); }); }
+    pag.addEventListener('dragover', function (ev) { var a = alvo(ev); limpaAlvo(); if (a) { ev.preventDefault(); a.classList.add('xo-sobre'); } });
+    pag.addEventListener('drop', function (ev) {
+      var a = alvo(ev), q = arrasta; arrasta = null; limpaAlvo(); if (!a) return; ev.preventDefault();
+      if (q.linha != null) move(q.linha, +a.dataset.ol); else if (a.classList.contains('xo-sem')) solta(q); else if (a.dataset.ol) noCartao(q, +a.dataset.ol); else troca(q, lugar(a));
+    });
+    pag.addEventListener('dragend', function () { arrasta = null; limpaAlvo(); });
+    $('#oSem').addEventListener('click', function (ev) {
+      var ab = ev.target.closest('[data-sab]'); if (ab) { O.aba = ab.dataset.sab; O.sel = null; pinta(); return; }
+      var b = ev.target.closest('[data-sem]'); if (!b) return; var s = O.sel, n = lerSem(b);
+      if (s && s.i >= 0 && s.t === n.t) { troca(n, s); return; }
+      O.sel = s && s.i === -1 && s.cod === n.cod && s.t === n.t ? null : n; pinta();
+    });
+    $('#oModo').addEventListener('click', function () { S.xModo = S.xModo === 'lista' ? 'quadro' : 'lista'; modo(); }); modo();
+    $('#oBusca').addEventListener('input', function () { O.busca = this.value; pinta(); });
+    $('#oSemBusca').addEventListener('input', function () { O.buscaSem = this.value; pinta(); });
+    $('#oOrdem').addEventListener('change', function () {
+      var k = this.value; if (!k) return;
+      function v(x) { return k === 'cidade' ? R.norm(x.cidade) + ' ' + x.placa : k === 'placa' ? String(x.placa) : k === 'codigo' ? ('0000' + (codPlaca(x.placa) || '9999')).slice(-4) : R.norm(x.mot_nome) || 'ZZZ'; }
+      guarda(); O.sel = null; O.linhas = O.linhas.map(function (x, i) { return [v(x), i, x]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]; }).map(function (a) { return a[2]; });
+      this.value = ''; linhas();
+    });
+    $('#oNova').addEventListener('click', function () {
+      guarda(); O.sel = null; O.busca = ''; $('#oBusca').value = '';
+      O.linhas.unshift({ mes: O.mes, cidade: '', placa: '', situacao: 'OK', mot_cod: null, mot_nome: '', aj1_cod: null, aj1_nome: '', aj2_cod: null, aj2_nome: '', aj3_cod: null, aj3_nome: '', puxador: '', prazo: '' });
+      linhas(); $('[data-of="cidade"]', tb).focus();
+    });
+    $('#oDesfazer').addEventListener('click', function () { if (!O.hist.length) return; O.linhas = JSON.parse(O.hist.pop()); O.sel = null; linhas(); });
+    $('#oSair').addEventListener('click', function () {
+      function sai() { S.xOrg = null; telaXadrez(); }
+      if (!orgMudou()) { sai(); return; }
+      confirmar('Sair sem salvar? As mudanças feitas nas equipes de ' + mesT + ' serão perdidas.', 'Sair sem salvar').then(function (ok) { if (ok) sai(); });
+    });
+    $('#oSalvar').addEventListener('click', function () {
+      if (O.gravando) return;
+      var i = O.linhas.map(function (x) { return !x.placa; }).indexOf(true);
+      if (i >= 0) { O.busca = ''; $('#oBusca').value = ''; pinta(); aviso('Falta a placa da equipe ' + (i + 1) + '.', 'erro'); $('tr[data-ol="' + i + '"] [data-of="placa"]', tb).focus(); return; }
+      (function envia(base) {
+        O.gravando = true; pinta(); var nova = O.linhas.map(copia), rep = repetidos(), nr = Object.keys(rep).filter(function (k) { return rep[k] > 1; }).length;
+        gravarXadrez(O.mes, nova, base).then(function () {
+          S.xOrg = null; S.xadrezMes = O.mes; if (S.tela === 'xadrez') telaXadrez();
+          aviso('Equipes de ' + mesT + ' salvas.' + (nr ? ' Confira: ' + nr + ' em mais de uma equipe.' : ''), 'ok');
+        }).catch(function (e) {
+          O.gravando = false; if (S.xOrg === O && S.tela === 'xadrez' && $('#oSalvar')) pinta();
+          if (!/mudou o Xadrez/.test(e.message)) { falhou(e); return; }
+          confirmar(e.message + ' Se você gravar, vale a sua organização e a da outra pessoa é trocada.', 'Gravar a minha').then(function (ok) { if (ok) envia(null); });
+        });
+      })(O.base);
+    });
+    linhas();
+  }
   function formXadrez(x0, mes, linhasMes) {
-    var x = x0 ? copia(x0) : { mes: mes, cidade: '', placa: '', situacao: 'OK', mot_cod: null, mot_nome: '', aj1_cod: null, aj1_nome: '', aj2_cod: null, aj2_nome: '', puxador: '', prazo: '' };
+    var x = x0 ? copia(x0) : { mes: mes, cidade: '', placa: '', situacao: 'OK', mot_cod: null, mot_nome: '', aj1_cod: null, aj1_nome: '', aj2_cod: null, aj2_nome: '', aj3_cod: null, aj3_nome: '', puxador: '', prazo: '' };
     function cp(k, rot, lista) {
       return '<div class="campo c1 cod-campo"><label>Cód.</label><input data-x="' + k + '_cod" value="' + esc(x[k + '_cod'] == null ? '' : x[k + '_cod']) + '"></div>' +
         '<div class="campo c5"><label>' + rot + '</label><input data-x="' + k + '_nome" list="' + lista + '" value="' + esc(x[k + '_nome']) + '"></div>';
@@ -2810,7 +3036,7 @@
       '<div class="campo"><label>Cidade</label><input data-x="cidade" value="' + esc(x.cidade) + '"></div>' +
       '<div class="campo"><label>Placa *</label><input data-x="placa" value="' + esc(x.placa) + '"></div>' +
       '<div class="campo"><label>Situação</label><select data-x="situacao"><option>OK</option><option' + (x.situacao === 'RESERVA' ? ' selected' : '') + '>RESERVA</option></select></div>' +
-      cp('mot', 'Motorista', 'dlMotoristas') + cp('aj1', 'Ajudante 1', 'dlAjudantes') + cp('aj2', 'Ajudante 2', 'dlAjudantes') +
+      cp('mot', 'Motorista', 'dlMotoristas') + cp('aj1', 'Ajudante 1', 'dlAjudantes') + cp('aj2', 'Ajudante 2', 'dlAjudantes') + cp('aj3', 'Ajudante 3', 'dlAjudantes') +
       '<div class="campo c4"><label>Puxador</label><input data-x="puxador" list="dlPuxadores" value="' + esc(x.puxador) + '"></div>' +
       '<div class="campo"><label>Prazo</label><input data-x="prazo" value="' + esc(x.prazo) + '" placeholder="D+2"></div></div>',
       (x0 ? '<button class="btn perigo" id="xExcluir" style="margin-right:auto">Excluir</button>' : '') +
@@ -2830,9 +3056,8 @@
       });
     });
     function gravar(nova) {
-      return Api.salvarXadrez(mes, nova).then(function () {
-        S.dados.xadrez = S.dados.xadrez.filter(function (y) { return y.mes !== mes; }).concat(nova);
-        S.recarregar = true; recalcular(); fecharModal(); telaXadrez(); aviso('Xadrez salvo.', 'ok');
+      return gravarXadrez(mes, nova, assinaXadrez(linhasMes)).then(function () {
+        fecharModal(); telaXadrez(); aviso('Xadrez salvo.', 'ok');
       }).catch(falhou);
     }
     $('#xSalvar').addEventListener('click', function () {
@@ -2841,7 +3066,7 @@
         x[k] = /_cod$/.test(k) ? (v.replace(/\D/g, '') ? Number(v.replace(/\D/g, '')) : null) : (k === 'placa' ? lerPlaca(v) : (/_nome$/.test(k) ? R.norm(v) : v.trim()));
       });
       if (!x.placa || /^\d{1,4}$/.test(x.placa)) { $('#errosForm').innerHTML = '<div class="erros-form">' + (x.placa ? 'Não achei a placa do código ' + esc(x.placa) + '.' : 'Informe a placa.') + '</div>'; return; }
-      var nova = linhasMes.filter(function (y) { return y !== x0; }).concat([x]);
+      var nova = x0 ? linhasMes.map(function (y) { return y === x0 ? x : y; }) : linhasMes.concat([x]);
       gravar(nova);
     });
     if ($('#xExcluir')) $('#xExcluir').addEventListener('click', function () {
@@ -3271,7 +3496,7 @@
       c.dados = d; c.erro = ''; recalcularConferencia(); acertarDatas(); marcarPromax();
       var mudou = guardarPlacas(d.placas);
       if (S.tela === 'rotina' && !S.editando && $('#gradeWrap')) desenharGrade(); // códigos das placas e avisos conferidos com a 03.11.29
-      if (S.tela === 'xadrez' && (mudou || S.xAba === 'placas') && [$('#xBusca'), $('#plBusca')].indexOf(document.activeElement) < 0) telaXadrez();
+      if (S.tela === 'xadrez' && (S.xAba === 'placas' || (mudou && !S.xOrg)) && [$('#xBusca'), $('#plBusca')].indexOf(document.activeElement) < 0) telaXadrez();
       if (S.tela === 'individual' && $('#iForm')) { // digitando: não redesenha a tela, só o mapa buscado
         if ($('#iForm').contains(document.activeElement) || $('#iMapaForm').contains(document.activeElement)) mostrarMapaInd(); else telaIndividual();
       }
@@ -3643,13 +3868,14 @@
       var cod = b.pxAjs[i], c = cod ? R.porCodigo(S.cad, cod, 'AJ') : null;
       r[k + '_cod'] = cod || null; r[k + '_nome'] = c ? c.nome : '';
     });
-    r.auto = false; lancPlaca(r); // ajudantes confirmados no Promax: o Xadrez não mexe
+    r.aj3_cod = null; r.aj3_nome = ''; r.auto = false; lancPlaca(r); // ajudantes confirmados no Promax: o Xadrez não mexe
     return true;
   }
   function lancEquipe(r) {
     var x = LC.equipe(S.dados.xadrez, r.mot_cod, r.data);
     r.aj1_cod = x && x.aj1_cod != null ? x.aj1_cod : null; r.aj1_nome = (x && x.aj1_nome) || '';
     r.aj2_cod = x && x.aj2_cod != null ? x.aj2_cod : null; r.aj2_nome = (x && x.aj2_nome) || '';
+    r.aj3_cod = x && x.aj3_cod != null ? x.aj3_cod : null; r.aj3_nome = (x && x.aj3_nome) || '';
     r.semXadrez = !x; r.auto = true;
     lancPlaca(r);
   }
@@ -3949,7 +4175,7 @@
     function codNome(cod, nome) { return '<b>' + esc(cod) + '</b> - ' + esc(nome); }
     function ajudantesTxt(b, c) {
       var r = { mot_cod: c.cod, data: (b && b.data) || iD.value, placa: '-' }, px = lancEquipePromax(r, b); if (!px) lancEquipe(r);
-      var l = ['aj1', 'aj2'].filter(function (k) { return r[k + '_cod'] != null; }).map(function (k) { return codNome(r[k + '_cod'], r[k + '_nome'] || '(fora do cadastro)'); });
+      var l = ['aj1', 'aj2', 'aj3'].filter(function (k) { return r[k + '_cod'] != null; }).map(function (k) { return codNome(r[k + '_cod'], r[k + '_nome'] || '(fora do cadastro)'); });
       return '<br>' + (l.join('<br>') || 'Sem ajudante') + ' <small>(' + (px ? '03.11.29' : 'Xadrez') + ')</small>';
     }
     // mapa já lançado sem PROMAX: um clique marca na linha que já está na planilha, sem lançar de novo
@@ -3981,7 +4207,7 @@
     function cartaoXadrez(cod, data) {
       var x = LC.equipe(S.dados.xadrez, cod, data), c = R.porCodigo(S.cad, Number(cod), 'MOT'), nome = (c && c.nome) || (x && x.mot_nome) || '';
       if (!c && !x) return '';
-      var aj = !x ? [] : ['aj1', 'aj2'].filter(function (k) { return x[k + '_cod'] != null || x[k + '_nome']; }).map(function (k) {
+      var aj = !x ? [] : ['aj1', 'aj2', 'aj3'].filter(function (k) { return x[k + '_cod'] != null || x[k + '_nome']; }).map(function (k) {
         var a = x[k + '_cod'] != null ? R.porCodigo(S.cad, x[k + '_cod'], 'AJ') : null; return codNome(x[k + '_cod'] == null ? 'sem código' : x[k + '_cod'], (a && a.nome) || x[k + '_nome'] || ''); });
       return '<div class="lc-xadrez"><small>Xadrez' + (x && x.mes ? ' de ' + esc(R.nomeCompetencia(x.mes)) : '') + ' · só para ver</small>Motorista: ' + codNome(cod, nome) + '<br>' +
         (!x ? 'Este motorista não está no Xadrez.' : (aj.map(function (a, i) { return 'Ajudante ' + (i + 1) + ': ' + a; }).join('<br>') || 'Sem ajudante no Xadrez') + (x.placa ? '<br>Placa: <b>' + esc(R.normPlaca(x.placa)) + '</b>' : '')) + '</div>';
@@ -4977,7 +5203,7 @@
     if (I.tratadas) naLista = peds;
     var prob = ms.filter(function (x) { return temErroR(x.r); }), px = ms.filter(function (x) { return x.r.promax !== 'OK'; }).length;
     var xad = S.dados.xadrez.filter(function (x) { return x.mes === S.comp; }).filter(function (x) {
-      return pes.funcao === 'MOTORISTA' ? x.mot_cod === pes.cod : [x.aj1_cod, x.aj2_cod].indexOf(pes.cod) >= 0;
+      return pes.funcao === 'MOTORISTA' ? x.mot_cod === pes.cod : [x.aj1_cod, x.aj2_cod, x.aj3_cod].indexOf(pes.cod) >= 0;
     });
     function n1(v) { return v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
     function tops(l) { return l.length ? l.map(function (x) { return esc(x.nome) + ' (' + x.n + ')'; }).join('<br>') : '—'; }
@@ -4990,7 +5216,7 @@
       '<div class="duas-colunas"><div class="bloco"><h3>Desempenho</h3><table class="ind-tab"><tr><th>Mapas por dia trabalhado</th><td>' + n1(z.porDia) + '</td></tr>' +
       '<tr><th>Comparado com a média</th><td>' + (z.mapas && z.media ? (z.mapas >= z.media ? n1(z.mapas - z.media) + ' mapa(s) acima' : n1(z.media - z.mapas) + ' mapa(s) abaixo') : '—') + '</td></tr>' +
       '<tr><th>Quem mais trabalhou junto</th><td>' + tops(z.colegas) + '</td></tr><tr><th>Placas mais usadas</th><td>' + tops(z.placas) + '</td></tr>' +
-      '<tr><th>Equipe no Xadrez</th><td>' + (xad.length ? xad.map(function (x) { return esc([x.placa, codPlaca(x.placa), x.cidade].filter(Boolean).join(' · ')) + '<br><small>' + esc([x.mot_nome, x.aj1_nome, x.aj2_nome].filter(Boolean).join(', ')) + '</small>'; }).join('<br>') : 'Não está no Xadrez de ' + esc(R.nomeCompetencia(S.comp))) + '</td></tr></table></div>' +
+      '<tr><th>Equipe no Xadrez</th><td>' + (xad.length ? xad.map(function (x) { return esc([x.placa, codPlaca(x.placa), x.cidade].filter(Boolean).join(' · ')) + '<br><small>' + esc([x.mot_nome, x.aj1_nome, x.aj2_nome, x.aj3_nome].filter(Boolean).join(', ')) + '</small>'; }).join('<br>') : 'Não está no Xadrez de ' + esc(R.nomeCompetencia(S.comp))) + '</td></tr></table></div>' +
       '<div class="bloco"><h3>Pendências</h3><p>PROMAX pendente em <b>' + px + '</b> de ' + z.mapas + ' mapas.</p>' + (prob.length ? '<ul class="alertas ind-pend">' + prob.map(function (x) {
         return '<li class="erro" data-abrir="' + esc(x.r.id) + '"><b>Mapa ' + esc(x.r.mapa) + ' · ' + R.dataBR(x.r.data) + '</b>' + esc(pendenciasDe(x.r)) +
           (podeEditar(x.r.data) ? '<div class="ind-acoes"><button type="button" class="btn pequeno principal" data-editar="' + esc(x.r.id) + '">Editar linha</button>' + (oculto(x.r) ? '' : ' <button type="button" class="btn pequeno" data-resolver="' + esc(x.r.id) + '">✓ Resolvido</button>') + '</div>' : '') + '</li>';

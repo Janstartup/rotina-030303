@@ -810,3 +810,55 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .lc-botoes:empty { display: none; }
 .lc-xadrez { margin-top: 6px; padding: 8px 12px; border: 1px dashed #93b4e8; border-radius: 9px; background: #eef4ff; font-size: 13px; line-height: 1.5; color: #1f2937; }
 .lc-xadrez small { display: block; font-weight: 700; color: var(--azul-forte); }
+
+/* Xadrez: organizar as equipes */
+.xo-barra { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+.xo-barra .busca { min-width: 260px; }
+.xo-corpo { display: flex; gap: 14px; align-items: flex-start; }
+.xo-corpo .tabela-wrap { flex: 1 1 auto; min-width: 0; max-height: 72vh; overflow: auto; }
+.xo-tab td { vertical-align: middle; padding: 4px 5px; }
+.lista.xo-tab th { padding-left: 5px; padding-right: 5px; }
+.xo-tab input, .xo-tab select, .xo-sem input { font: 13px var(--fonte); border: 1px solid #cfd6df; border-radius: 6px; padding: 4px 6px; background: #fff; }
+.xo-ord { white-space: nowrap; }
+.xo-ord input { width: 32px; text-align: center; margin-right: 2px; }
+.xo-pega { cursor: grab; color: #6b7280; padding: 4px 2px; font-size: 16px; }
+.xo-tab .xo-cidade { width: 112px; font-size: 12px; }
+.xo-tab select { padding: 4px 2px; font-size: 12px; }
+.xo-pes { white-space: nowrap; }
+.xo-tab .xo-cod { padding: 4px 2px; }
+.xo-cod { width: 42px; font-weight: 700; text-align: center; margin-right: 4px; }
+.xo-tab .xo-cod { background: #eef7e8; }
+.xo-tab .xo-cod.placa { width: 78px; }
+.xo-chip { display: inline-block; vertical-align: middle; width: 118px; white-space: normal; text-align: left; font: 11.5px/1.25 var(--fonte); color: #1f2937; background: #f3f6fb; border: 1px solid #cfd6df; border-radius: 8px; padding: 4px 6px; cursor: grab; }
+.xo-chip.placa { display: block; width: 78px; box-sizing: border-box; margin-top: 3px; padding: 2px 6px; }
+.xo-chip.vazio { color: #6b7280; border-style: dashed; background: #fff; }
+.xo-chip:hover, .xo-chip.alvo { border-color: #7ea2ea; }
+.xo-chip.rep { background: #fde8e8; border-color: #e58a8a; color: #9b1c1c; }
+.xo-chip.sel { background: var(--azul-forte); border-color: var(--azul-forte); color: #fff; }
+.xo-sobre, .lista tr.xo-sobre td { background: #dbe8ff; }
+.xo-sem { flex: 0 0 200px; border: 1px solid #d5dbe3; border-radius: 10px; padding: 10px; background: #fff; }
+.xo-sem h3 { margin: 0 0 6px; font-size: 15px; }
+.xo-sem h4 { margin: 10px 0 4px; font-size: 13px; }
+.xo-sem input { width: 100%; box-sizing: border-box; }
+.xo-sem .xo-chip { width: 100%; margin-bottom: 4px; }
+.xo-sem .xo-chip small { display: block; opacity: .8; }
+#oSem { max-height: 62vh; overflow: auto; }
+@media (max-width: 1100px) { .xo-corpo { flex-direction: column; } .xo-corpo .tabela-wrap { width: 100%; } .xo-sem { flex: none; width: 100%; box-sizing: border-box; } #oSem { max-height: 40vh; } }
+/* quadro: a mesma tabela, com um cartão por equipe */
+.xo-tab.quadro { display: block; width: auto; background: none; }
+.xo-corpo .tabela-wrap:has(.quadro) { background: #eceff4; padding: 10px; box-sizing: border-box; }
+.xo-tab.quadro thead { display: none; }
+.xo-tab.quadro tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.xo-tab.quadro tr[data-ol]:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; background: #fff; border: 1px solid #d5dbe3; border-radius: 10px; padding: 6px; box-shadow: 0 1px 2px rgba(16, 24, 40, .08); }
+.xo-tab.quadro tr.xo-sobre { outline: 2px solid var(--azul-forte); }
+.xo-tab.quadro td { border: 0; background: none; padding: 3px; }
+.xo-tab.quadro td:nth-child(2) { flex: 1; min-width: 0; }
+.xo-tab.quadro .xo-cidade { width: 100%; box-sizing: border-box; }
+.xo-tab.quadro .xo-pes { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; border-radius: 8px; }
+.xo-tab.quadro .xo-pes::before { content: attr(data-rot); flex: 0 0 100%; font-size: 11px; color: #55606e; margin-bottom: 1px; }
+.xo-tab.quadro .xo-pes .xo-chip { flex: 1; width: auto; min-width: 0; min-height: 27px; margin: 0; }
+.xo-tab.quadro td.xo-sobre { background: #cfe0ff; }
+.xo-tab.quadro td:nth-last-child(2) { flex: 1; }
+.xo-abas { display: flex; margin-top: 8px; border: 1px solid #cfd6df; border-radius: 8px; overflow: hidden; }
+.xo-abas button { flex: 1; font: 600 11px var(--fonte); padding: 6px 2px; border: 0; background: #fff; color: #44505f; cursor: pointer; }
+.xo-abas button.ativo { background: #dbe8ff; color: var(--azul-forte); }
