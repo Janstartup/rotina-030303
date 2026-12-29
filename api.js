@@ -406,6 +406,8 @@
     lancarMapas: function () { throw new Error('Adicionar à Planilha Operacional funciona só com a planilha ligada.'); },
     remSalvarCaixas: function () { throw new Error('A remuneração funciona só com a planilha ligada.'); },
     remSalvarPessoa: function () { throw new Error('A remuneração funciona só com a planilha ligada.'); },
+    remSalvarRecolhas: function () { throw new Error('A remuneração funciona só com a planilha ligada.'); },
+    remExcluirRecolha: function () { throw new Error('A remuneração funciona só com a planilha ligada.'); },
     remSalvarMetas: function () { throw new Error('A remuneração funciona só com a planilha ligada.'); },
     resetarDemo: function () { apagar(CHAVE_DB); cacheDb = null; return true; }
   };
@@ -554,6 +556,8 @@
     remImportar: function (d) { return chamar('remImportar', d); },
     remSalvarCaixas: function (mapa, caixas) { return chamar('remSalvarCaixas', { mapa: mapa, caixas: caixas }); },
     remSalvarPessoa: function (p) { return chamar('remSalvarPessoa', p); },
+    remSalvarRecolhas: function (l) { return chamar('remSalvarRecolhas', { itens: l }); },
+    remExcluirRecolha: function (id) { return chamar('remExcluirRecolha', { id: id }); },
     remSalvarMetas: function (m) { return chamar('remSalvarMetas', m); },
     puxadorFicha: function (cod, nome) { return chamar('puxadorFicha', { cod: cod, nome: nome }); },
     resetarDemo: function () { return Promise.resolve(false); }
