@@ -10,7 +10,7 @@
 (function (raiz) {
   'use strict';
   var R = raiz.Regras;
-  var SLOTS = ['mot', 'aj1', 'aj2', 'aj3'], ROT = { mot: 'Motorista', aj1: 'Ajudante 1', aj2: 'Ajudante 2', aj3: 'Ajudante 3' };
+  var SLOTS = ['mot', 'aj1', 'aj2', 'aj3', 'mot2'], ROT = { mot: 'Motorista', mot2: 'Motorista 2', aj1: 'Ajudante 1', aj2: 'Ajudante 2', aj3: 'Ajudante 3' };
   function chaveMapa(m) { var s = String(m == null ? '' : m).replace(/\D/g, ''); return s ? String(Number(s)) : ''; }
   function qt(v) { return v === '' || v == null ? 0 : Number(v) || 0; }
 
@@ -40,16 +40,24 @@
   // LEITURA DA CONVERSA
   // =====================================================================
   function hash(s) { var a = 5381, b = 52711; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); a = (a * 33 ^ c) >>> 0; b = (b * 31 + c) >>> 0; } return a.toString(36) + b.toString(36); }
-  // Android: "24/12/2026 08:15 - Nome: texto". iPhone: "[24/12/2026, 08:15:10] Nome: texto". A mensagem pode ter várias linhas.
+  // Android: "24/12/2026 08:15 - Nome: texto". iPhone: "[24/12/2026, 08:15:10] Nome: texto", ou "[12/24/26, 8:15:10 AM] Nome: texto" se estiver em inglês.
+  var CAB_MSG = /^\[?(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s?([ap])?\.?\s?(?:m\.?)?\]?\s*(?:-\s*)?(.*)$/i;
+  var FOTO = /<\s*(?:anexado|attached|adjunto)\s*:\s*([^>]+)>|([^\s:]+\.(?:jpe?g|png|webp|heic))\s*\((?:arquivo anexado|file attached)\)|<\s*(?:imagem|image|foto|m[ií]dia|media|arquivo de m[ií]dia)\s+(?:ocult|omit)[^>]*>|\b(?:imagem ocultada|image omitted)\b/i;
   function mensagens(texto) {
-    var out = [], m, a;
-    String(texto || '').replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g, '').replace(/[\u202f\u00a0]/g, ' ').split(/\r?\n/).forEach(function (l) {
-      if ((m = /^\[?(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}:\d{2})(?::\d{2})?(?:\s?[ap]\.?m\.?)?\]?\s*(?:-\s*)?(.*)$/i.exec(l))) {
-        a = /^([^:]{1,60}):\s?(.*)$/.exec(m[5]);
-        out.push({ data: (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2), hora: m[4], autor: a ? a[1] : '', texto: a ? a[2] : '' });
-      } else if (out.length) out[out.length - 1].texto += '\n' + l;
+    var out = [], m, a, crus = [], d1 = false, d2 = false, ap = false;
+    String(texto || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/[\u202f\u00a0]/g, ' ').split(/\r?\n/).forEach(function (l) {
+      if ((m = CAB_MSG.exec(l))) { crus.push(m); m.mais = ''; if (+m[1] > 12) d1 = true; if (+m[2] > 12) d2 = true; if (m[7]) ap = true; } else if (crus.length) crus[crus.length - 1].mais += '\n' + l;
     });
-    return out.filter(function (x) { return x.autor && x.texto.trim(); }); // sem autor é aviso do próprio WhatsApp
+    var mesPrimeiro = d2 && !d1 || !d1 && !d2 && ap; // o próprio arquivo diz a ordem: 12/21 só pode ser mês/dia
+    crus.forEach(function (m) {
+      a = /^([^:]{1,60}):\s?(.*)$/.exec(m[8]); if (!a) return; // sem autor é aviso do próprio WhatsApp
+      var h = +m[4]; if (m[7]) h = h % 12 + (/p/i.test(m[7]) ? 12 : 0);
+      var x = { data: (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[mesPrimeiro ? 1 : 2]).slice(-2) + '-' + ('0' + m[mesPrimeiro ? 2 : 1]).slice(-2), hora: ('0' + h).slice(-2) + ':' + m[5], seg: m[6] || '', autor: a[1], texto: a[2] + m.mais, foto: false, arq: '' }, q = FOTO.exec(x.texto);
+      x.min = Date.parse(x.data + 'T' + x.hora + ':00Z') / 60000;
+      if (q) { x.arq = (q[1] || q[2] || '').trim(); x.foto = !x.arq || /\.(jpe?g|png|webp|heic)$/i.test(x.arq); x.texto = x.texto.replace(new RegExp(FOTO.source, 'gi'), ' '); }
+      if (x.foto || x.texto.trim()) out.push(x);
+    });
+    return out;
   }
   var UNID = '(?:CXS?|CAIXAS?|RGB|VASILHAMES?|GARRAFEIRAS?|ENGRADADOS?)', FRZ = '(?:FREEZERS?|FREEZES?|FREZERS?|FRIZERS?|FRIZES?|GELADEIRAS?|REFRIGERADOR(?:ES)?)', NUM = { UM: 1, UMA: 1, DOIS: 2, DUAS: 2, TRES: 3, QUATRO: 4, CINCO: 5 };
   function semTelefone(t) { return t.replace(/(?:\+?55\s?)?\(?\b\d{2}\)?[\s-]?9?\s?\d{4}[\s-]?\d{4}\b/g, ' ').replace(/\d{9,}/g, ' '); }
@@ -67,14 +75,48 @@
     return new RegExp('\\b' + FRZ + '\\b').test(t) ? 1 : '';
   }
   // c: { cad: {"FUNCAO|cod": pessoa}, mapas: { numero: [linhas] } }
-  function acharPessoas(txt, f, c) {
-    return txt.split(/[,;/+]| E /i).map(function (p) {
-      var x = R.lerCampoPessoas ? R.lerCampoPessoas(p)[0] : null; if (!x) return '';
-      var k = f + '|' + x.cod; if (x.cod && c.cad[k] && (!x.texto || R.nomesConferem(c.cad[k].nome, x.texto))) return k;
-      if (!x.texto) return '';
-      var l = Object.keys(c.cad).filter(function (q) { return q.indexOf(f + '|') === 0 && R.nomesConferem(c.cad[q].nome, x.texto); });
-      return l.length === 1 ? l[0] : '';
-    }).filter(Boolean);
+  // pessoas do cadastro com este nome (ou código e nome); f vazio procura motorista e ajudante
+  function quemE(txt, f, c) {
+    var x = R.lerCampoPessoas(txt)[0]; if (!x) return [];
+    var ks = Object.keys(c.cad).filter(function (q) { return f ? q.indexOf(f + '|') === 0 : /^(MOTORISTA|AJUDANTE)\|/.test(q); });
+    if (x.cod) { var l = ks.filter(function (q) { return Number(q.split('|')[1]) === x.cod && (x.texto ? R.nomesConferem(c.cad[q].nome, x.texto) : f); }); if (l.length || !x.texto) return l; }
+    var ps = R.norm(x.texto).split(/\s+/), melhor = 0, out = [];
+    ks.forEach(function (q) { // entre nomes parecidos, fica o que tem mais partes iguais
+      if (!R.nomesConferem(c.cad[q].nome, x.texto)) return;
+      var n = R.norm(c.cad[q].nome).split(/\s+/).filter(function (t) { return ps.indexOf(t) >= 0; }).length;
+      if (n > melhor) { melhor = n; out = []; } if (n === melhor) out.push(q);
+    });
+    var nomes = {}; out.forEach(function (q) { nomes[R.norm(c.cad[q].nome)] = 1; });
+    if (Object.keys(nomes).length > 1) return []; // dois nomes possíveis: não escolhe
+    var ativos = out.filter(function (q) { return !/INATIV|DESLIG|DEMIT/.test(R.norm(c.cad[q].status)); });
+    return ativos.length ? ativos : out;
+  }
+  function partes(txt) { return txt.split(/[,;/+]| E /i).map(function (p) { return p.trim(); }).filter(Boolean); }
+  // nomes soltos, um por linha, ou depois de "Motorista:" e "Ajudantes:"
+  function pessoasDoTexto(ls, c) {
+    var r = { quem: [], sem: [] };
+    function por(p, f) { var l = quemE(p, f, c); if (l.length) r.quem.push(l); else r.sem.push(p.slice(0, 40)); }
+    ls.forEach(function (l) {
+      var q, n = 0;
+      if ((q = /^\W*(?:motorista|mot)\b\.?\s*[:=-]?\s*(.+)$/i.exec(l))) { por(q[1].split(/\bajud/i)[0], 'MOTORISTA'); n++; }
+      if ((q = /\b(?:ajudantes?|ajud|auxiliar(?:es)?|aj)\b\.?\s*\d?\s*[:=-]\s*(.+)$/i.exec(l))) { partes(q[1]).forEach(function (p) { por(p, 'AJUDANTE'); }); n++; }
+      if (n || !/^[A-Za-zÀ-ÿ'. ]{5,60}(?:[-–]?\s*\d{1,4})?$|^\d{1,4}\s*[-–]?\s*[A-Za-zÀ-ÿ'. ]{5,60}$/.test(l) || l.trim().split(/\s+/).length < 2) return;
+      var k = quemE(l, '', c); if (k.length) r.quem.push(k); else if (/^[A-ZÀ-Ý'. ]+$/.test(l) && l.trim().split(/\s+/).length > 2) r.talvez = (r.talvez || []).concat(l.trim().slice(0, 40));
+    });
+    return r;
+  }
+  var CAMPOS = ['mot', 'mot2', 'aj1', 'aj2', 'aj3', 'aj4'];
+  function naLinha(g, l, c) { // a pessoa está nesta linha da ROTINA? devolve com a função certa
+    return l.filter(function (k) { return CAMPOS.some(function (s) { return Number(g[s + '_cod']) === Number(k.split('|')[1]) && R.nomesConferem(g[s + '_nome'], c.cad[k].nome); }); })[0];
+  }
+  // mapa em que estas pessoas saíram juntas: no dia ou até 3 dias antes. Só responde se houver um só.
+  function mapaDaEquipe(quem, data, c) {
+    for (var v = 0; v <= 3; v++) {
+      var dia = new Date(Date.parse(data + 'T12:00:00Z') - v * 86400000).toISOString().slice(0, 10);
+      var l = Object.keys(c.mapas).filter(function (n) { return c.mapas[n].some(function (g) { return g.data === dia && quem.every(function (q) { return naLinha(g, q, c); }); }); });
+      if (l.length) return l.length === 1 ? { mapa: l[0], data: dia } : null;
+    }
+    return null;
   }
   function mapasDoTexto(t, c) {
     var out = [], m, re = /\bMAPAS?\s*(?:N[º°O.]*\s*)?[:=-]?\s*(\d{2,3}\.?\d{3})\b/g;
@@ -83,17 +125,32 @@
     (t.match(/\b\d{3}\.?\d{3}\b/g) || []).forEach(function (v) { if (c.mapas[chaveMapa(v)]) por(v); });
     return out;
   }
-  function lerConversa(texto, c, de, ate) {
-    var ms = mensagens(texto), r = { mensagens: ms.length, fora: 0, itens: [] };
+  function ehRecolha(t) { return new RegExp('RECOLH|\\bRGB\\b|VASILHAME|GARRAFEIRA|ENGRADADO|\\b' + FRZ + '\\b').test(t); }
+  // junta a foto com o que a mesma pessoa escreveu logo depois (até 10 minutos, até a próxima foto)
+  function juntar(ms, c) {
+    var out = [], aberto = {};
+    function dados(t) { t = R.norm(semTelefone(t)); return { mapa: mapasDoTexto(t, c).length, q: lerRgb(t.replace(/\b\d{5,6}\b/g, ' ')) !== '' }; }
     ms.forEach(function (x) {
-      var t = R.norm(semTelefone(x.texto));
-      if (!new RegExp('RECOLH|\\bRGB\\b|VASILHAME|GARRAFEIRA|ENGRADADO|\\b' + FRZ + '\\b').test(t)) return;
+      var a = aberto[x.autor], perto = a && x.min - a.ate >= 0 && x.min - a.ate <= 10, n = dados(x.texto), v = a && dados(a.texto);
+      if (perto && (x.foto ? !a.texto.trim() : !(n.mapa && v.mapa) && !(n.q && v.q))) { a.texto += (a.texto.trim() ? '\n' : '') + x.texto; a.ate = x.min; if (x.foto) { a.fotos++; if (x.arq) a.arqs.push(x.arq); } return; }
+      a = Object.assign({}, x, { fotos: x.foto ? 1 : 0, arqs: x.foto && x.arq ? [x.arq] : [], ate: x.min }); out.push(a);
+      if (x.foto) aberto[x.autor] = a; else delete aberto[x.autor];
+    });
+    return out;
+  }
+  function lerConversa(texto, c, de, ate) {
+    var ms = mensagens(texto), r = { mensagens: ms.length, fora: 0, soFoto: 0, itens: [] };
+    juntar(ms, c).forEach(function (x) {
+      var limpo = semTelefone(x.texto), t = R.norm(limpo);
+      var ls = limpo.split('\n').map(function (l) { return l.trim(); }).filter(Boolean), nomes = pessoasDoTexto(ls, c);
+      if (x.fotos && !ls.length) { if (x.data >= de && x.data <= ate) r.soFoto++; return; }
+      if (!ehRecolha(t) && !(nomes.quem.length > 1 || x.fotos && nomes.quem.length)) return; // fala de recolha, ou traz a equipe
       // uma mensagem com vários mapas vira uma recolha para cada mapa
-      var ls = semTelefone(x.texto).split('\n').map(function (l) { return l.trim(); }).filter(Boolean), blocos = [[]];
+      var blocos = [[]];
       if (mapasDoTexto(ls.map(R.norm).join(' \n '), c).length > 1) ls.forEach(function (l) { if (mapasDoTexto(R.norm(l), c).length && mapasDoTexto(blocos[blocos.length - 1].map(R.norm).join(' '), c).length) blocos.push([]); blocos[blocos.length - 1].push(l); });
       else blocos = [ls];
       blocos.forEach(function (b, i) {
-        var bt = b.map(R.norm).join(' ; '), o = { data: x.data, hora: x.hora, mapa: mapasDoTexto(bt, c)[0] || '', cliente: '', equipe: '', obs: '', origem: 'WHATSAPP', chave: hash([x.data, x.hora, R.norm(x.autor), R.norm(x.texto), i].join('|')), trecho: b.join(' ') };
+        var bt = b.map(R.norm).join(' ; '), o = { data: x.data, hora: x.hora, mapa: mapasDoTexto(bt, c)[0] || '', cliente: '', equipe: '', obs: '', origem: 'WHATSAPP', chave: hash([x.data, x.hora + (x.fotos ? ':' + x.seg + ' foto' : ''), R.norm(x.autor), R.norm(x.fotos ? ls[0] : x.texto), i].join('|')), trecho: b.join(' '), fotos: x.fotos, arqs: x.arqs };
         var semMapa = bt.replace(/\bMAPAS?\s*(?:N[º°O.]*\s*)?[:=-]?\s*\d{2,3}\.?\d{3}\b/g, ' ').replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, ' ');
         o.rgb = lerRgb(semMapa); o.freezer = lerFreezer(semMapa);
         var dt = /\b(?:DIA|DATA)\s*[:=-]?\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(bt); // data escrita na mensagem vale mais que a do envio
@@ -101,33 +158,59 @@
           var mm = ('0' + dt[2]).slice(-2), y = dt[3] ? (dt[3].length === 2 ? '20' + dt[3] : dt[3]) : mm > x.data.slice(5, 7) ? Number(x.data.slice(0, 4)) - 1 : x.data.slice(0, 4);
           o.data = y + '-' + mm + '-' + ('0' + dt[1]).slice(-2);
         }
-        var eq = [];
-        b.forEach(function (l) {
-          var q;
-          if (!o.cliente && (q = /^\W*(?:nome do |c[óo]d(?:igo)? do )?(?:cliente|pdv|nb|local|evento|estabelecimento)\b\s*[:=-]?\s*(.+)$/i.exec(l))) o.cliente = q[1].replace(/\s+/g, ' ').trim().slice(0, 80);
-          if ((q = /^\W*(?:motorista|mot)\b\.?\s*[:=-]?\s*(.+)$/i.exec(l))) eq = eq.concat(acharPessoas(q[1].split(/\bajud/i)[0], 'MOTORISTA', c).slice(0, 1));
-          if ((q = /\b(?:ajudantes?|ajud|auxiliar(?:es)?|aj)\b\.?\s*\d?\s*[:=-]\s*(.+)$/i.exec(l))) eq = eq.concat(acharPessoas(q[1], 'AJUDANTE', c));
-        });
-        if (!o.mapa) { // sem mapa escrito: se quem mandou tem um só mapa no dia, é esse
-          var eu = Object.keys(c.cad).filter(function (k) { return R.nomesConferem(c.cad[k].nome, x.autor) && R.norm(x.autor).indexOf(' ') > 0; }), dele = [];
-          if (eu.length === 1) Object.keys(c.mapas).forEach(function (n) { if (c.mapas[n].some(function (g) { return g.data === o.data && ['mot', 'mot2', 'aj1', 'aj2', 'aj3', 'aj4'].some(function (s) { return Number(g[s + '_cod']) === Number(eu[0].split('|')[1]) && R.nomesConferem(g[s + '_nome'], x.autor); }); })) dele.push(n); });
-          if (dele.length === 1) { o.mapa = dele[0]; o.obs = 'Mapa achado por quem enviou, confira'; }
+        b.forEach(function (l) { var q; if (!o.cliente && (q = /^\W*(?:nome do |c[óo]d(?:igo)? do )?(?:cliente|pdv|nb|local|evento|estabelecimento)\b\s*[:=-]?\s*(.+)$/i.exec(l))) o.cliente = q[1].replace(/\s+/g, ' ').trim().slice(0, 80); });
+        var gente = blocos.length > 1 ? pessoasDoTexto(b, c) : nomes, obs = [], naoAchei = gente.sem.concat(gente.quem.length ? gente.talvez || [] : []), linha = null, m;
+        if (!o.mapa && gente.quem.length && (m = mapaDaEquipe(gente.quem, o.data, c))) { o.mapa = m.mapa; obs.push('Mapa achado pela equipe' + (m.data === o.data ? '' : ', de ' + R.dataBR(m.data)) + ', confira'); }
+        if (!o.mapa && !gente.quem.length) { // sem mapa e sem nomes: se quem mandou tem um só mapa no dia, é esse
+          var eu = /\s/.test(x.autor.trim()) ? quemE(x.autor, '', c) : [];
+          if (eu.length && (m = mapaDaEquipe([eu], o.data, c)) && m.data === o.data) { o.mapa = m.mapa; obs.push('Mapa achado por quem enviou, confira'); }
         }
-        if (!o.mapa || (c.mapas[o.mapa] || []).length !== 1) o.equipe = eq.filter(function (k, j) { return eq.indexOf(k) === j; }).join(',');
+        var regs = c.mapas[o.mapa] || []; if (regs.length === 1) linha = regs[0];
+        // os nomes escritos valem; se algum não foi achado e o mapa existe, vale a equipe do mapa
+        if (gente.quem.length && !(naoAchei.length && linha)) {
+          var temMot = false;
+          o.equipe = gente.quem.map(function (l) {
+            var k = linha && naLinha(linha, l, c) || (l.length > 1 && temMot ? l.filter(function (q) { return q.indexOf('AJUDANTE|') === 0; })[0] : l.filter(function (q) { return q.indexOf('MOTORISTA|') === 0; })[0]) || l[0];
+            if (k.indexOf('MOTORISTA|') === 0) temMot = true; return k;
+          }).filter(function (k, j, a) { return a.indexOf(k) === j; }).slice(0, 5).join(',');
+        }
+        if (naoAchei.length) obs.push('Não achei no cadastro: ' + naoAchei.join(', '));
+        o.obs = obs.join('. ').slice(0, 200);
         if (o.data < de || o.data > ate) { r.fora++; return; }
-        o.boa = !!(o.rgb || o.freezer) && !!(o.mapa || o.equipe || o.cliente || /RECOLH/.test(bt)) && !/\?\s*$/.test(b.join(' ')); // pergunta ou conversa solta fica desmarcada
+        o.boa = (!!(o.rgb || o.freezer) && !!(o.mapa || o.equipe || o.cliente || /RECOLH/.test(bt)) || !!(o.fotos && o.equipe) || gente.quem.length > 1) && !/\?\s*$/.test(b.join(' ')); // pergunta ou conversa solta fica desmarcada
         r.itens.push(o);
       });
     });
     return r;
   }
-  function lerArquivo(arquivo) { // .txt, ou o .zip que o WhatsApp exporta (usa só o texto, as fotos são ignoradas)
-    return arquivo.arrayBuffer().then(function (b) {
-      var u = new Uint8Array(b), dec = new TextDecoder('utf-8');
-      if (!(u[0] === 0x50 && u[1] === 0x4B)) return dec.decode(u);
-      var z = raiz.XLSX.CFB.read(u, { type: 'array' }), i = z.FullPaths.map(function (p, j) { return /\.txt$/i.test(p) ? j : -1; }).filter(function (j) { return j >= 0; })[0];
-      if (i == null) throw new Error('Não achei a conversa (.txt) dentro de ' + arquivo.name + '.');
-      return dec.decode(new Uint8Array(z.FileIndex[i].content));
+  // .txt, ou o .zip que o WhatsApp exporta. Devolve { texto, foto(nome) }: as fotos só são abertas para mostrar na tela, nada é enviado.
+  function lerArquivo(arquivo) {
+    function pedaco(de, tam) { return arquivo.slice(de, de + tam).arrayBuffer().then(function (b) { return new DataView(b); }); }
+    function texto(u) { var utf16 = u[0] === 0xFF && u[1] === 0xFE; return new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(u); }
+    return pedaco(0, 4).then(function (v) {
+      if (v.byteLength < 4 || v.getUint32(0, true) !== 0x04034B50) return arquivo.arrayBuffer().then(function (b) { return { texto: texto(new Uint8Array(b)), foto: function () { return Promise.resolve(null); } }; });
+      var fim = Math.min(arquivo.size, 66000);
+      return pedaco(arquivo.size - fim, fim).then(function (f) { // a lista de arquivos fica no fim do zip
+        var i = fim - 22; while (i >= 0 && f.getUint32(i, true) !== 0x06054B50) i--;
+        if (i < 0) throw new Error('O arquivo ' + arquivo.name + ' está incompleto. Exporte a conversa de novo.');
+        return pedaco(f.getUint32(i + 16, true), f.getUint32(i + 12, true));
+      }).then(function (d) {
+        var arqs = {}, p = 0, chat = '';
+        while (p + 46 <= d.byteLength && d.getUint32(p, true) === 0x02014B50) {
+          var n = d.getUint16(p + 28, true), nome = new TextDecoder().decode(new Uint8Array(d.buffer, p + 46, n)).split('/').pop();
+          if (nome) { arqs[nome] = { met: d.getUint16(p + 10, true), tam: d.getUint32(p + 20, true), de: d.getUint32(p + 42, true) }; if (/\.txt$/i.test(nome) && (!chat || /chat|conversa|whatsapp/i.test(nome))) chat = nome; }
+          p += 46 + n + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
+        }
+        function abrir(nome) {
+          var a = arqs[nome]; if (!a) return Promise.resolve(null);
+          return pedaco(a.de, 30).then(function (h) {
+            var ini = a.de + 30 + h.getUint16(26, true) + h.getUint16(28, true), b = arquivo.slice(ini, ini + a.tam);
+            return a.met === 0 ? b : new Response(b.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+          });
+        }
+        if (!chat) throw new Error('Não achei a conversa (.txt) dentro de ' + arquivo.name + '.');
+        return abrir(chat).then(function (b) { return b.arrayBuffer(); }).then(function (b) { return { texto: texto(new Uint8Array(b)), foto: abrir }; });
+      });
     });
   }
 
@@ -161,7 +244,7 @@
   }
 
   function form(o, d, X) {
-    var esc = X.esc, eq = {}, aj = 0; (o && o.equipe ? o.eq : []).forEach(function (p) { eq[p.f === 'MOTORISTA' && !eq.mot ? 'mot' : 'aj' + (++aj)] = p.c; });
+    var esc = X.esc, eq = {}, aj = 0; (o && o.equipe ? o.eq : []).forEach(function (p) { eq[p.f === 'MOTORISTA' ? (eq.mot ? 'mot2' : 'mot') : 'aj' + (++aj)] = p.c; });
     X.abrirModal(o ? 'Recolha de ' + R.dataBR(o.data) : 'Nova recolha',
       '<div class="form-grade"><div class="campo c3"><label for="rcData">Data</label><input id="rcData" type="date" min="' + d.de + '" max="' + d.ate + '" value="' + (o ? o.data : d.ate < R.hojeISO() ? d.ate : R.hojeISO()) + '"></div><div class="campo c3"><label for="rcMapa">Mapa</label><input id="rcMapa" inputmode="numeric" value="' + esc(o ? o.mapa : '') + '"></div></div>' +
       '<div class="campo"><label for="rcCli">Cliente ou local</label><input id="rcCli" maxlength="80" value="' + esc(o ? o.cliente : '') + '"></div>' +
@@ -169,7 +252,7 @@
       '<h3 class="px-sub">Equipe</h3><p class="conf-ajuda" id="rcEq"></p><div class="form-grade">' + SLOTS.map(function (s) { return '<div class="campo c3"><label for="rc_' + s + '">' + ROT[s] + ' (código)</label><input id="rc_' + s + '" inputmode="numeric" value="' + (eq[s] || '') + '"><small id="rcN_' + s + '"></small></div>'; }).join('') + '</div>' +
       '<div class="campo"><label for="rcObs">Observação</label><input id="rcObs" maxlength="200" value="' + esc(o ? o.obs : '') + '"></div>',
       '<button class="btn" data-fechar-modal>Cancelar</button>' + (o ? '<button class="btn" id="rcDel">Excluir</button>' : '') + '<button class="btn principal" id="rcOk">Salvar</button>');
-    function k(s) { var n = Number(X.$('#rc_' + s).value.replace(/\D/g, '')); return n ? (s === 'mot' ? 'MOTORISTA|' : 'AJUDANTE|') + n : ''; }
+    function k(s) { var n = Number(X.$('#rc_' + s).value.replace(/\D/g, '')); return n ? (s.indexOf('mot') === 0 ? 'MOTORISTA|' : 'AJUDANTE|') + n : ''; }
     function dizer() {
       var m = chaveMapa(X.$('#rcMapa').value), regs = d.porMapa[m] || [];
       X.$('#rcEq').textContent = !m ? 'Sem o mapa, digite os códigos da equipe.' : regs.length === 1 ? 'Deixe vazio para usar a equipe do mapa: ' + (d.equipeDe(regs[0]).map(pessoaTxt).join(', ') || 'ninguém com código') + '.' : regs.length ? 'O mapa ' + m + ' tem 2 equipes. Digite os códigos de quem fez a recolha.' : 'O mapa ' + m + ' não está na ROTINA. Digite os códigos da equipe.';
@@ -195,24 +278,35 @@
   function formConversa(d, X) {
     var esc = X.esc, r = null, ja = {}; d.recolhas.forEach(function (o) { if (o.chave) ja[o.chave] = 1; });
     X.abrirModal('Importar conversa do WhatsApp',
-      '<ul class="conf-regras"><li>No WhatsApp, abra a conversa e use <b>Exportar conversa</b>, sem mídia. Pode escolher aqui o arquivo .txt ou o .zip.</li><li>Entram as mensagens de recolha de <b>' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</b>. A mesma mensagem não entra duas vezes.</li><li>O site guarda só os dados da recolha. O texto da conversa e os telefones não são gravados.</li></ul>' +
+      '<ul class="conf-regras"><li>No WhatsApp, abra a conversa e use <b>Exportar conversa</b>. Escolha aqui o .zip do jeito que ele vem, ou o .txt.</li><li>Se a quantidade está na foto, exporte <b>com mídia</b>: a foto aparece ao lado e você digita as caixas.</li><li>Entram as mensagens de recolha de <b>' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate) + '</b>. A mesma mensagem não entra duas vezes.</li><li>O site guarda só os dados da recolha. O texto da conversa, as fotos e os telefones não são gravados.</li></ul>' +
       '<label class="conf-zona"><input type="file" id="rcArq" accept=".txt,.zip"><span>' + X.icone('subir') + '<b>Clique para escolher</b> a conversa</span></label><div class="campo" style="margin-top:10px"><label for="rcTxt">Ou cole a conversa aqui</label><textarea id="rcTxt" rows="4"></textarea></div><div id="rcPrevia"></div>',
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="rcEnviar" disabled>Importar</button>');
     X.$('#modal .modal-caixa').classList.add('larga');
     function marcados() { return X.$$('[data-rc-m]').filter(function (c) { return c.checked; }).map(function (c) { return r.itens[+c.dataset.rcM]; }); }
+    function campo(i, k, v, rot) { return '<input data-rc-c="' + i + '|' + k + '" inputmode="numeric" aria-label="' + rot + '" value="' + (v || '') + '" style="width:' + (k === 'mapa' ? 76 : 54) + 'px;padding:5px 6px;border:1px solid var(--linha-card);border-radius:7px;font:inherit">'; }
     function botao() { var n = r ? marcados().length : 0; X.$('#rcEnviar').disabled = !n; X.$('#rcEnviar').textContent = n ? 'Importar ' + n : 'Importar'; }
-    function ler(texto) {
+    function ler(texto, foto) {
       r = lerConversa(texto, { cad: d.cad, mapas: d.porMapa }, d.de, d.ate);
       var rep = r.itens.filter(function (o) { return ja[o.chave]; }).length; r.itens = r.itens.filter(function (o) { return !ja[o.chave]; });
       var ps = preparar(r.itens, d.porMapa, d.equipeDe, d.cad);
       X.$('#rcPrevia').innerHTML = !r.mensagens ? '<p class="conf-erro-txt">Não reconheci mensagens. A conversa precisa ter a data e a hora no começo de cada uma, como o WhatsApp exporta.</p>' :
-        '<p class="conf-ajuda">' + X.num(r.mensagens) + ' mensagens lidas, ' + ps.length + ' falam de recolha neste mês' + (rep ? ', ' + rep + ' já estavam no site' : '') + '.' + (r.fora ? ' De outro mês: ' + r.fora + ' (para importar, troque o mês no alto da página).' : '') + ' As desmarcadas parecem só conversa. O que faltar você completa depois, na lista.</p>' +
-        (ps.length ? '<div class="tabela-wrap"><table class="lista conf-previa"><tr><th></th><th>Data</th><th>Mapa</th><th>Cliente ou local</th><th class="px-r">RGB</th><th class="px-r">Freezer</th><th>Equipe</th><th>Falta</th><th>Mensagem</th></tr>' + ps.map(function (o, i) {
-          return '<tr><td><input type="checkbox" data-rc-m="' + i + '" aria-label="Importar esta"' + (o.boa ? ' checked' : '') + '></td><td>' + R.dataBR(o.data) + '</td><td>' + (esc(o.mapa) || '-') + '</td><td>' + (esc(o.cliente) || '-') + '</td><td class="px-r">' + o.rgb + '</td><td class="px-r">' + o.freezer + '</td><td>' + (equipeTxt(o).map(esc).join('<br>') || '-') + '</td><td>' + (esc(o.falta.join(', ')) || '<span class="px-st ok">Nada</span>') + '</td><td><small>' + esc(o.trecho.slice(0, 160)) + '</small></td></tr>';
+        '<p class="conf-ajuda">' + X.num(r.mensagens) + ' mensagens lidas, ' + ps.length + ' falam de recolha neste mês' + (rep ? ', ' + rep + ' já estavam no site' : '') + '.' + (r.soFoto ? ' Fotos sem nada escrito: ' + r.soFoto + ', ficaram de fora.' : '') + (r.fora ? ' De outro mês: ' + r.fora + ' (para importar, troque o mês no alto da página).' : '') + ' As desmarcadas parecem só conversa. Digite aqui a quantidade que faltar, ou complete depois, na lista.</p>' +
+        (ps.length ? '<div class="tabela-wrap"><table class="lista conf-previa"><tr><th></th><th>Data</th><th>Mapa</th><th>Cliente ou local</th><th class="px-r">RGB</th><th class="px-r">Freezer</th><th>Equipe</th><th>Falta</th><th>Mensagem</th><th>Foto</th></tr>' + ps.map(function (o, i) {
+          return '<tr><td><input type="checkbox" data-rc-m="' + i + '" aria-label="Importar esta"' + (o.boa ? ' checked' : '') + '></td><td>' + R.dataBR(o.data) + '</td><td>' + campo(i, 'mapa', esc(o.mapa), 'Mapa') + '</td><td>' + (esc(o.cliente) || '-') + '</td><td>' + campo(i, 'rgb', o.rgb, 'Caixas de RGB') + '</td><td>' + campo(i, 'freezer', o.freezer, 'Freezers') + '</td><td>' + (equipeTxt(o).map(esc).join('<br>') || '-') + '</td><td>' + (esc(o.falta.join(', ')) || '<span class="px-st ok">Nada</span>') + '</td><td><small>' + esc(o.trecho.slice(0, 160)) + (o.obs ? '<br><b>' + esc(o.obs) + '</b>' : '') + '</small></td><td data-rc-f="' + i + '">' + (o.fotos ? '<small>' + (o.arqs.length ? '…' : 'sem a foto no arquivo') + '</small>' : '') + '</td></tr>';
         }).join('') + '</table></div>' : '');
       X.$$('[data-rc-m]').forEach(function (c) { c.addEventListener('change', botao); }); botao();
+      X.$$('[data-rc-c]').forEach(function (c) {
+        c.addEventListener('input', function () { var p = c.dataset.rcC.split('|'), v = c.value.replace(/\D/g, ''); r.itens[+p[0]][p[1]] = v && Number(v); if (p[1] === 'mapa') r.itens[+p[0]].mapa = v; var m = X.$('[data-rc-m="' + p[0] + '"]'); if (v && !m.checked) { m.checked = true; botao(); } });
+      });
+      if (foto) r.itens.forEach(function (o, i) {
+        if (!o.arqs.length) return;
+        Promise.all(o.arqs.map(foto)).then(function (l) {
+          var el = X.$('[data-rc-f="' + i + '"]'); if (!el) return; el.textContent = '';
+          l.forEach(function (b) { if (!b) { el.textContent = 'sem a foto no arquivo'; return; } var a = document.createElement('a'), im = new Image(); a.href = im.src = URL.createObjectURL(b.slice(0, b.size, 'image/jpeg')); a.target = '_blank'; a.title = 'Abrir a foto'; im.alt = 'Foto da recolha'; im.style.cssText = 'height:90px;border-radius:6px;margin:2px'; a.appendChild(im); el.appendChild(a); });
+        }).catch(function () { /* sem a foto, a linha continua valendo */ });
+      });
     }
-    X.$('#rcArq').addEventListener('change', function () { if (this.files[0]) lerArquivo(this.files[0]).then(ler).catch(X.falhou); });
+    X.$('#rcArq').addEventListener('change', function () { var a = this.files[0], el = X.$('#rcPrevia'); this.value = ''; if (!a) return; el.innerHTML = '<div class="carregando">Lendo a conversa…</div>'; lerArquivo(a).then(function (x) { ler(x.texto, x.foto); }).catch(function (e) { el.innerHTML = '<p class="conf-erro-txt">' + esc(e.message) + '</p>'; }); });
     X.$('#rcTxt').addEventListener('input', function () { if (this.value.trim()) ler(this.value); });
     X.$('#rcEnviar').addEventListener('click', function () {
       var b = this; b.disabled = true;
