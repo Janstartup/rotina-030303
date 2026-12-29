@@ -805,4 +805,8 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .mini-btn.terc { margin-left: 4px; white-space: nowrap; }
 .mini-btn.terc:hover { background: #eef3ff; border-color: #9db5f0; color: var(--azul-forte); }
 .lanc-tabela .mini-btn.terc { margin: 3px 0 0; }
-#lcSinal > .btn { margin: 6px 8px 0 0; width: auto; }
+.lc-lado { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-start; }
+.lc-botoes { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
+.lc-botoes:empty { display: none; }
+.lc-xadrez { margin-top: 6px; padding: 8px 12px; border: 1px dashed #93b4e8; border-radius: 9px; background: #eef4ff; font-size: 13px; line-height: 1.5; color: #1f2937; }
+.lc-xadrez small { display: block; font-weight: 700; color: var(--azul-forte); }

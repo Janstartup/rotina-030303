@@ -3975,6 +3975,15 @@
         }), 'O PROMAX do mapa ' + m + ' voltou como estava.');
       });
     }
+    // equipe do motorista no Xadrez, só para ver
+    function cartaoXadrez(cod, data) {
+      var x = LC.equipe(S.dados.xadrez, cod, data), c = R.porCodigo(S.cad, Number(cod), 'MOT'), nome = (c && c.nome) || (x && x.mot_nome) || '';
+      if (!c && !x) return '';
+      var aj = !x ? [] : ['aj1', 'aj2'].filter(function (k) { return x[k + '_cod'] != null || x[k + '_nome']; }).map(function (k) {
+        var a = x[k + '_cod'] != null ? R.porCodigo(S.cad, x[k + '_cod'], 'AJ') : null; return codNome(x[k + '_cod'] == null ? 'sem código' : x[k + '_cod'], (a && a.nome) || x[k + '_nome'] || ''); });
+      return '<div class="lc-xadrez"><small>Xadrez' + (x && x.mes ? ' de ' + esc(R.nomeCompetencia(x.mes)) : '') + ' · só para ver</small>Motorista: ' + codNome(cod, nome) + '<br>' +
+        (!x ? 'Este motorista não está no Xadrez.' : (aj.map(function (a, i) { return 'Ajudante ' + (i + 1) + ': ' + a; }).join('<br>') || 'Sem ajudante no Xadrez') + (x.placa ? '<br>Placa: <b>' + esc(R.normPlaca(x.placa)) + '</b>' : '')) + '</div>';
+    }
     function previa() {
       motoristaPromax(R.normMapa(iM.value));
       emissao(R.normMapa(iM.value));
@@ -3984,8 +3993,11 @@
       if (repetir !== m) repetir = '';
       var jaTem = m.length === 6 && !!naPlanilha(m);
       var naP = jaTem ? linhasNaPlanilha(m) : [], edP = naP.filter(function (r) { return podeEditar(r.data); });
-      $('#lcSinal').innerHTML = sinalPlanilha(m) + edP.map(function (r) {
-        return '<button type="button" class="btn pequeno principal" data-lcedit="' + esc(r.id) + '">' + '✎ Editar a linha' + (edP.length > 1 ? ' de ' + esc(R.primeirosNomes(r.mot_nome) || 'sem motorista') : ' do mapa') + '</button>'; }).join('') + (jaTem ? '<button type="button" class="btn pequeno" id="lcSegunda">Foi feito por duas equipes? Incluir a 2ª</button>' : '');
+      var bx = m.length === 6 && S.conf && !S.conf.carregando ? LC.buscar(lancIndice(), m) : null, sx = !n && !jaTem ? lancSugestao(bx) : null;
+      var mots = (n && !(jaTem && iC.dataset.auto) ? [Number(n)] : jaTem ? naP.map(function (r) { return r.mot_cod; }) : [sx && sx.cod]).filter(function (c, i, l) { return c != null && l.indexOf(c) === i; });
+      $('#lcSinal').innerHTML = sinalPlanilha(m) + '<div class="lc-lado"><div class="lc-botoes">' + edP.map(function (r) {
+        return '<button type="button" class="btn pequeno principal" data-lcedit="' + esc(r.id) + '">' + '✎ Editar a linha' + (edP.length > 1 ? ' de ' + esc(R.primeirosNomes(r.mot_nome) || 'sem motorista') : ' do mapa') + '</button>'; }).join('') + (jaTem ? '<button type="button" class="btn pequeno" id="lcSegunda">Foi feito por duas equipes? Incluir a 2ª</button>' : '') + '</div>' + mots.map(function (c) { return cartaoXadrez(c, naP[0] ? naP[0].data : (bx && bx.data) || iD.value); }).join('') + '</div>';
+      if (!$('#lcSinal .btn, #lcSinal .lc-xadrez')) $('#lcSinal').innerHTML = sinalPlanilha(m);
       $$('#lcSinal [data-lcedit]').forEach(function (x) { x.addEventListener('click', function () {
         var r = linhasNaPlanilha(m).filter(function (y) { return y.id === x.dataset.lcedit; })[0];
         if (r) abrirFormRegistro(r, null, function () { if (S.tela === 'lancamento' && S.lancPrevia) { S.lancPrevia(); lancLista(); $('#lcMapa').focus(); $('#lcMapa').select(); } });
