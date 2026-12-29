@@ -626,6 +626,7 @@
       var nota = obsStatus(r).nota;
       novo.promax = 'OK'; novo.obs = montarObs('OK', /RECARGA/.test(R.norm(r.obs)) ? 'RECARGA' : /VERIFICAR/.test(R.norm(nota)) ? '' : nota);
       novo.obs = comSegunda(novo.obs, R.segundaEquipe(r));
+      novo.obs = comTerc(novo.obs, R.terceirizado(r) && !R.ajudantes(novo).length);
       var semCod = R.equipe(novo).some(function (x) { return x.cod == null; });
       if (semCod) aviso('Não achei o código de alguém da equipe no cadastro. Complete e salve.', 'erro');
       if (semCod || R.validarRegistro(novo, S.cad).length) { // falta algo (ex.: placa): abre para completar em vez de só dar erro
@@ -1160,6 +1161,17 @@
     var os = obsStatus({ obs: String(obs || '').replace(/\s*[-–·]?\s*\b2\S? EQUIPE\b/i, '') });
     return sim ? montarObs(os.st, [os.nota, '2ª EQUIPE'].filter(Boolean).join(' - ')) : montarObs(os.st, os.nota);
   }
+  // põe ou tira a marca de ajudantes terceirizados (não têm código), sem mexer no resto da OBS
+  function comTerc(obs, sim) {
+    var os = obsStatus({ obs: String(obs || '').replace(/\s*[-–·]?\s*\b(AJUDANTES?\s+)?TERCEIRIZAD[OA]S?\b/i, '').replace(/^\s*[-–·]\s*/, '') });
+    return sim ? montarObs(os.st, [os.nota, 'AJUDANTES TERCEIRIZADOS'].filter(Boolean).join(' - ')) : montarObs(os.st, os.nota);
+  }
+  function semAjTxt(r) { return R.terceirizado(r) ? 'ajudantes terceirizados' : 'sem ajudante'; }
+  // marcou terceirizados, mas o Promax tem ajudante com código: pode ter sido só esquecido
+  function avisoTerc(r) {
+    var p = S.conf && S.conf.dados ? lancIndice().promax.mapas[String(r.mapa)] : null;
+    return p && p.ajs.length ? 'Confira o mapa ' + r.mapa + ': na 03.11.29 ele tem ajudante, ' + p.ajs.map(function (c) { var x = R.porCodigo(S.cad, c, 'AJ'); return c + (x ? ' - ' + R.primeirosNomes(x.nome) : ''); }).join(' e ') + '.' : '';
+  }
   // "OK" marcado pelo gestor = conferido: a linha deixa de contar como problema
   function temErroR(r) { var os = obsStatus(r).st; if (os === 'OK') return false; return R.temErro(alertas(r)) || os === 'VERIFICAR' || os === 'OCULTO'; }
   // o gestor resolveu: status OK (guarda a anotação) e vale a equipe do site, não a do formulário
@@ -1463,6 +1475,12 @@
           salvarRegistro(novo, novo.promax === 'OK' ? 'PROMAX OK' : 'PROMAX desmarcado');
           return;
         }
+        if (ev.target.closest('[data-terc]')) {
+          if (!podeEditar(r.data)) { aviso('Competência fechada: só o Administrador altera.', 'erro'); return; }
+          var sim = !R.terceirizado(r), nt = copia(r); nt.obs = comTerc(r.obs, sim);
+          salvarRegistro(nt, sim ? 'Mapa ' + r.mapa + ' marcado com ajudantes terceirizados.' : 'Marca de terceirizados retirada.').then(function () { if (sim && avisoTerc(r)) aviso(avisoTerc(r), 'erro'); });
+          return;
+        }
         if (be) { abrirFormRegistro(r); return; }
         if (ev.target.closest('[data-excluir]') || ev.target.closest('[data-placa]')) {
           if (!podeEditar(r.data)) { aviso('Competência fechada: só o Administrador altera.', 'erro'); return; }
@@ -1573,7 +1591,7 @@
       temAj = true;
       h += '<div class="p aj"><span class="nome">' + esc(r[k + '_nome'] || '—') + '</span>' + cod(r[k + '_cod']) + '</div>' + altTxt(k);
     });
-    if (!temAj) h += '<div class="p aj vazio">sem ajudante</div>';
+    if (!temAj) h += '<div class="p aj vazio">' + semAjTxt(r) + (ed ? ' <button type="button" class="mini-btn terc" data-terc title="' + (R.terceirizado(r) ? 'Tirar a marca de terceirizados' : 'Os ajudantes não têm código: o mapa fica só com o motorista') + '">' + (R.terceirizado(r) ? 'Desfazer' : 'São terceirizados') + '</button>' : '') + '</div>';
     h += '</td>';
     h += '<td class="c-data">' + R.dataBR(r.data) + '</td>';
     h += '<td class="c-operacao"><div class="op1"><span class="rot">Mapa</span> <b>' + esc(r.mapa || '—') + '</b> <span class="sep">·</span> ' + (ed ? '<button class="placa trocar" data-placa title="Trocar a placa">' + esc(r.placa || '—') + '</button>' : '<span class="placa">' + esc(r.placa || '—') + '</span>') + seloPlaca(r.placa) + '</div>' +
@@ -2051,6 +2069,7 @@
     });
     if (!n.placa && d.placa) { n.placa = d.placa; mudou.push('incluí a placa ' + d.placa); }
     if (d.promax === 'OK' && n.promax !== 'OK') { n.promax = 'OK'; mudou.push('marquei PROMAX OK'); }
+    if (R.terceirizado(d) && !R.terceirizado(n) && !R.ajudantes(n).length) { n.obs = comTerc(n.obs, true); mudou.push('marquei ajudantes terceirizados'); }
     abrirFormRegistro(n, null, depois);
     var t = mudou.join(', ');
     $('#errosForm').innerHTML = '<div class="ja-tem"><span>' + esc('Esta é a linha que já estava na planilha. ' + (t ? t.charAt(0).toUpperCase() + t.slice(1) + '. Confira e salve.' : 'Ela já tem tudo o que você digitou.') + (semVaga.length ? ' Sem vaga para: ' + semVaga.join(', ') + '.' : '')) + '</span></div>';
@@ -2073,7 +2092,8 @@
       campoPessoa('aj1', 'Ajudante 1') + campoPessoa('aj2', 'Ajudante 2') + campoPessoa('aj3', 'Ajudante 3') + campoPessoa('aj4', 'Ajudante 4') +
       '<div class="campo"><label>PROMAX</label><select data-k="promax"><option value="">Pendente</option><option value="OK"' + (r.promax === 'OK' ? ' selected' : '') + '>OK</option></select></div>' +
       '<div class="campo c4"><label>OBS</label><input data-k="obs" list="dlObs" value="' + esc(r.obs) + '"></div>' +
-      '</div><label class="resolver segunda" id="fDupla" hidden><input type="checkbox" id="fSegunda"' + (R.segundaEquipe(r) ? ' checked' : '') + '><span><b>É a 2ª equipe deste mapa</b><small></small></span></label>' + (novo ? '<div class="ja-tem" id="fJaTem" hidden><span></span><button type="button" class="btn pequeno principal" id="fEditarJa">Editar a linha que já existe</button></div>' : '') + (pend ? '<label class="resolver"><input type="checkbox" id="fResolver"' + (oculto(r0) ? '' : ' checked') + '><span><b>Resolvido, tirar das pendências</b><small>' + esc(pend) + '</small></span></label>' : '') +
+      '</div><label class="resolver segunda"><input type="checkbox" id="fTerc"><span><b>Ajudantes terceirizados</b><small>Não têm código. O mapa fica só com o motorista e não conta como problema.</small></span></label>' +
+      '<label class="resolver segunda" id="fDupla" hidden><input type="checkbox" id="fSegunda"' + (R.segundaEquipe(r) ? ' checked' : '') + '><span><b>É a 2ª equipe deste mapa</b><small></small></span></label>' + (novo ? '<div class="ja-tem" id="fJaTem" hidden><span></span><button type="button" class="btn pequeno principal" id="fEditarJa">Editar a linha que já existe</button></div>' : '') + (pend ? '<label class="resolver"><input type="checkbox" id="fResolver"' + (oculto(r0) ? '' : ' checked') + '><span><b>Resolvido, tirar das pendências</b><small>' + esc(pend) + '</small></span></label>' : '') +
       '<p style="font-size:12px;color:#555;margin:10px 0 0">Digite o código que o nome aparece sozinho (ou escolha o nome na lista). Ao trocar o motorista, os ajudantes 1 e 2 vêm do Xadrez.</p>';
     abrirModal(novo ? (R.segundaEquipe(r) ? '2ª equipe — mapa ' + r.mapa : 'Nova linha') : 'Editar linha — mapa ' + (r.mapa || ''), corpo,
       (novo ? '' : '<button class="btn perigo" id="btnExcluirForm" style="margin-right:auto">Excluir mapa</button>') +
@@ -2107,7 +2127,22 @@
     function campoF(k) { return $('[data-k="' + k + '"]', corpoEl); }
     campoF('aj1_nome').parentNode.appendChild(deAj);
     function lerAjs() { return AJS.map(function (k) { return [campoF(k + '_cod').value, campoF(k + '_nome').value]; }); }
-    function porAjs(l) { AJS.forEach(function (k, i) { campoF(k + '_cod').value = l[i][0]; campoF(k + '_nome').value = l[i][1]; }); }
+    function porAjs(l) { AJS.forEach(function (k, i) { campoF(k + '_cod').value = l[i][0]; campoF(k + '_nome').value = l[i][1]; }); verTerc(); }
+    // a caixinha dos terceirizados escreve na OBS; ajudante com código na linha tira a marca
+    var ajTerc = null;
+    function verTerc() {
+      var o = campoF('obs');
+      if (nomesAjs(lerAjs()) && R.terceirizado({ obs: o.value })) o.value = comTerc(o.value, false);
+      $('#fTerc').checked = R.terceirizado({ obs: o.value });
+    }
+    $('#fTerc').addEventListener('change', function () {
+      var o = campoF('obs'), sim = this.checked;
+      if (sim) { ajTerc = lerAjs(); ajMao = true; deAj.textContent = ''; porAjs(AJS.map(function () { return ['', '']; })); }
+      o.value = comTerc(o.value, sim);
+      if (!sim && ajTerc && !nomesAjs(lerAjs())) porAjs(ajTerc);
+      verTerc();
+    });
+    campoF('obs').addEventListener('input', verTerc); verTerc();
     function nomesAjs(l) { return l.filter(function (a) { return a[0] || a[1]; }).map(function (a) { return [a[0], a[1]].filter(Boolean).join(' - '); }).join(' e '); }
     function ajudantesDoXadrez(mandou) {
       var cod = campoF('mot_cod').value.replace(/\D/g, '');
@@ -2138,7 +2173,7 @@
       deAj.innerHTML = 'Ajudantes do Xadrez' + (difere ? '. Na 03.11.29: ' + esc(px.join(' e ') || 'sem ajudante') : '') + '.' + (nomesAjs(antes) ? ' Antes: ' + esc(nomesAjs(antes)) + '. <button type="button" class="link">Voltar</button>' : '');
       if ($('button', deAj)) $('button', deAj).addEventListener('click', function () { porAjs(ajBase); ajPosto = false; ajMao = true; deAj.textContent = ''; });
     }
-    AJS.forEach(function (k) { ['_cod', '_nome'].forEach(function (s) { campoF(k + s).addEventListener('input', function () { ajMao = true; }); }); });
+    AJS.forEach(function (k) { ['_cod', '_nome'].forEach(function (s) { campoF(k + s).addEventListener('input', function () { ajMao = true; verTerc(); }); }); });
     // o nome e os ajudantes aparecem logo depois de digitar, sem precisar sair do campo
     campoF('mot_cod').addEventListener('input', function () {
       clearTimeout(esperaMot);
@@ -3689,7 +3724,7 @@
     function pes(k) { return r[k + '_cod'] != null || r[k + '_nome'] ? [r[k + '_cod'], r[k + '_nome']].filter(function (x) { return x != null && x !== ''; }).join(' - ') : ''; }
     var aj = ['aj1', 'aj2', 'aj3', 'aj4'].map(pes).filter(Boolean);
     return '<div class="lc-sinal ja"><b>⚠ O mapa ' + esc(m) + ' já está na Planilha Operacional</b>, dia ' + R.dataBR(r.data) + ' (' + esc(R.nomeCompetencia(R.competencia(r.data, diaIni()))) + ').' +
-      '<small>' + esc([['mot', 'mot2'].map(pes).filter(Boolean).join(' e ') || 'sem motorista', aj.join(' e ') || 'sem ajudante', r.placa || 'sem placa', r.promax === 'OK' ? 'PROMAX OK' : 'falta o PROMAX' + (semDiaPromax(r) ? ' (a 03.11.29 de ' + R.dataBR(semDiaPromax(r)) + ' não foi importada)' : '')].join(' · ')) + '</small></div>';
+      '<small>' + esc([['mot', 'mot2'].map(pes).filter(Boolean).join(' e ') || 'sem motorista', aj.join(' e ') || semAjTxt(r), r.placa || 'sem placa', r.promax === 'OK' ? 'PROMAX OK' : 'falta o PROMAX' + (semDiaPromax(r) ? ' (a 03.11.29 de ' + R.dataBR(semDiaPromax(r)) + ' não foi importada)' : '')].join(' · ')) + '</small></div>';
   }
   // o mapa que está sendo lançado tem pedido na Central de Mapas? Mostra se já foi resolvido
   function pedidosDaCentral(m) {
@@ -3830,7 +3865,7 @@
     function doCad(cod, fun) { var x = R.porCodigo(S.cad, cod, fun); return pes(cod, x && x.nome); }
     function cartao(tit, data, placa, mots, ajs, obs) {
       return '<section class="vm-cartao"><h3>' + tit + (data ? ' <small>' + R.dataBR(data) + '</small>' : '') + '</h3><dl>' +
-        '<dt>Motorista</dt><dd>' + (mots.filter(Boolean).join('<br>') || '—') + '</dd><dt>Ajudantes</dt><dd>' + (ajs.filter(Boolean).join('<br>') || 'Sem ajudante') + '</dd>' +
+        '<dt>Motorista</dt><dd>' + (mots.filter(Boolean).join('<br>') || '—') + '</dd><dt>Ajudantes</dt><dd>' + (ajs.filter(Boolean).join('<br>') || (R.terceirizado({ obs: obs }) ? 'Terceirizados' : 'Sem ajudante')) + '</dd>' +
         '<dt>Placa</dt><dd>' + (placa ? '<b>' + esc(placa) + '</b>' + seloPlaca(placa) : '—') + '</dd>' + (obs ? '<dt>Obs.</dt><dd>' + esc(obs) + '</dd>' : '') + '</dl></section>';
     }
     function vazio(tit, txt) { return '<section class="vm-cartao"><h3>' + tit + '</h3><p>' + txt + '</p></section>'; }
@@ -4050,6 +4085,7 @@
         var c = b.pxMot && R.porCodigo(S.cad, b.pxMot, 'MOT');
         r = { mapa: m, data: '', placa: '', mot_cod: b.pxMot, mot_nome: c ? c.nome : '', mot2_cod: null, mot2_nome: '', aj1_cod: null, aj1_nome: '', aj2_cod: null, aj2_nome: '', aj3_cod: null, aj3_nome: '', promax: '', obs: '' };
         lancDasBases(r, b); lancEquipePromax(r, b);
+        if (!R.ajudantes(r).length && R.terceirizado(naPlanilha(m))) r.obs = comTerc(r.obs, true);
       }
       if (r.mot_cod == null) out.semMot.push(m);
       ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { var n = r[k + '_cod']; if (n != null && !r[k + '_nome'] && out.semCad.indexOf(n) < 0) out.semCad.push(n); });
@@ -4090,7 +4126,7 @@
     var f = [];
     if (r.mot_cod == null) f.push('sem motorista');
     if (!r.placa) f.push('sem placa');
-    if (r.aj1_cod == null && r.aj2_cod == null) f.push('sem ajudante');
+    if (r.aj1_cod == null && r.aj2_cod == null && !R.terceirizado(r)) f.push('sem ajudante');
     ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (r[k + '_cod'] != null && !r[k + '_nome']) f.push('código ' + r[k + '_cod'] + ' fora do cadastro'); });
     if (/VERIFICAR/.test(r.obs || '')) f.push('VERIFICAR');
     return f;
@@ -4111,7 +4147,7 @@
   // como a linha sai no Excel: com OK, PROMAX = OK; sem OK, o mapa vai junto com VERIFICAR na OBS
   function linhaDoExcel(r) {
     var o = r.obs || '';
-    if (temOk(r)) return Object.assign({}, r, { promax: 'OK', obs: /VERIFICAR$/.test(o) ? (/RECARGA/.test(o) ? 'RECARGA' : '') : o });
+    if (temOk(r)) return Object.assign({}, r, { promax: 'OK', obs: /VERIFICAR$/.test(o) ? comTerc(/RECARGA/.test(o) ? 'RECARGA' : '', R.terceirizado(r)) : o });
     return Object.assign({}, r, { promax: '', obs: /VERIFICAR$/.test(o) ? o : [o, 'VERIFICAR'].filter(Boolean).join(' - ') });
   }
   // as mesmas linhas, colunas e ordem do Excel, um dia de cada vez; mostra: '' todos, 'ok' ou 'sem'
@@ -4229,7 +4265,12 @@
     var L = lanc(), el = $('#lcLista'); if (!el) return;
     function pessoa(r, i, k, rot) {
       return '<td class="lc-pes"><input class="lc-cod" data-i="' + i + '" data-k="' + k + '_cod" inputmode="numeric" maxlength="5" aria-label="Código ' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k + '_cod'] == null ? '' : r[k + '_cod']) + '">' +
-        '<small title="' + esc(r[k + '_nome']) + '">' + esc(r[k + '_nome']) + '</small></td>';
+        '<small title="' + esc(r[k + '_nome']) + '">' + esc(r[k + '_nome']) + '</small>' + (k === 'aj1' ? terc(r, i) : '') + '</td>';
+    }
+    // só aparece onde não há ajudante confirmado: linha vazia ou preenchida pelo Xadrez
+    function terc(r, i) {
+      var sim = R.terceirizado(r) && !R.ajudantes(r).length;
+      return sim || r.auto || !R.ajudantes(r).length ? '<button type="button" class="mini-btn terc" data-terc="' + i + '" aria-label="' + (sim ? 'Desfazer terceirizados' : 'Ajudantes terceirizados') + ' do mapa ' + esc(r.mapa) + '">' + (sim ? '✓ Terceirizados' : 'São terceirizados') + '</button>' : '';
     }
     function campo(r, i, k, tipo, rot) { return '<td><input class="lc-' + k + '" data-i="' + i + '" data-k="' + k + '" type="' + tipo + '" aria-label="' + rot + ' do mapa ' + esc(r.mapa) + '" value="' + esc(r[k]) + '"' + (k === 'obs' ? ' list="dlObs"' : '') + '></td>'; }
     var pend = L.linhas.filter(function (r) { return LC.faltando(r).length; }).length;
@@ -4263,6 +4304,13 @@
     });
     $$('[data-add]', el).forEach(function (b) { b.addEventListener('click', function () { lancNaPlanilha([L.linhas[+b.dataset.add]]); }); });
     $('#lcAdd').addEventListener('click', function () { lancNaPlanilha(L.linhas.filter(function (r) { return !r.naPlanilha; })); });
+    $$('[data-terc]', el).forEach(function (b) { b.addEventListener('click', function () {
+      var r = L.linhas[+b.dataset.terc], sim = !(R.terceirizado(r) && !R.ajudantes(r).length), ks = ['aj1_cod', 'aj1_nome', 'aj2_cod', 'aj2_nome', 'aj3_cod', 'aj3_nome'];
+      if (sim) { r.ajAntes = { auto: r.auto }; ks.forEach(function (k) { r.ajAntes[k] = r[k]; r[k] = /_cod$/.test(k) ? null : ''; }); r.auto = false; }
+      else if (r.ajAntes) { Object.keys(r.ajAntes).forEach(function (k) { r[k] = r.ajAntes[k]; }); delete r.ajAntes; }
+      r.obs = comTerc(r.obs, sim); r.naPlanilha = false; r.copiado = false;
+      guardarLanc(); lancLista(); if (sim && avisoTerc(r)) aviso(avisoTerc(r), 'erro');
+    }); });
     $$('[data-tirar]', el).forEach(function (b) { b.addEventListener('click', function () { L.linhas.splice(+b.dataset.tirar, 1); guardarLanc(); lancLista(); $('#lcMapa').focus(); }); });
     $$('input[data-k]', el).forEach(function (inp) {
       inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
@@ -4274,7 +4322,7 @@
           if (n && !c) { aviso('Código ' + n + ' não está no cadastro.', 'erro'); inp.value = r[k] == null ? '' : r[k]; return; }
           r[k] = c ? c.cod : null; r[s + '_nome'] = c ? c.nome : '';
           if (s === 'mot') { if (c) { if (r.auto) lancEquipe(r); else lancPlaca(r); } }
-          else if (s !== 'mot2') r.auto = false; // ajudante trocado à mão não é mais mexido
+          else if (s !== 'mot2') { r.auto = false; if (c) r.obs = comTerc(r.obs, false); } // ajudante trocado à mão não é mais mexido
         } else if (k === 'placa') {
           var lp = lerPlaca(inp.value);
           if (/^\d{1,4}$/.test(lp)) { aviso('Não achei a placa do código ' + lp + '.', 'erro'); inp.value = r.placa; return; }

@@ -69,7 +69,7 @@
     if (!r.data) f.push('data');
     if (!r.placa) f.push('placa');
     if (r.mot_cod == null || !r.mot_nome) f.push('motorista');
-    if (r.aj1_cod == null && r.aj2_cod == null && r.aj3_cod == null) f.push('ajudante');
+    if (r.aj1_cod == null && r.aj2_cod == null && r.aj3_cod == null && !R.terceirizado(r)) f.push('ajudante');
     return f;
   }
   function ordenar(l) {

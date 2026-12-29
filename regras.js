@@ -351,6 +351,8 @@
   // ---------- junção manual + online ----------
   // mapa feito por duas equipes: a 2ª fica em outra linha, marcada na OBS com "2ª EQUIPE"
   function segundaEquipe(r) { return /\b2\S? EQUIPE\b/.test(norm(r && r.obs)); }
+  // ajudantes terceirizados não têm código: a marca fica na OBS e o mapa vale só com o motorista
+  function terceirizado(r) { return /TERCEIRIZAD/.test(norm(r && r.obs)); }
   function mapaDuplo(linhas) { return linhas.length > 1 && linhas.filter(function (r) { return !segundaEquipe(r); }).length <= 1; }
   function chaveRegistro(r) {
     return mapaValido(r.mapa) ? 'M' + r.mapa + (segundaEquipe(r) ? '|2' : '') : 'X' + r.data + '|' + (r.mot_cod || norm(r.mot_nome)) + '|' + r.placa;
@@ -509,7 +511,7 @@
       // 4) por linha
       regs.forEach(function (r) {
         if (!r.mot_nome && r.mot_cod == null) add(r, 'SEM_MOTORISTA', 'erro', 'Linha sem motorista');
-        if (!ajudantes(r).length) add(r, 'SEM_AJUDANTE', 'erro', 'Nenhum ajudante lançado');
+        if (!ajudantes(r).length && !terceirizado(r)) add(r, 'SEM_AJUDANTE', 'erro', 'Nenhum ajudante lançado');
         if (!mapaValido(r.mapa)) add(r, 'MAPA_INVALIDO', 'erro', 'Mapa "' + (r.mapa || '') + '" não tem 6 dígitos');
         if (r.placa && !placaValida(r.placa)) add(r, 'PLACA_INVALIDA', 'erro', 'Placa "' + r.placa + '" fora do padrão');
         if (!r.placa) add(r, 'SEM_PLACA', 'erro', 'Linha sem placa');
@@ -655,7 +657,7 @@
     lerCampoPessoas: lerCampoPessoas, resolver: resolver,
     registroVazio: registroVazio, novoId: novoId, equipe: equipe, ajudantes: ajudantes, CAMPOS_PESSOA: CAMPOS_PESSOA,
     abaParaRegistros: abaParaRegistros, lerCsv: lerCsv, formularioParaRegistros: formularioParaRegistros,
-    chaveRegistro: chaveRegistro, segundaEquipe: segundaEquipe, mapaDuplo: mapaDuplo, mesclar: mesclar, mesmaEquipe: mesmaEquipe,
+    chaveRegistro: chaveRegistro, segundaEquipe: segundaEquipe, terceirizado: terceirizado, mapaDuplo: mapaDuplo, mesclar: mesclar, mesmaEquipe: mesmaEquipe,
     divergencias: divergencias, divergeDoFormulario: divergeDoFormulario, temErro: temErro, NOMES_ALERTA: NOMES_ALERTA, validarRegistro: validarRegistro
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Regras;
