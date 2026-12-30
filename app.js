@@ -5028,8 +5028,8 @@
     abrirModal(m0 ? 'Editar mapa com valor' : 'Mapa com valor', '<div id="errosForm"></div><p>Para o mapa que tem um valor próprio, por exemplo 150,00. Ele entra no total do puxador junto com as viagens.</p><div class="form-grade">' +
       '<div class="campo c6"><label>Puxador *</label><select id="pmQuem"' + (m0 ? ' disabled' : '') + '><option value="">Escolha</option>' + l.map(function (p) { return '<option value="' + esc(p.promax) + '"' + (p.promax === promax ? ' selected' : '') + '>' + esc(p.promax + ' - ' + p.nome) + '</option>'; }).join('') + '</select></div>' +
       '<div class="campo"><label>Mapa *</label><input id="pmMapa" inputmode="numeric" maxlength="6" value="' + esc(m.mapa) + '"></div>' +
-      '<div class="campo"><label>Data do mapa *</label><input type="date" id="pmData" value="' + esc(m.data) + '"></div>' +
-      '<div class="campo"><label>Valor do mapa (R$) *</label><input id="pmValor" inputmode="decimal" placeholder="0,00" autocomplete="off" value="' + esc(valorTxt(m.valor)) + '"></div>' +
+      '<div class="campo"><label>Data do mapa *</label><input type="date" id="pmData" value="' + esc(m.data) + '"><small class="pm-dica" id="pmDataDica" aria-live="polite"></small></div>' +
+      '<div class="campo"><label>Valor do mapa (R$) *</label><input id="pmValor" inputmode="decimal" placeholder="0,00" autocomplete="off" value="' + esc(valorTxt(m.valor)) + '"><small class="pm-dica" id="pmPuxada" aria-live="polite"></small></div>' +
       '<div class="campo c6" id="pmModoCx" hidden><label>Esse mapa também está nas viagens dele</label><select id="pmModo"><option value="SOMA">Ganha os dois: a viagem e o mapa</option><option value="TROCA"' + (m.modo === 'TROCA' ? ' selected' : '') + '>Ganha só o valor do mapa, no lugar da viagem</option></select></div>' +
       '<div class="campo c6"><label>Observação</label><input id="pmObs" value="' + esc(m.obs) + '"></div></div>',
       (m0 ? '<button class="btn perigo" id="pmExcluir" style="margin-right:auto">Tirar este mapa</button>' : '') + '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="pmSalvar">Salvar</button>');
@@ -5037,10 +5037,25 @@
     function viagemDele() { var p = l.filter(function (x) { return x.promax === $('#pmQuem').value; })[0], n = nMapa(); return p && n ? p.viagens.filter(function (v) { return String(Number(v.mapa)) === n; })[0] : null; }
     function ver() {
       var v = viagemDele(), r = registroDoMapa(nMapa());
-      $('#pmModoCx').hidden = !v;
-      if (!$('#pmData').value && (v || r)) $('#pmData').value = (v || r).data;
+      $('#pmModoCx').hidden = !v; valorPuxada(); dataDoMapa(v || r);
     }
-    $('#pmMapa').addEventListener('input', ver); $('#pmQuem').addEventListener('change', ver); ver();
+    // só informa quanto ele ganha por puxada; não preenche nem muda o valor digitado
+    function valorPuxada() {
+      var p = l.filter(function (x) { return x.promax === $('#pmQuem').value; })[0], cs = ((p && p.cidades) || []).filter(function (c) { return c.valor; });
+      $('#pmPuxada').innerHTML = !p ? '' : cs.length > 1 ? 'Valor da puxada: ' + cs.map(function (c) { return esc(c.cidade) + ' <b>' + moeda(c.valor) + '</b>'; }).join(' · ')
+        : p.rem && valoresPux(p)[0] ? 'O valor da puxada é <b>' + moedasPux(p) + '</b>' : 'Este puxador está sem valor de puxada no cadastro.';
+    }
+    // a data do mapa é a emissão da 03.11.20; sem ela, a da viagem ou da planilha. O que foi digitado à mão não é trocado
+    var dataAuto = '';
+    function dataDoMapa(outra) {
+      var cheio = $('#pmMapa').value.replace(/\D/g, '').length === 6, C6 = S.conf, lendo = C6 && C6.carregando, b = cheio && C6 && C6.dados ? LC.buscar(lancIndice(), nMapa()) : null;
+      var em = (b && b.emissao) || '', dt = cheio ? em || (lendo ? '' : (b && b.data) || (outra && outra.data) || '') : '', i = $('#pmData');
+      if (!m0 && (!i.value || i.value === dataAuto)) { i.value = dt; dataAuto = dt; }
+      $('#pmDataDica').innerHTML = !cheio ? '' : em ? (i.value === em ? '✓ Emissão na 03.11.20' : 'Na 03.11.20 a emissão é <b>' + R.dataBR(em) + '</b>') + (em < d.de || em > d.ate ? '. Entra em ' + esc(R.nomeCompetencia(R.competencia(em, diaIni()))) : '')
+        : lendo ? 'Procurando a data na 03.11.20…' : C6 && C6.erro ? 'Não consegui ler a 03.11.20. Confira a data.' : 'Este mapa não está na 03.11.20 importada. ' + (dt ? 'Confira a data.' : 'Digite a data.');
+    }
+    $('#pmMapa').addEventListener('input', ver); $('#pmQuem').addEventListener('change', ver); $('#pmData').addEventListener('change', ver); ver();
+    var campo = $('#pmMapa'); carregarConferencia().then(function () { setTimeout(function () { if ($('#pmMapa') === campo) ver(); }, 0); });
     $('#pmSalvar').addEventListener('click', function () {
       var b = this, x = { antes: m0 ? m0.mapa : '', promax: $('#pmQuem').value, data: $('#pmData').value, mapa: nMapa(), valor: lerValor($('#pmValor').value), modo: viagemDele() ? $('#pmModo').value : 'SOMA', obs: $('#pmObs').value.trim() };
       if (!x.promax || !x.mapa || !x.data) { errosNoForm('Preencha o puxador, o mapa e a data.'); return; }
