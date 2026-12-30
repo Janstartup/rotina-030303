@@ -4219,6 +4219,90 @@
     $('details', el).addEventListener('toggle', function () { S.semCodAberto = this.open; });
     $$('[data-sc]', el).forEach(function (f) { f.addEventListener('submit', function (ev) { ev.preventDefault(); porCodigoEm(l[+f.dataset.sc], Number($('input', f).value.replace(/\D/g, ''))); }); });
   }
+  // mapas do motorista em que falta ajudante da equipe do Xadrez: digitar o código já põe na linha da planilha
+  function mapasDoMotorista(cod) {
+    var atual = R.competencia(R.hojeISO(), diaIni()), de = compMais(atual, -1), visto = {}; if (S.comp < de) de = S.comp;
+    return S.dados.registros.concat((S.plan && S.plan.regs) || []).filter(function (r) {
+      if (r.excluido || visto[r.id] || Number(r.mot_cod) !== cod || r.mot_cod == null || R.competencia(r.data, diaIni()) < de || !podeEditar(r.data)) return false;
+      return (visto[r.id] = 1);
+    }).sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : String(a.mapa) < String(b.mapa) ? -1 : 1; });
+  }
+  function mesmoAj(a, b) { return a.cod != null && b.cod != null ? Number(a.cod) === Number(b.cod) : R.norm(a.nome) === R.norm(b.nome); }
+  function faltaNoMapa(r) { // quem é da equipe do Xadrez e não está na linha; quem foi substituído não conta como falta
+    if (R.terceirizado(r)) return [];
+    var x = LC.equipe(S.dados.xadrez, r.mot_cod, r.data), tem = R.ajudantes(r);
+    var fixos = !x ? [] : ['aj1', 'aj2', 'aj3'].filter(function (k) { return x[k + '_cod'] != null || x[k + '_nome']; }).map(function (k) {
+      var c = x[k + '_cod'] != null ? R.porCodigo(S.cad, x[k + '_cod'], 'AJ') : null; return { cod: x[k + '_cod'], nome: (c && c.nome) || x[k + '_nome'] || '' }; });
+    return tem.length + (r.mot2_cod != null || r.mot2_nome ? 1 : 0) >= fixos.length ? [] : fixos.filter(function (f) { return !tem.some(function (t) { return mesmoAj(f, t); }); });
+  }
+  function outroMapaNoDia(p, r) { // a pessoa já está com outro motorista neste dia?
+    return S.dados.registros.concat((S.plan && S.plan.regs) || []).filter(function (o) {
+      return !o.excluido && o.id !== r.id && o.data === r.data && Number(o.mot_cod) !== Number(r.mot_cod) && R.ajudantes(o).some(function (a) { return mesmoAj(a, p); }); })[0];
+  }
+  function lancFalta(cods, mapa, aberto) {
+    var el = $('#lcFalta'); if (!el) return;
+    var F = S.lancFt = S.lancFt || { feitos: {}, todos: false, gravando: '' }, ch = cods.join();
+    if (F.ch !== ch) { F.ch = ch; F.feitos = {}; F.todos = false; F.aberto = null; }
+    F.args = [cods, mapa, aberto];
+    var todos = []; cods.forEach(function (c) { todos = todos.concat(mapasDoMotorista(c)); });
+    var faltam = todos.filter(function (r) { return faltaNoMapa(r).length || (!R.ajudantes(r).length && !R.terceirizado(r) && r.mot2_cod == null && !r.mot2_nome); });
+    var l = F.todos ? todos : todos.filter(function (r) { return faltam.indexOf(r) >= 0 || F.feitos[r.id] || (mapa && String(r.mapa) === mapa); });
+    if (mapa) l = l.filter(function (r) { return String(r.mapa) === mapa; }).concat(l.filter(function (r) { return String(r.mapa) !== mapa; }));
+    if (!todos.length || (!l.length && !aberto)) { el.innerHTML = ''; F.foto = ''; return; }
+    var px = lancIndice().promax, mudo = F.gravando ? ' disabled' : '', c0 = R.porCodigo(S.cad, cods[0], 'MOT');
+    var h = '<details class="lc-falta"' + ((F.aberto == null ? aberto : F.aberto) ? ' open' : '') + '><summary><b>' + esc(cods.length > 1 ? 'Motoristas deste mapa' : cods[0] + ' - ' + ((c0 && c0.nome) || 'motorista')) + ': ' +
+      (faltam.length ? faltam.length + (faltam.length === 1 ? ' mapa com ajudante faltando' : ' mapas com ajudante faltando') : 'nenhum mapa com ajudante faltando') + '</b></summary>' +
+      '<p class="conf-ajuda">Digite o código do ajudante e aperte Enter: ele entra direto no mapa, na Planilha Operacional. O botão azul é quem está no Xadrez e não está no mapa.</p>' + l.map(function (r) {
+        var aj = R.ajudantes(r), f = faltaNoMapa(r), feito = F.feitos[r.id], cheio = aj.length >= 4, p = px && px.mapas[CF.chaveMapa(r.mapa)];
+        return '<form class="lc-ft' + (mapa && String(r.mapa) === mapa ? ' este' : '') + '" data-ft="' + esc(r.id) + '"><span><b>' + R.dataBR(r.data).slice(0, 5) + ' · ' + esc(r.mapa || 'sem mapa') + '</b> ' + (aj.length ? aj.map(function (a) { return esc((a.cod == null ? 'sem código' : a.cod) + ' - ' + a.nome); }).join(' · ') : '<i>sem ajudante</i>') +
+          (feito ? ' <em>✓ ' + esc(R.primeirosNomes(feito.nome)) + ' incluído</em> <button type="button" class="btn pequeno" data-ftdes' + mudo + '>Desfazer</button>' : '') +
+          (p && f.length ? '<small>Na 03.11.29: ' + (p.ajs.length ? esc(p.ajs.join(' e ')) : 'sem ajudante') + '</small>' : '') + '</span>' +
+          (cheio ? '' : f.map(function (a, i) { var o = outroMapaNoDia(a, r); return '<span class="lc-ft-x"><button type="button" class="btn pequeno principal" data-ftx="' + i + '"' + mudo + '>+ ' + esc((a.cod == null ? '' : a.cod + ' ') + R.primeirosNomes(a.nome)) + '</button>' + (o ? '<small>está no ' + esc(o.mapa) + ' neste dia</small>' : '') + '</span>'; }).join('') +
+            '<input maxlength="60" placeholder="código" aria-label="Código do ajudante para o mapa ' + esc(r.mapa) + '"' + mudo + '><button class="btn pequeno"' + mudo + '>' + (F.gravando === r.id ? 'Gravando…' : 'Incluir') + '</button>') + '</form>';
+      }).join('') + (todos.length > l.length || F.todos ? '<button type="button" class="btn pequeno" id="lcFtTodos">' + (F.todos ? 'Ver só os que faltam' : 'Ver todos os ' + todos.length + ' mapas dele') + '</button>' : '') + '</details>';
+    if (h === F.foto && el.firstChild) return; // nada mudou: não mexe no que está sendo digitado
+    var dig = {}, foco = el.contains(document.activeElement) && document.activeElement.closest('[data-ft]');
+    foco = foco && foco.dataset.ft; $$('[data-ft] input', el).forEach(function (i) { dig[i.closest('[data-ft]').dataset.ft] = i.value; });
+    el.innerHTML = F.foto = h;
+    $('details', el).addEventListener('toggle', function () { F.aberto = this.open; });
+    if ($('#lcFtTodos')) $('#lcFtTodos').addEventListener('click', function () { F.todos = !F.todos; lancFalta.apply(null, F.args); });
+    $$('[data-ft]', el).forEach(function (f) {
+      var id = f.dataset.ft, i = $('input', f);
+      if (i) { i.value = dig[id] || ''; if (foco === id) i.focus(); }
+      f.addEventListener('submit', function (ev) {
+        ev.preventDefault(); if (!i.value.trim()) return;
+        var p = lerPessoa(i.value, false);
+        if (!p) { aviso('Não existe ajudante com o código ' + i.value.trim() + ' em Colaboradores. Se for motorista que foi de ajudante, use Editar linha.', 'erro'); i.select(); return; }
+        incluirAjudante(id, p);
+      });
+      $$('[data-ftx]', f).forEach(function (b) { b.addEventListener('click', function () { incluirAjudante(id, faltaNoMapa(registroPorId(id))[+b.dataset.ftx]); }); });
+      if ($('[data-ftdes]', f)) $('[data-ftdes]', f).addEventListener('click', function () {
+        var r = registroPorId(id), a = F.feitos[id], n = copia(r), k = R.ajudantes(r).filter(function (x) { return mesmoAj(x, a); })[0];
+        if (k) { n[k.slot + '_cod'] = null; n[k.slot + '_nome'] = ''; n.obs = a.obs; }
+        gravarFalta(n, 'Mapa ' + r.mapa + ' voltou como estava.', function () { delete F.feitos[id]; });
+      });
+    });
+  }
+  function gravarFalta(n, msg, depois) {
+    var F = S.lancFt; if (F.gravando) return; F.gravando = n.id; if (F.args) lancFalta.apply(null, F.args);
+    function fim() { F.gravando = ''; if (S.tela === 'lancamento' && S.lancPrevia) { S.lancPrevia(); lancLista(); } }
+    salvarRegistro(n, msg).then(function () {
+      depois(); $$('#lcFalta [data-ft] input').forEach(function (i) { if (i.closest('[data-ft]').dataset.ft === n.id) i.value = ''; }); fim();
+      var fs = $$('#lcFalta [data-ft]'), k = fs.map(function (f) { return f.dataset.ft; }).indexOf(n.id), prox = fs.slice(k + 1).concat(fs.slice(0, k + 1)).filter(function (f) { return $('.principal', f); })[0];
+      if (prox && $('input', prox)) $('input', prox).focus(); // já fica pronto para o próximo mapa que falta
+    }, fim);
+  }
+  function incluirAjudante(id, p) {
+    var r = registroPorId(id), F = S.lancFt; if (!r || !p || F.gravando || mesFechado(r)) return;
+    if (R.ajudantes(r).some(function (a) { return mesmoAj(a, p); })) { aviso(p.nome + ' já está no mapa ' + r.mapa + '.', 'erro'); return; }
+    var k = ['aj1', 'aj2', 'aj3', 'aj4'].filter(function (s) { return r[s + '_cod'] == null && !r[s + '_nome']; })[0], o = outroMapaNoDia(p, r);
+    if (!k) { aviso('O mapa ' + r.mapa + ' já tem 4 ajudantes.', 'erro'); return; }
+    (o ? confirmar(p.nome + ' já está no mapa ' + o.mapa + ' deste dia, com ' + (R.primeirosNomes(o.mot_nome) || 'outro motorista') + '. Incluir também no ' + r.mapa + '?', 'Incluir') : Promise.resolve(true)).then(function (ok) {
+      if (!ok) return;
+      var n = copia(r); n[k + '_cod'] = p.cod; n[k + '_nome'] = p.nome; if (R.terceirizado(n)) n.obs = comTerc(n.obs, false);
+      gravarFalta(n, (p.cod == null ? '' : p.cod + ' - ') + p.nome + ' entrou no mapa ' + r.mapa + '.', function () { F.feitos[id] = { cod: p.cod, nome: p.nome, obs: r.obs }; });
+    });
+  }
   function porCodigoEm(p, cod) {
     if (!cod || S.semCodGravando) { if (!cod) aviso('Digite o código de ' + p.nome + '.', 'erro'); return; }
     var fn = p.mot ? 'MOTORISTA' : 'AJUDANTE', c = S.dados.colaboradores.filter(function (x) { return R.norm(x.funcao) === fn && Number(x.cod) === cod; })[0], q = p.l.length + (p.l.length === 1 ? ' mapa' : ' mapas');
@@ -4256,7 +4340,7 @@
       '<label>Motorista (código ou nome)<input id="lcMot" maxlength="60"></label>' +
       '<label>Emissão<input id="lcEmissao" class="lanc-emissao" type="date" readonly tabindex="-1"></label>' +
       '<button class="btn principal" type="submit" id="lcBotao">Adicionar</button>' +
-      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div class="lanc-px" id="lcPx" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div><div id="lcCentral" aria-live="polite"></div></form><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
+      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div class="lanc-px" id="lcPx" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div><div id="lcCentral" aria-live="polite"></div></form><div id="lcFalta"></div><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
       '<div id="lcSemCod"></div><div id="lcPromax"></div><div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
     var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', repetir = '', dataDe = '', motDe = '';
@@ -4341,6 +4425,7 @@
       }); });
       if (jaTem) $('#lcSegunda').addEventListener('click', function () { novaSegundaEquipe(naPlanilha(m)); });
       botaoPromax(m);
+      lancFalta(mots.map(Number), jaTem ? m : '', (!!n && !iC.dataset.auto && m.length < 6) || jaTem);
       $('#lcCentral').innerHTML = sinalCentral(m);
       if ($('#lcVerPedido')) $('#lcVerPedido').addEventListener('click', function () { abrirCentralChat(m); });
       iM.classList.toggle('ja', jaTem); $('#lcBotao').textContent = jaTem && repetir ? 'Pôr na lista mesmo assim' : 'Adicionar';
