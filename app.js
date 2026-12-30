@@ -5310,6 +5310,20 @@
       return R.norm(p.nome) === pes.nome;
     });
   }
+  // só o Administrador vê (pedido do usuário): quantas vezes saiu com cada um no período
+  function caixaParceiros(I) {
+    if (perfil() !== 'ADMIN' || !I.mapas.length) return '';
+    var g = IN.parceiros(I.mapas), mot = I.pes.funcao === 'MOTORISTA';
+    function vezes(n) { return n + (n === 1 ? ' vez' : ' vezes'); }
+    function grupo(tit, l, vazio) {
+      return '<div><h4>' + tit + (l.length ? ' (' + l.length + ')' : '') + '</h4>' + (l.length ? l.map(function (p) {
+        return '<details><summary><span>' + (p.cod != null ? '<small>' + esc(p.cod) + '</small> ' : '') + esc(p.nome || '(sem nome)') + (p.mot2 ? ' <small>motorista 2</small>' : '') + '</span><b>' + vezes(p.n) + '</b></summary>' +
+          '<p>' + (p.dias < p.n ? 'Em ' + p.dias + (p.dias === 1 ? ' dia' : ' dias') + ': ' : '') + p.regs.map(function (r) { return '<button type="button" class="btn pequeno" data-abrir="' + esc(r.id) + '">' + R.dataBR(r.data).slice(0, 5) + ' · ' + esc(r.mapa || 'sem mapa') + '</button>'; }).join(' ') + '</p></details>';
+      }).join('') : '<p>' + vazio + '</p>') + '</div>';
+    }
+    var ms = grupo(mot ? 'Quando outro motorista dirigiu' : 'Motoristas', g.mot, 'Nenhum motorista neste período.'), as = grupo(mot ? 'Ajudantes' : 'Outros ajudantes', g.aj, mot ? 'Nenhum ajudante neste período.' : 'Nenhum outro ajudante neste período.');
+    return '<div class="bloco ind-parc"><h3>Com quem saiu e quantas vezes</h3><p class="conf-ajuda">Cada mapa conta 1 vez. Clique no nome para ver os dias e os mapas. Só o Administrador vê esta caixa.</p><div class="ind-parc-l">' + (mot ? as + (g.mot.length ? ms : '') : ms + as) + '</div></div>';
+  }
   function corpoIndividual(I, fora) {
     var pes = I.pes, regs = (fora ? I.regs : S.dados.registros).filter(function (r) { return !r.excluido && r.data >= I.de && r.data <= I.ate; });
     var ms = I.mapas = IN.mapasDe(regs, pes), z = IN.resumo(ms, regs, pes), rot = pes.funcao === 'MOTORISTA' ? 'motoristas' : 'ajudantes';
@@ -5328,7 +5342,7 @@
       '<div class="cartoes"><div class="cartao"><span>Mapas</span><b>' + z.mapas + '</b></div><div class="cartao"><span>Dias trabalhados</span><b>' + z.dias + '</b></div>' +
       '<div class="cartao"><span>Dias com mais de 1 mapa</span><b>' + z.diasComMais + '</b></div><div class="cartao"><span>Média dos ' + rot + '</span><b>' + n1(z.media) + '</b></div>' +
       '<div class="cartao' + (prob.length ? ' erro' : ' ok') + '"><span>Mapas com pendência</span><b>' + prob.length + '</b></div><div class="cartao' + (abertos.length ? ' erro' : '') + '"><span>Solicitações pendentes</span><b>' + (S.chat ? abertos.length : '—') + '</b></div></div>' +
-      '<div class="duas-colunas"><div class="bloco"><h3>Desempenho</h3><table class="ind-tab"><tr><th>Mapas por dia trabalhado</th><td>' + n1(z.porDia) + '</td></tr>' +
+      caixaParceiros(I) + '<div class="duas-colunas"><div class="bloco"><h3>Desempenho</h3><table class="ind-tab"><tr><th>Mapas por dia trabalhado</th><td>' + n1(z.porDia) + '</td></tr>' +
       '<tr><th>Comparado com a média</th><td>' + (z.mapas && z.media ? (z.mapas >= z.media ? n1(z.mapas - z.media) + ' mapa(s) acima' : n1(z.media - z.mapas) + ' mapa(s) abaixo') : '—') + '</td></tr>' +
       '<tr><th>Quem mais trabalhou junto</th><td>' + tops(z.colegas) + '</td></tr><tr><th>Placas mais usadas</th><td>' + tops(z.placas) + '</td></tr>' +
       '<tr><th>Equipe no Xadrez</th><td>' + (xad.length ? xad.map(function (x) { return esc([x.placa, codPlaca(x.placa), x.cidade].filter(Boolean).join(' · ')) + '<br><small>' + esc([x.mot_nome, x.aj1_nome, x.aj2_nome, x.aj3_nome].filter(Boolean).join(', ')) + '</small>'; }).join('<br>') : 'Não está no Xadrez de ' + esc(R.nomeCompetencia(S.comp))) + '</td></tr></table></div>' +

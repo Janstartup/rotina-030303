@@ -45,6 +45,23 @@
     return { mapas: mapas.length, dias: nd, porDia: nd ? mapas.length / nd : 0, diasComMais: Object.keys(dias).filter(function (d) { return dias[d] > 1; }).length,
       media: ng ? total / ng : 0, colegas: contar(colegas, function (n) { return n; }).slice(0, 3), placas: contar(mapas, function (x) { return x.r.placa; }).slice(0, 3) };
   }
+  // com quem a pessoa saiu e quantas vezes (1 vez = 1 mapa): { mot: quem dirigiu, aj: o resto da equipe }
+  function parceiros(mapas) {
+    var g = { mot: {}, aj: {} };
+    mapas.forEach(function (x) {
+      R.equipe(x.r).forEach(function (p) {
+        if (p.slot === x.slot || (p.cod == null && !p.nome)) return;
+        var onde = g[p.slot === 'mot' ? 'mot' : 'aj'], k = (p.slot.indexOf('mot') === 0 ? 'M' : 'A') + '|' + (p.cod != null ? p.cod : R.norm(p.nome));
+        var o = onde[k] = onde[k] || { cod: p.cod, nome: '', mot2: p.slot === 'mot2', regs: [], dias: {} };
+        o.nome = p.nome || o.nome; if (o.regs.indexOf(x.r) < 0) o.regs.push(x.r); o.dias[x.r.data] = 1;
+      });
+    });
+    function lista(o) {
+      return Object.keys(o).map(function (k) { var p = o[k]; p.n = p.regs.length; p.dias = Object.keys(p.dias).length; return p; })
+        .sort(function (a, b) { return b.n - a.n || (a.nome < b.nome ? -1 : 1); });
+    }
+    return { mot: lista(g.mot), aj: lista(g.aj) };
+  }
   // quem foi junto: motorista(s) primeiro, sem a própria pessoa
   function equipeTxt(x) {
     var m = [], a = [];
@@ -121,5 +138,5 @@
       '<table><thead><tr><th></th><th>Data</th><th>Mapa</th><th>Placa</th><th>' + (d.pes.funcao === 'PUXADOR' ? 'Motorista da entrega' : 'Equipe') + '</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
       '<footer>Gerado em ' + R.dataBR(R.hojeISO()) + '.' + (d.correcao ? ' Pedidos de correção destes mapas: até ' + R.dataBR(d.correcao) + ', pelo chat Central de Mapas.' : '') + '</footer></body></html>';
   }
-  raiz.Individual = { mapasDe: mapasDe, resumo: resumo, equipeTxt: equipeTxt, funcaoDe: funcaoDe, imagem: imagem, folha: folha };
+  raiz.Individual = { parceiros: parceiros, mapasDe: mapasDe, resumo: resumo, equipeTxt: equipeTxt, funcaoDe: funcaoDe, imagem: imagem, folha: folha };
 })(typeof window !== 'undefined' ? window : globalThis);
