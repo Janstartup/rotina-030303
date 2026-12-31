@@ -73,10 +73,24 @@
     return { mot: m, aj: a };
   }
 
-  // d: { titulo, pes, de, ate, mapas, correcao }
+  // cidade que a pessoa atende, pelo Xadrez dos meses do período; mês sem Xadrez dela usa o último anterior
+  function cidades(xadrez, pes, de, ate) {
+    var porMes = {}, out = [];
+    (xadrez || []).forEach(function (x) {
+      if (!x.cidade || x.mes > String(ate).slice(0, 7)) return;
+      var linha = {}; ['mot', 'aj1', 'aj2', 'aj3'].forEach(function (k) { linha[k + '_cod'] = x[k + '_cod'] === '' ? null : x[k + '_cod']; linha[k + '_nome'] = x[k + '_nome']; });
+      if (posicao(linha, pes)) (porMes[x.mes] = porMes[x.mes] || []).push(x.cidade);
+    });
+    var todos = Object.keys(porMes).sort(), ms = todos.filter(function (m) { return m >= String(de).slice(0, 7); });
+    (ms.length ? ms : todos.slice(-1)).forEach(function (m) { porMes[m].forEach(function (c) { if (out.indexOf(c) < 0) out.push(c); }); });
+    return out;
+  }
+  function rotCidade(l) { return l.length > 1 ? 'Cidades que atende' : 'Cidade que atende'; }
+
+  // d: { titulo, pes, de, ate, mapas, correcao, cidades }
   function imagem(d) {
     var F = '"Segoe UI", Roboto, Arial, sans-serif', n = d.mapas.length, cols = n <= 12 ? 1 : n <= 44 ? 2 : Math.max(3, Math.ceil(n / 30));
-    var pad = 24, larg = cols === 1 ? 1232 : 690, W = pad * 2 + larg * cols + 20 * (cols - 1), lin = Math.ceil(n / cols), alt = 46, topo = 104, cab = 32;
+    var pad = 24, larg = cols === 1 ? 1232 : 690, W = pad * 2 + larg * cols + 20 * (cols - 1), lin = Math.ceil(n / cols), alt = 46, cid = d.cidades || [], extra = cid.length ? 23 : 0, topo = 104 + extra, cab = 32;
     var H = Math.max(topo + cab + lin * alt + 50, Math.round(W * 0.5)); // sempre mais larga do que alta
     if (H > W * 0.9) W = Math.round(H / 0.9);
     var cv = document.createElement('canvas'), g = cv.getContext('2d'); cv.width = W * 2; cv.height = H * 2; g.scale(2, 2);
@@ -89,7 +103,8 @@
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#0f6b31'; g.fillRect(0, 0, W, topo);
     txt(d.pes.nome, pad, 42, '800 27px', '#fff', W - 330);
     txt(rt + ' · código ' + d.pes.cod, pad, 68, '600 16px', '#fff');
-    txt(oQue(d) + ' de ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate), pad, 91, '600 16px', '#fff');
+    if (extra) txt(rotCidade(cid) + ': ' + cid.join(', '), pad, 91, '800 16px', '#fff', W - 330);
+    txt(oQue(d) + ' de ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate), pad, 91 + extra, '600 16px', '#fff');
     g.textAlign = 'right';
     txt(n + ' ' + itens(d, n), W - pad, 48, '800 30px', '#fff');
     txt(d.dias + ' ' + diasTxt(d), W - pad, 74, '600 16px', '#fff');
@@ -133,10 +148,10 @@
       'h1{font-size:17pt;margin:0 0 2pt}header{border-bottom:2.5pt solid #0f6b31;padding-bottom:8pt;margin-bottom:10pt}header p{margin:1pt 0}.sis{color:#0f6b31;font-weight:700;font-size:10pt}' +
       '.tot{margin:0 0 9pt}table{width:100%;border-collapse:collapse}thead{display:table-header-group}th{background:#e9f6ee;color:#0f4f26;text-align:left;font-size:9.5pt}' +
       'th,td{border:.6pt solid #b8c2cc;padding:4pt 6pt;vertical-align:top}td{white-space:nowrap}td.eq{white-space:normal;font-size:9.5pt;width:58%}td.n{color:#555;text-align:right}tr{break-inside:avoid}footer{margin-top:10pt;font-size:9.5pt;color:#444}' +
-      '</style></head><body><header><p class="sis">' + esc(d.titulo) + '</p><h1>' + esc(d.pes.nome) + '</h1><p>' + rt + ' · código <b>' + esc(d.pes.cod) + '</b></p><p>' + oQue(d) + ' de <b>' + R.dataBR(d.de) + '</b> a <b>' + R.dataBR(d.ate) + '</b></p></header>' +
+      '</style></head><body><header><p class="sis">' + esc(d.titulo) + '</p><h1>' + esc(d.pes.nome) + '</h1><p>' + rt + ' · código <b>' + esc(d.pes.cod) + '</b></p>' + (d.cidades && d.cidades.length ? '<p>' + rotCidade(d.cidades) + ': <b>' + esc(d.cidades.join(', ')) + '</b></p>' : '') + '<p>' + oQue(d) + ' de <b>' + R.dataBR(d.de) + '</b> a <b>' + R.dataBR(d.ate) + '</b></p></header>' +
       '<p class="tot"><b>' + d.mapas.length + '</b> ' + itens(d, d.mapas.length) + ' em <b>' + d.dias + '</b> ' + diasTxt(d) + '</p>' +
       '<table><thead><tr><th></th><th>Data</th><th>Mapa</th><th>Placa</th><th>' + (d.pes.funcao === 'PUXADOR' ? 'Motorista da entrega' : 'Equipe') + '</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
       '<footer>Gerado em ' + R.dataBR(R.hojeISO()) + '.' + (d.correcao ? ' Pedidos de correção destes mapas: até ' + R.dataBR(d.correcao) + ', pelo chat Central de Mapas.' : '') + '</footer></body></html>';
   }
-  raiz.Individual = { parceiros: parceiros, mapasDe: mapasDe, resumo: resumo, equipeTxt: equipeTxt, funcaoDe: funcaoDe, imagem: imagem, folha: folha };
+  raiz.Individual = { cidades: cidades, rotCidade: rotCidade, parceiros: parceiros, mapasDe: mapasDe, resumo: resumo, equipeTxt: equipeTxt, funcaoDe: funcaoDe, imagem: imagem, folha: folha };
 })(typeof window !== 'undefined' ? window : globalThis);

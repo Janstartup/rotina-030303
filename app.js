@@ -5517,7 +5517,8 @@
     function n1(v) { return v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
     function tops(l) { return l.length ? l.map(function (x) { return esc(x.nome) + ' (' + x.n + ')'; }).join('<br>') : '—'; }
     var ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
-    return '<div class="bloco ind-topo"><div><h3>' + esc(pes.nome) + '</h3><p>' + (pes.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + ' · código <b>' + pes.cod + '</b> · ' + esc(pes.status || '') + '<br>Mapas de <b>' + R.dataBR(I.de) + '</b> a <b>' + R.dataBR(I.ate) + '</b></p></div>' +
+    var cids = IN.cidades(S.dados.xadrez, pes, I.de, I.ate);
+    return '<div class="bloco ind-topo"><div><h3>' + esc(pes.nome) + '</h3><p>' + (pes.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + ' · código <b>' + pes.cod + '</b> · ' + esc(pes.status || '') + (cids.length ? '<br>' + IN.rotCidade(cids) + ': <b>' + esc(cids.join(', ')) + '</b>' : '') + '<br>Mapas de <b>' + R.dataBR(I.de) + '</b> a <b>' + R.dataBR(I.ate) + '</b></p></div>' +
       '<div class="acoes"><button class="btn verde-claro" id="iImagem">' + icone('imagem') + 'Copiar imagem</button><button class="btn principal" id="iFolha">' + icone('doc') + 'Ver PDF para imprimir</button><button class="btn" id="iExcel">' + icone('baixar') + 'Exportar Excel</button></div></div>' +
       '<div class="cartoes"><div class="cartao"><span>Mapas</span><b>' + z.mapas + '</b></div><div class="cartao"><span>Dias trabalhados</span><b>' + z.dias + '</b></div>' +
       '<div class="cartao"><span>Dias com mais de 1 mapa</span><b>' + z.diasComMais + '</b></div><div class="cartao"><span>Média dos ' + rot + '</span><b>' + n1(z.media) + '</b></div>' +
@@ -5542,7 +5543,7 @@
     if (!ms.length) { aviso('Não há mapas para mostrar neste período.', 'erro'); return null; }
     if (nOc) aviso(nOc + ' mapa(s) oculto(s) ficaram de fora.', 'ok');
     ms.forEach(function (x) { dias[x.r.data] = 1; });
-    return { titulo: C.NOME_SISTEMA, pes: I.pes, de: I.de, ate: I.ate, mapas: ms, dias: Object.keys(dias).length, correcao: I.de === per.de && I.ate === per.ate ? R.prazoDaCompetencia(S.comp, cfg()) : '' };
+    return { titulo: C.NOME_SISTEMA, pes: I.pes, cidades: IN.cidades(S.dados.xadrez, I.pes, I.de, I.ate), de: I.de, ate: I.ate, mapas: ms, dias: Object.keys(dias).length, correcao: I.de === per.de && I.ate === per.ate ? R.prazoDaCompetencia(S.comp, cfg()) : '' };
   }
   function verFolha(d) {
     abrirModal((d.pes.funcao === 'PUXADOR' ? 'Viagens de ' : 'Mapas de ') + d.pes.nome, '<iframe class="folha" id="iQuadro" title="Folha para imprimir"></iframe>', '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="iImprimir">Imprimir ou salvar em PDF</button>');
