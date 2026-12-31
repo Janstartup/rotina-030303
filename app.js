@@ -4154,7 +4154,7 @@
     }
     if (b && b.fora) selo += ' <span class="conf-tag">' + esc(b.fora) + ', não entra na ROTINA</span>';
     if (b && b.recarga) selo += ' <span class="conf-tag">RECARGA</span>';
-    return '<p class="vm-tit"><b>Mapa ' + esc(m) + '</b> ' + selo + '</p><div class="vm-lado">' +
+    return '<p class="vm-tit"><b>Mapa ' + esc(m) + '</b> ' + selo + '</p>' + (lendo || erro ? '' : verFinanceiro(m, ix[CF.chaveMapa(m)] || {})) + '<div class="vm-lado">' +
       (r ? (editar ? linhasNaPlanilha(m) : [r]).map(function (r) {
         return cartao('Planilha Operacional' + (editar && R.segundaEquipe(r) ? ' · 2ª equipe' : ''), r.data, r.placa, [pes(r.mot_cod, r.mot_nome), pes(r.mot2_cod, r.mot2_nome)], ['aj1', 'aj2', 'aj3', 'aj4'].map(function (k) { return pes(r[k + '_cod'], r[k + '_nome']); }), r.obs,
           editar ? '<p class="vm-px">' + (r.promax === 'OK' ? '<span class="conf-tag t-OK">PROMAX OK</span>' : '<span class="conf-tag t-FALTA">PROMAX pendente</span>') + '</p>' + vmBotoes(r) : ''); }).join('')
@@ -4163,6 +4163,15 @@
         : px ? cartao('03.11.29 (Promax)', px.data, px.placa, [px.motCod ? doCad(px.motCod, 'MOT') : 'Sem motorista no Promax'], px.ajs.map(function (a) { return doCad(a, 'AJ'); }))
           : vazio('03.11.29 (Promax)', semDiaPromax(r || { mapa: m }) ? 'A 03.11.29 de <b>' + R.dataBR(semDiaPromax(r || { mapa: m })) + '</b> ainda não foi importada. Importe esse dia: se a equipe bater, o PROMAX fica OK sozinho.' : 'Este mapa não está na 03.11.29 (procurei de ' + R.dataBR(S.conf.lidoDe) + ' a ' + R.dataBR(S.conf.lidoAte) + ').')) +
       (lendo ? vazio('Matriz do dia', 'Lendo as bases…') : erro ? '' : verMatriz(m, r, ix[CF.chaveMapa(m)] || {})) + '</div>';
+  }
+  // PC financeira: quando o mapa foi finalizado no financeiro e por quem (fase da 03.11.20)
+  var FASES_1120 = { GERADO: 'Gerado', EMITIDO: 'Emitido', 'CARGA MONTADA': 'Carga montada', 'CARGA CONFERIDA': 'Carga conferida', CARREGADO: 'Carregado', 'SAIDA CDD/FAB': 'Saída do CDD', 'ENTRADA CDD/FAB': 'Entrada no CDD', 'PC FISICA': 'PC física' };
+  function verFinanceiro(m, g) {
+    var f = (S.conf.dados.pcFin || {})[CF.chaveMapa(m)], fs = (g.fases || []).map(function (x) { return x.replace(/_/g, ' '); }), ult = Object.keys(FASES_1120).filter(function (k) { return fs.indexOf(k) >= 0; }).pop();
+    if (f) return '<p class="vm-fin ok"><b>PC financeira:</b> ' + (f[0] ? R.dataBR(f[0]) : 'sem data') + (f[1] ? ' às ' + esc(f[1]) : '') + ' · Usuário: <b>' + esc(f[2] || 'não informado') + '</b></p>';
+    if (fs.indexOf('PC FINANCEIRA') >= 0) return '<p class="vm-fin ok"><b>PC financeira:</b> finalizado. Clique em Atualizar para ver a data e o usuário.</p>';
+    if (fs.indexOf('NAO GERA CARREGAMENTO') >= 0) return '<p class="vm-fin"><b>PC financeira:</b> não tem, o mapa está como "Não gera carregamento" na 03.11.20.</p>';
+    return '<p class="vm-fin"><b>PC financeira:</b> ' + (ult ? 'ainda não consta na 03.11.20 importada. Última etapa: ' + FASES_1120[ult] + '. Se já foi finalizado, importe a 03.11.20 mais nova.' : 'este mapa não está na 03.11.20 importada.') + '</p>';
   }
   // cidade e placa da matriz, e a placa de cada arquivo importado comparada com a dela
   function verMatriz(m, r, g) {

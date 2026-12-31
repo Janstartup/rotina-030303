@@ -623,6 +623,8 @@ button.kpi { border: 0; font: inherit; cursor: pointer; }
 .vm-cartao dd { margin: 0; }
 .vm-bts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 .vm-px { margin: 10px 0 0; }
+.vm-fin { margin: 0 0 12px; padding: 9px 12px; border-radius: 9px; border: 1px solid #f0d58a; background: #fffbea; font-size: 15px; }
+.vm-fin.ok { border-color: #a7dcb9; background: #effaf2; }
 .vm-placas > div { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
 .vm-matriz { grid-column: 1 / -1; }
 .vm-cartao .vm-placas { grid-column: 1 / -1; }
