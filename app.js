@@ -5405,6 +5405,85 @@
       });
     });
   }
+  // ---------- cidade de cada mapa (matriz do dia) ----------
+  // devolve o índice das bases quando já está lido; senão lê por trás e pinta a tela depois
+  function lerCidades(I) {
+    var de = I.de, ate = I.ate, k = de + ate, P = S.cidPer = S.cidPer || {};
+    function noLido() { var c = S.conf; return !!c && !!c.dados && de >= c.lidoDe && ate <= c.lidoAte; }
+    if (noLido()) return lancIndice();
+    if (P[k]) return P[k].ix || null;
+    var x = P[k] = {};
+    x.promessa = (S.conf && S.conf.dados ? Promise.resolve() : carregarConferencia()).then(function () {
+      if (!noLido()) return Api.basesConferencia(de, ate).then(function (b) { x.ix = LC.indice(b); });
+    }).catch(function (e) { x.erro = e.message; }).then(function () {
+      if (S.cidPer === P && !x.erro && !x.ix) delete P[k];
+      if (S.tela !== 'individual' || S.ind.de !== de || S.ind.ate !== ate) return;
+      if (S.ind.pes) pintarCidades(); else if ($('#iCidRes')) telaIndividual();
+    });
+    return null;
+  }
+  function erroCidades(I) { var x = (S.cidPer || {})[I.de + I.ate]; return x && x.erro ? 'Não consegui ler a matriz: ' + x.erro : ''; }
+  function cidadeDoMapa(ix, mapa) { var m = R.normMapa(mapa), b = m.length === 6 ? LC.buscar(ix, m) : null; return b && b.cidade && IN.partesCidade(b.cidade).length ? b.cidade : ''; }
+  function casaCidade(c, busca) { var t = R.norm(busca); return !t || IN.partesCidade(c).some(function (x) { return x.indexOf(t) >= 0; }); }
+  // caixa das cidades atendidas, cidade em cada linha e o filtro
+  function pintarCidades() {
+    var I = S.ind, cx = $('#iCidades'); if (!cx || !I.mapas) return;
+    var ix = lerCidades(I), erro = erroCidades(I), n = {}, sem = [], lis = $('#iCidLista');
+    if (!ix) {
+      lis.innerHTML = erro ? esc(erro) : 'Lendo as cidades na matriz…'; $('#iCidBusca').disabled = true;
+      $$('#conteudo [data-cid]').forEach(function (td) { td.textContent = erro ? '—' : '…'; });
+      return;
+    }
+    $('#iCidBusca').disabled = false;
+    I.mapas.forEach(function (x) {
+      x.cidade = cidadeDoMapa(ix, x.r.mapa);
+      if (!x.cidade) sem.push(x.r);
+      IN.partesCidade(x.cidade).forEach(function (c) { n[c] = (n[c] || 0) + 1; });
+    });
+    var l = Object.keys(n).sort(function (a, b) { return n[b] - n[a] || (a < b ? -1 : 1); }), t = R.norm(I.cid), dias = sem.map(function (r) { return R.dataBR(r.data).slice(0, 5); }).filter(function (d, i, a) { return a.indexOf(d) === i; });
+    lis.innerHTML = (l.map(function (c) { return '<button type="button" class="chip' + (t === c ? ' ativo' : '') + '" data-cidade="' + esc(c) + '">' + esc(c) + '<span class="n">' + n[c] + (n[c] === 1 ? ' mapa' : ' mapas') + '</span></button>'; }).join('') || 'Nenhuma cidade encontrada na matriz.') +
+      (sem.length ? '<p class="conf-ajuda">Sem cidade na matriz: ' + sem.length + (sem.length === 1 ? ' mapa' : ' mapas') + ' (' + dias.slice(0, 12).join(', ') + (dias.length > 12 ? '…' : '') + ').</p>' : '');
+    $('#dlCidInd').innerHTML = l.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
+    var vis = 0;
+    $$('#conteudo tr[data-linha]').forEach(function (tr) {
+      var x = I.mapas[+tr.dataset.linha], ok = casaCidade(x.cidade, t);
+      $('[data-cid]', tr).textContent = x.cidade || '—'; tr.hidden = !ok; if (ok) vis++;
+    });
+    $('#iCidConta').innerHTML = t ? '<b>' + vis + '</b> de ' + I.mapas.length + ' mapas em "' + esc(I.cid) + '". A lista abaixo, a impressão, a imagem e o Excel mostram só esses. <button type="button" class="btn pequeno" id="iCidTodas">Ver todas as cidades</button>' : '';
+    $$('[data-cidade]', lis).forEach(function (b) { b.addEventListener('click', function () { I.cid = R.norm(I.cid) === b.dataset.cidade ? '' : b.dataset.cidade; $('#iCidBusca').value = I.cid; pintarCidades(); }); });
+    if ($('#iCidTodas')) $('#iCidTodas').addEventListener('click', function () { I.cid = $('#iCidBusca').value = ''; pintarCidades(); });
+  }
+  // para imprimir, copiar ou exportar: espera a matriz, se ainda estiver lendo
+  function comCidades(I, fn) {
+    var x = (S.cidPer || {})[I.de + I.ate];
+    if (lerCidades(I) || !x || !x.promessa || x.erro) { fn(); return; }
+    aviso('Lendo as cidades na matriz…', 'ok'); x.promessa.then(fn);
+  }
+  function mapasDaCidade(I) { return I.cid ? I.mapas.filter(function (x) { return casaCidade(x.cidade, I.cid); }) : I.mapas; }
+  // digitou uma cidade no campo de busca: quem atendeu no período
+  function corpoCidade(I, fora) {
+    var ix = lerCidades(I), erro = erroCidades(I);
+    if (!ix) return '<div class="bloco" id="iCidRes"><p>' + (erro ? esc(erro) : 'Procurando "' + esc(I.termo) + '" nas cidades da matriz…') + '</p></div>';
+    var gente = {}, l = (fora ? I.regs : S.dados.registros).filter(function (r) { return !r.excluido && r.data >= I.de && r.data <= I.ate; })
+      .map(function (r) { return { r: r, cidade: cidadeDoMapa(ix, r.mapa) }; }).filter(function (x) { return x.cidade && casaCidade(x.cidade, I.termo); })
+      .sort(function (a, b) { return a.r.data < b.r.data ? -1 : a.r.data > b.r.data ? 1 : 0; });
+    if (!l.length) return '';
+    l.forEach(function (x) {
+      R.equipe(x.r).forEach(function (q) {
+        if (q.cod == null) return;
+        var f = q.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE', k = f + '|' + q.cod;
+        (gente[k] = gente[k] || { cod: q.cod, nome: q.nome, funcao: f, n: 0 }).n++;
+      });
+    });
+    var g = Object.keys(gente).map(function (k) { return gente[k]; }).sort(function (a, b) { return b.n - a.n || (a.nome < b.nome ? -1 : 1); });
+    function lado(f, tit) {
+      return '<div><h4>' + tit + '</h4><p class="ind-cid-gente">' + (g.filter(function (p) { return p.funcao === f; }).map(function (p) { return '<button type="button" class="btn pequeno" data-cid-pes="' + f + '|' + p.cod + '">' + p.cod + ' ' + esc(R.primeirosNomes(p.nome)) + ' · ' + p.n + '</button>'; }).join(' ') || '—') + '</p></div>';
+    }
+    return '<div class="bloco ind-parc" id="iCidRes"><h3>Quem atendeu "' + esc(I.termo) + '": ' + l.length + (l.length === 1 ? ' mapa' : ' mapas') + '</h3><p class="conf-ajuda">Cidade pela matriz do dia, de ' + R.dataBR(I.de) + ' a ' + R.dataBR(I.ate) + '. O número é de mapas; clique na pessoa para ver os dela nessa cidade.</p><div class="ind-parc-l">' + lado('MOTORISTA', 'Motoristas') + lado('AJUDANTE', 'Ajudantes') + '</div></div>' +
+      '<div class="tabela-wrap" style="margin-top:16px"><table class="lista"><tr><th>Data</th><th>Mapa</th><th>Cidade</th><th>Placa</th><th>Equipe</th></tr>' + l.map(function (x) {
+        return '<tr class="clicavel" data-abrir="' + esc(x.r.id) + '"><td>' + R.dataBR(x.r.data) + '</td><td><b>' + esc(x.r.mapa) + '</b></td><td>' + esc(x.cidade) + '</td><td>' + esc(x.r.placa) + '</td><td>' + esc(R.equipe(x.r).map(function (q) { return (q.nome || '—') + (q.cod != null ? ' (' + q.cod + ')' : ''); }).join(', ')) + '</td></tr>';
+      }).join('') + '</table></div>';
+  }
   function telaIndividual() {
     var per = periodo(), I = S.ind = S.ind || { termo: '' };
     if (I.comp !== S.comp) { I.comp = S.comp; I.de = per.de; I.ate = per.ate; I.regs = null; I.chave = ''; }
@@ -5415,7 +5494,7 @@
     S.indHist = hist;
     var antes = I.pes ? hist.slice(1) : hist.slice(0, 6);
     var fora = I.de < per.de || I.ate > per.ate;
-    if (I.pes && fora && I.chave !== I.de + I.ate) { // período fora do mês aberto: busca no servidor
+    if ((I.pes || I.termo) && fora && I.chave !== I.de + I.ate) { // período fora do mês aberto: busca no servidor
       I.chave = I.de + I.ate; I.regs = null; I.erro = '';
       var ch = I.chave;
       Api.carregar(I.de, I.ate).then(function (d) {
@@ -5423,23 +5502,25 @@
         nomesDoCadastro(d.registros); I.regs = d.registros; analisarInd();
       }).catch(function (e) { if (I.chave === ch) I.erro = e.message; }).then(function () { if (S.tela === 'individual' && I.chave === ch) telaIndividual(); });
     }
-    var achados = I.pes ? [] : pessoasDoTermo(I.termo), corpo;
+    var achados = I.pes ? [] : pessoasDoTermo(I.termo), corpo, daCid = '';
     if (!I.pes) {
-      corpo = !I.termo ? '<div class="bloco"><p>Digite o código do motorista ou do ajudante para ver os mapas, o desempenho, as solicitações e as pendências dele.</p></div>' :
+      if (R.norm(I.termo).length > 2 && !/\d/.test(I.termo)) daCid = fora && !I.regs ? '<div class="carregando">' + (I.erro ? esc(I.erro) : 'Buscando os mapas…') + '</div>' : corpoCidade(I, fora);
+      corpo = daCid && !achados.length ? daCid : !I.termo ? '<div class="bloco"><p>Digite o código do motorista ou do ajudante para ver os mapas, as cidades, o desempenho, as solicitações e as pendências dele. Ou digite uma cidade para ver quem atendeu.</p></div>' :
         achados.length ? '<div class="bloco"><h3>Quem você quer ver?</h3><div class="ind-achados">' + achados.slice(0, 30).map(function (p, i) {
           return '<button class="btn" data-pes="' + i + '"><b>' + p.cod + '</b> ' + esc(p.nome) + ' · ' + (p.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + '</button>';
-        }).join('') + '</div></div>' : '<div class="bloco"><p>Não achei "' + esc(I.termo) + '" no cadastro nem nos mapas deste mês.</p></div>';
+        }).join('') + '</div></div>' : '<div class="bloco"><p>Não achei "' + esc(I.termo) + '" no cadastro, nos mapas nem nas cidades da matriz deste período.</p></div>';
+      if (achados.length) corpo += daCid;
     } else corpo = fora && I.erro ? '<div class="conf-erro">' + esc(I.erro) + '</div>' : fora && !I.regs ? '<div class="carregando">Buscando os mapas…</div>' : corpoIndividual(I, fora);
     $('#conteudo').innerHTML = '<div class="pagina"><div class="ferr-simples"><h2 style="margin:0;font-size:18px">Consulta individual</h2></div>' +
-      '<div class="ind-linha"><form class="ind-form" id="iForm" autocomplete="off"><label>Código ou nome<input id="iTermo" value="' + esc(I.termo) + '"></label>' +
+      '<div class="ind-linha"><form class="ind-form" id="iForm" autocomplete="off"><label>Código, nome ou cidade<input id="iTermo" value="' + esc(I.termo) + '"></label>' +
       '<label>Começa em<input type="date" id="iDe" value="' + I.de + '"></label><label>Termina em<input type="date" id="iAte" value="' + I.ate + '"></label>' +
       '<button class="btn principal">Consultar</button>' + (fora || I.de !== per.de || I.ate !== per.ate ? '<button type="button" class="btn" id="iMes">Voltar para ' + esc(R.nomeCompetencia(S.comp)) + '</button>' : '') + '</form>' +
       '<form class="ind-form ind-mapa" id="iMapaForm" autocomplete="off"><label>Consultar e editar um mapa<input id="iMapa" inputmode="numeric" maxlength="6" placeholder="Número do mapa" value="' + esc(I.mapa || '') + '"></label><button class="btn principal">Buscar mapa</button></form></div><div id="iMapaRes"></div>' +
       (antes.length ? '<div class="ind-antes">' + antes.map(function (p, i) {
         return '<button type="button" class="btn pequeno' + (i ? '' : ' principal') + '" data-antes="' + i + '" title="' + esc(p.nome) + ' · ' + (p.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + '">' + (i ? '' : '← Voltar para ') + p.cod + ' ' + esc(R.primeirosNomes(p.nome)) + '</button>';
       }).join('') + '</div>' : '') + corpo + '</div>';
-    $$('[data-antes]').forEach(function (b) { b.addEventListener('click', function () { var p = antes[+b.dataset.antes]; I.termo = String(p.cod); I.pes = p; telaIndividual(); window.scrollTo(0, 0); }); });
-    function escolher(p) { I.pes = p; telaIndividual(); }
+    $$('[data-antes]').forEach(function (b) { b.addEventListener('click', function () { var p = antes[+b.dataset.antes]; I.termo = String(p.cod); I.pes = p; I.cid = ''; telaIndividual(); window.scrollTo(0, 0); }); });
+    function escolher(p) { I.pes = p; I.cid = ''; telaIndividual(); }
     $('#iMapaForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var m = R.normMapa($('#iMapa').value);
@@ -5453,7 +5534,8 @@
       var t = $('#iTermo').value.trim(), de = $('#iDe').value, ate = $('#iAte').value;
       if (!de || !ate || de > ate) { aviso('Confira as datas: a primeira precisa vir antes da última.', 'erro'); return; }
       if ((new Date(ate) - new Date(de)) / 864e5 > 366) { aviso('Escolha um período de no máximo 1 ano.', 'erro'); return; }
-      if (t !== I.termo) I.pes = null;
+      if (t !== I.termo) { I.pes = null; I.cid = ''; }
+      S.cidPer = null;
       I.termo = t; I.de = de; I.ate = ate; I.chave = '';
       var l = I.pes ? [] : pessoasDoTermo(t);
       if (l.length === 1) I.pes = l[0];
@@ -5461,8 +5543,19 @@
     });
     if ($('#iMes')) $('#iMes').addEventListener('click', function () { I.comp = ''; telaIndividual(); });
     $$('[data-pes]').forEach(function (b) { b.addEventListener('click', function () { escolher(achados[+b.dataset.pes]); }); });
-    if (!I.pes) { if (!I.mapa) $('#iTermo').focus(); return; }
+    $$('[data-cid-pes]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.dataset.cidPes.split('|'), cid = I.termo, p = pessoasDoTermo(k[1]).filter(function (x) { return x.funcao === k[0] && String(x.cod) === k[1]; })[0]; if (!p) return;
+        I.termo = k[1]; I.pes = p; I.cid = cid; telaIndividual(); window.scrollTo(0, 0);
+      });
+    });
+    if (!I.pes) {
+      $$('#conteudo tr[data-abrir]').forEach(function (tr) { tr.addEventListener('click', function () { abrirDetalhes(tr.dataset.abrir); }); });
+      if (!I.mapa) $('#iTermo').focus();
+      return;
+    }
     if (!$('#iImagem')) return;
+    if ($('#iCidBusca')) { $('#iCidBusca').addEventListener('input', function () { I.cid = this.value.trim(); pintarCidades(); }); pintarCidades(); }
     ligarPedidos($('#iPedidos'));
     if ($('#iTratadas')) $('#iTratadas').addEventListener('click', function () { I.tratadas = !I.tratadas; telaIndividual(); });
     $$('[data-abrir]').forEach(function (tr) { tr.addEventListener('click', function () { abrirDetalhes(tr.dataset.abrir); }); });
@@ -5475,13 +5568,13 @@
         salvarRegistro(resolver(r), 'Mapa ' + r.mapa + ' resolvido.').then(function () { return fecharPedidosDoMapa(resolver(r), pes); }).catch(function () { b.disabled = false; });
       });
     });
-    $('#iImagem').addEventListener('click', function () { var d = dadosDaFolha(I); if (d) copiarCanvas(IN.imagem(d), 'Mapas ' + I.pes.cod + ' ' + I.pes.nome + '.png'); });
-    $('#iFolha').addEventListener('click', function () { var d = dadosDaFolha(I); if (d) verFolha(d); });
-    $('#iExcel').addEventListener('click', function () {
-      exportar('Mapas ' + I.pes.cod + ' ' + I.pes.nome + '.xlsx', [{ nome: 'Mapas', cabecalho: ['DATA', 'MAPA', 'PLACA', 'FUNÇÃO', 'MOTORISTA', 'AJUDANTES', 'PROMAX', 'OBS'], linhas: I.mapas.map(function (x) {
-        return [R.dataBR(x.r.data), x.r.mapa, x.r.placa, IN.funcaoDe(x.slot), x.r.mot_nome, R.ajudantes(x.r).map(function (p) { return p.nome; }).join(', '), x.r.promax === 'OK' ? 'OK' : 'PENDENTE', x.r.obs || ''];
+    $('#iImagem').addEventListener('click', function () { comCidades(I, function () { var d = dadosDaFolha(I); if (d) copiarCanvas(IN.imagem(d), 'Mapas ' + I.pes.cod + ' ' + I.pes.nome + '.png'); }); });
+    $('#iFolha').addEventListener('click', function () { comCidades(I, function () { var d = dadosDaFolha(I); if (d) verFolha(d); }); });
+    $('#iExcel').addEventListener('click', function () { comCidades(I, function () {
+      exportar('Mapas ' + I.pes.cod + ' ' + I.pes.nome + '.xlsx', [{ nome: 'Mapas', cabecalho: ['DATA', 'MAPA', 'CIDADE', 'PLACA', 'FUNÇÃO', 'MOTORISTA', 'AJUDANTES', 'PROMAX', 'OBS'], linhas: mapasDaCidade(I).map(function (x) {
+        return [R.dataBR(x.r.data), x.r.mapa, x.cidade || '', x.r.placa, IN.funcaoDe(x.slot), x.r.mot_nome, R.ajudantes(x.r).map(function (p) { return p.nome; }).join(', '), x.r.promax === 'OK' ? 'OK' : 'PENDENTE', x.r.obs || ''];
       }) }]);
-    });
+    }); });
   }
   function pedidosDaPessoa(pes) {
     return ((S.chat && S.chat.itens) || []).filter(function (p) {
@@ -5523,6 +5616,8 @@
       '<div class="cartoes"><div class="cartao"><span>Mapas</span><b>' + z.mapas + '</b></div><div class="cartao"><span>Dias trabalhados</span><b>' + z.dias + '</b></div>' +
       '<div class="cartao"><span>Dias com mais de 1 mapa</span><b>' + z.diasComMais + '</b></div><div class="cartao"><span>Média dos ' + rot + '</span><b>' + n1(z.media) + '</b></div>' +
       '<div class="cartao' + (prob.length ? ' erro' : ' ok') + '"><span>Mapas com pendência</span><b>' + prob.length + '</b></div><div class="cartao' + (abertos.length ? ' erro' : '') + '"><span>Solicitações pendentes</span><b>' + (S.chat ? abertos.length : '—') + '</b></div></div>' +
+      (ms.length ? '<div class="bloco ind-cid" id="iCidades"><div class="ind-cid-topo"><h3>Cidades que atendeu</h3><label>Pesquisar cidade<input id="iCidBusca" list="dlCidInd" autocomplete="off" placeholder="Ex.: Naviraí" value="' + esc(I.cid || '') + '"></label><datalist id="dlCidInd"></datalist></div>' +
+        '<div class="chips" id="iCidLista"></div><p id="iCidConta"></p></div>' : '') +
       caixaParceiros(I) + '<div class="duas-colunas"><div class="bloco"><h3>Desempenho</h3><table class="ind-tab"><tr><th>Mapas por dia trabalhado</th><td>' + n1(z.porDia) + '</td></tr>' +
       '<tr><th>Comparado com a média</th><td>' + (z.mapas && z.media ? (z.mapas >= z.media ? n1(z.mapas - z.media) + ' mapa(s) acima' : n1(z.media - z.mapas) + ' mapa(s) abaixo') : '—') + '</td></tr>' +
       '<tr><th>Quem mais trabalhou junto</th><td>' + tops(z.colegas) + '</td></tr><tr><th>Placas mais usadas</th><td>' + tops(z.placas) + '</td></tr>' +
@@ -5532,18 +5627,18 @@
           (podeEditar(x.r.data) ? '<div class="ind-acoes"><button type="button" class="btn pequeno principal" data-editar="' + esc(x.r.id) + '">Editar linha</button>' + (oculto(x.r) ? '' : ' <button type="button" class="btn pequeno" data-resolver="' + esc(x.r.id) + '">✓ Resolvido</button>') + '</div>' : '') + '</li>';
       }).join('') + '</ul>' : '<p>Nenhum mapa com problema.</p>') + '</div></div>' +
       '<div class="bloco" id="iPedidos" style="margin-top:16px"><h3>Solicitações no chat em aberto: ' + (S.chat ? peds.length - tratadas : 'sem conexão') + (tratadas ? ' <button type="button" class="btn pequeno" id="iTratadas">' + (I.tratadas ? 'Esconder' : 'Ver') + ' as ' + tratadas + ' já tratadas</button>' : '') + '</h3>' + (naLista.length ? naLista.map(function (p) { return cartaoPedido(p, ed, !!registroDoMapa(p.mapa, true)); }).join('') : '<p>Nenhuma solicitação em aberto.</p>') + '</div>' +
-      '<div class="tabela-wrap" style="margin-top:16px"><table class="lista"><tr><th>Data</th><th>Mapa</th><th>Placa</th><th>Função</th><th>Equipe</th><th>PROMAX</th><th>Situação</th><th></th></tr>' + (ms.map(function (x) {
+      '<div class="tabela-wrap" style="margin-top:16px"><table class="lista"><tr><th>Data</th><th>Mapa</th><th>Cidade</th><th>Placa</th><th>Função</th><th>Equipe</th><th>PROMAX</th><th>Situação</th><th></th></tr>' + (ms.map(function (x, i) {
         var e = IN.equipeTxt(x), st = statusDe(x.r);
-        return '<tr class="clicavel" data-abrir="' + esc(x.r.id) + '"><td>' + R.dataBR(x.r.data) + '</td><td><b>' + esc(x.r.mapa) + '</b></td><td>' + esc(x.r.placa) + seloPlaca(x.r.placa) + '</td><td>' + IN.funcaoDe(x.slot) + '</td><td>' + esc(e.mot.concat(e.aj).join(', ') || '—') + '</td><td>' + (x.r.promax === 'OK' ? 'OK' : 'Pendente') + '</td><td>' + (oculto(x.r) ? 'Oculto' : { OK: 'OK', PENDENTE: 'Falta o PROMAX', PROBLEMA: 'Problema' }[st]) + '</td><td>' + (podeEditar(x.r.data) ? '<button type="button" class="btn pequeno" data-editar="' + esc(x.r.id) + '">Editar linha</button>' : '') + '</td></tr>';
-      }).join('') || '<tr><td colspan="8">Nenhum mapa neste período.</td></tr>') + '</table></div>';
+        return '<tr class="clicavel" data-linha="' + i + '" data-abrir="' + esc(x.r.id) + '"><td>' + R.dataBR(x.r.data) + '</td><td><b>' + esc(x.r.mapa) + '</b></td><td data-cid>…</td><td>' + esc(x.r.placa) + seloPlaca(x.r.placa) + '</td><td>' + IN.funcaoDe(x.slot) + '</td><td>' + esc(e.mot.concat(e.aj).join(', ') || '—') + '</td><td>' + (x.r.promax === 'OK' ? 'OK' : 'Pendente') + '</td><td>' + (oculto(x.r) ? 'Oculto' : { OK: 'OK', PENDENTE: 'Falta o PROMAX', PROBLEMA: 'Problema' }[st]) + '</td><td>' + (podeEditar(x.r.data) ? '<button type="button" class="btn pequeno" data-editar="' + esc(x.r.id) + '">Editar linha</button>' : '') + '</td></tr>';
+      }).join('') || '<tr><td colspan="9">Nenhum mapa neste período.</td></tr>') + '</table></div>';
   }
   // o que vai para o colaborador: sem mapas ocultos
   function dadosDaFolha(I) {
-    var ms = I.mapas.filter(function (x) { return !oculto(x.r); }), dias = {}, nOc = I.mapas.length - ms.length, per = periodo();
+    var ver = mapasDaCidade(I), ms = ver.filter(function (x) { return !oculto(x.r); }), dias = {}, nOc = ver.length - ms.length, per = periodo();
     if (!ms.length) { aviso('Não há mapas para mostrar neste período.', 'erro'); return null; }
     if (nOc) aviso(nOc + ' mapa(s) oculto(s) ficaram de fora.', 'ok');
     ms.forEach(function (x) { dias[x.r.data] = 1; });
-    return { titulo: C.NOME_SISTEMA, pes: I.pes, cidades: IN.cidades(S.dados.xadrez, I.pes, I.de, I.ate), de: I.de, ate: I.ate, mapas: ms, dias: Object.keys(dias).length, correcao: I.de === per.de && I.ate === per.ate ? R.prazoDaCompetencia(S.comp, cfg()) : '' };
+    return { titulo: C.NOME_SISTEMA, pes: I.pes, soCidade: I.cid ? ms.reduce(function (l, x) { return l.concat(IN.partesCidade(x.cidade)); }, []).filter(function (c, i, l) { return casaCidade(c, I.cid) && l.indexOf(c) === i; }).join(', ') : '', cidades: IN.cidades(S.dados.xadrez, I.pes, I.de, I.ate), de: I.de, ate: I.ate, mapas: ms, dias: Object.keys(dias).length, correcao: I.de === per.de && I.ate === per.ate ? R.prazoDaCompetencia(S.comp, cfg()) : '' };
   }
   function verFolha(d) {
     abrirModal((d.pes.funcao === 'PUXADOR' ? 'Viagens de ' : 'Mapas de ') + d.pes.nome, '<iframe class="folha" id="iQuadro" title="Folha para imprimir"></iframe>', '<button class="btn" data-fechar-modal>Fechar</button><button class="btn principal" id="iImprimir">Imprimir ou salvar em PDF</button>');

@@ -85,6 +85,10 @@
     (ms.length ? ms : todos.slice(-1)).forEach(function (m) { porMes[m].forEach(function (c) { if (out.indexOf(c) < 0) out.push(c); }); });
     return out;
   }
+  // "VICENTINA / VILAS" da matriz são duas cidades; DOURADOR é erro de digitação de DOURADOS na matriz
+  function partesCidade(c) {
+    return R.norm(c).split(/\s*[\/,]\s*/).map(function (x) { return x === 'DOURADOR' ? 'DOURADOS' : x; }).filter(function (x, i, l) { return /[A-Z]{3}/.test(x) && l.indexOf(x) === i; });
+  }
   function rotCidade(l) { return l.length > 1 ? 'Cidades que atende' : 'Cidade que atende'; }
 
   // d: { titulo, pes, de, ate, mapas, correcao, cidades }
@@ -104,7 +108,7 @@
     txt(d.pes.nome, pad, 42, '800 27px', '#fff', W - 330);
     txt(rt + ' · código ' + d.pes.cod, pad, 68, '600 16px', '#fff');
     if (extra) txt(rotCidade(cid) + ': ' + cid.join(', '), pad, 91, '800 16px', '#fff', W - 330);
-    txt(oQue(d) + ' de ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate), pad, 91 + extra, '600 16px', '#fff');
+    txt(oQue(d) + (d.soCidade ? ' em ' + d.soCidade : '') + ' de ' + R.dataBR(d.de) + ' a ' + R.dataBR(d.ate), pad, 91 + extra, '600 16px', '#fff');
     g.textAlign = 'right';
     txt(n + ' ' + itens(d, n), W - pad, 48, '800 30px', '#fff');
     txt(d.dias + ' ' + diasTxt(d), W - pad, 74, '600 16px', '#fff');
@@ -117,7 +121,9 @@
     d.mapas.forEach(function (x, i) {
       var x0 = pad + Math.floor(i / lin) * (larg + 20), y = topo + cab + (i % lin) * alt, e = equipeTxt(x), max = larg - 290;
       if (i % 2) { g.fillStyle = '#f5f8fa'; g.fillRect(x0, y, larg, alt); }
-      txt(R.dataBR(x.r.data), x0 + 8, y + 27, '600 14px', '#111827'); txt(x.r.mapa || '—', x0 + 104, y + 27, '800 15px', '#111827'); txt(x.r.placa || '—', x0 + 184, y + 27, '600 14px', '#111827');
+      var cd = x.slot !== 'pux' && x.cidade, y1 = y + (cd ? 19 : 27); // cidade do mapa embaixo de data, mapa e placa
+      txt(R.dataBR(x.r.data), x0 + 8, y1, '600 14px', '#111827'); txt(x.r.mapa || '—', x0 + 104, y1, '800 15px', '#111827'); txt(x.r.placa || '—', x0 + 184, y1, '600 14px', '#111827');
+      if (cd) txt(cd, x0 + 8, y + 37, '600 12px', '#0f6b31', 266);
       var l1 = e.mot.length ? 'Mot.: ' + e.mot.join(', ') : e.aj.length ? 'Aj.: ' + e.aj.join(', ') : 'sozinho(a) no mapa', l2 = e.mot.length && e.aj.length ? 'Aj.: ' + e.aj.join(', ') : '';
       // com 2 ou mais ajudantes na mesma linha, encurta os nomes para caber
       if (e.mot.length && e.aj.length > 1) l2 = 'Aj.: ' + e.aj.map(function (t) { var c = / \(\d+\)$/.exec(t); return R.primeirosNomes(c ? t.slice(0, c.index) : t, 2) + (c ? c[0] : ''); }).join(', ');
@@ -148,10 +154,10 @@
       'h1{font-size:17pt;margin:0 0 2pt}header{border-bottom:2.5pt solid #0f6b31;padding-bottom:8pt;margin-bottom:10pt}header p{margin:1pt 0}.sis{color:#0f6b31;font-weight:700;font-size:10pt}' +
       '.tot{margin:0 0 9pt}table{width:100%;border-collapse:collapse}thead{display:table-header-group}th{background:#e9f6ee;color:#0f4f26;text-align:left;font-size:9.5pt}' +
       'th,td{border:.6pt solid #b8c2cc;padding:4pt 6pt;vertical-align:top}td{white-space:nowrap}td.eq{white-space:normal;font-size:9.5pt;width:58%}td.n{color:#555;text-align:right}tr{break-inside:avoid}footer{margin-top:10pt;font-size:9.5pt;color:#444}' +
-      '</style></head><body><header><p class="sis">' + esc(d.titulo) + '</p><h1>' + esc(d.pes.nome) + '</h1><p>' + rt + ' · código <b>' + esc(d.pes.cod) + '</b></p>' + (d.cidades && d.cidades.length ? '<p>' + rotCidade(d.cidades) + ': <b>' + esc(d.cidades.join(', ')) + '</b></p>' : '') + '<p>' + oQue(d) + ' de <b>' + R.dataBR(d.de) + '</b> a <b>' + R.dataBR(d.ate) + '</b></p></header>' +
+      '</style></head><body><header><p class="sis">' + esc(d.titulo) + '</p><h1>' + esc(d.pes.nome) + '</h1><p>' + rt + ' · código <b>' + esc(d.pes.cod) + '</b></p>' + (d.cidades && d.cidades.length ? '<p>' + rotCidade(d.cidades) + ': <b>' + esc(d.cidades.join(', ')) + '</b></p>' : '') + '<p>' + oQue(d) + (d.soCidade ? ' em <b>' + esc(d.soCidade) + '</b>' : '') + ' de <b>' + R.dataBR(d.de) + '</b> a <b>' + R.dataBR(d.ate) + '</b></p></header>' +
       '<p class="tot"><b>' + d.mapas.length + '</b> ' + itens(d, d.mapas.length) + ' em <b>' + d.dias + '</b> ' + diasTxt(d) + '</p>' +
       '<table><thead><tr><th></th><th>Data</th><th>Mapa</th><th>Placa</th><th>' + (d.pes.funcao === 'PUXADOR' ? 'Motorista da entrega' : 'Equipe') + '</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
       '<footer>Gerado em ' + R.dataBR(R.hojeISO()) + '.' + (d.correcao ? ' Pedidos de correção destes mapas: até ' + R.dataBR(d.correcao) + ', pelo chat Central de Mapas.' : '') + '</footer></body></html>';
   }
-  raiz.Individual = { cidades: cidades, rotCidade: rotCidade, parceiros: parceiros, mapasDe: mapasDe, resumo: resumo, equipeTxt: equipeTxt, funcaoDe: funcaoDe, imagem: imagem, folha: folha };
+  raiz.Individual = { partesCidade: partesCidade, cidades: cidades, rotCidade: rotCidade, parceiros: parceiros, mapasDe: mapasDe, resumo: resumo, equipeTxt: equipeTxt, funcaoDe: funcaoDe, imagem: imagem, folha: folha };
 })(typeof window !== 'undefined' ? window : globalThis);

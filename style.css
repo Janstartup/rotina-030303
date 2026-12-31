@@ -906,3 +906,15 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .ped-feito p { margin: 0 0 8px; }
 .ped-feito .compara { margin-bottom: 8px; }
 .ped-feito .hist > div { margin-top: 6px; }
+
+/* Consulta individual: cidades atendidas */
+.ind-cid { margin: 16px 0; }
+.ind-cid-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; margin-bottom: 10px; }
+.ind-cid-topo h3 { margin: 0; }
+.ind-cid-topo label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: #4b5563; }
+.ind-cid-topo input { border: 1px solid var(--linha-card); border-radius: 9px; padding: 8px 10px; font: 15px var(--fonte); background: #fff; width: 220px; max-width: 80vw; }
+.ind-cid #iCidLista { flex-wrap: wrap; }
+.ind-cid #iCidLista p { flex-basis: 100%; margin: 4px 0 0; }
+.ind-cid #iCidConta { margin: 8px 0 0; font-size: 13.5px; }
+.ind-cid #iCidConta:empty { display: none; }
+.ind-cid-gente { line-height: 2.3; }
