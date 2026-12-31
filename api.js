@@ -205,6 +205,14 @@
       if (pedido) out._pedido = demo.statusChat(pedido.protocolo, pedido.status, pedido.obs);
       return out;
     },
+    salvarAnotacao: function (a) {
+      var u = exigir(['ADMIN', 'GESTOR']), l = db().anotacoes = db().anotacoes || [], x = l.filter(function (y) { return y.id === a.id; })[0];
+      if (!x) { x = { id: R.novoId(), feita: '' }; l.push(x); }
+      Object.keys(a).forEach(function (k) { if (k !== 'id') x[k] = k === 'feita' ? (a[k] ? 'SIM' : '') : a[k]; });
+      if (a.texto != null) { x.por = u.nome; x.em = agora(); }
+      if (x.excluido) l.splice(l.indexOf(x), 1);
+      salvarDb(); return copia(x);
+    },
     excluirRegistro: function (id, motivo) {
       var u = exigir(['ADMIN', 'GESTOR']);
       var r = db().registros.filter(function (x) { return x.id === id; })[0];
@@ -513,6 +521,7 @@
     carregar: function (de, ate) { return chamar('carregar', { de: de, ate: ate }); },
     lancarMapas: function (linhas, trocar) { return chamar('lancarMapas', { linhas: linhas, trocar: trocar || [] }); },
     salvarRegistro: function (reg, pedido) { return chamar('salvarRegistro', { registro: reg, pedido: pedido }); },
+    salvarAnotacao: function (a) { return chamar('salvarAnotacao', { anotacao: a }); },
     excluirRegistro: function (id, motivo) { return chamar('excluirRegistro', { id: id, motivo: motivo }); },
     importar: function (novos, simular, descricao) { return chamar('importar', { novos: novos, simular: !!simular, descricao: descricao }); },
     trocarSenha: function (atual, nova) {

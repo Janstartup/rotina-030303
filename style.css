@@ -918,3 +918,18 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .ind-cid #iCidConta { margin: 8px 0 0; font-size: 13.5px; }
 .ind-cid #iCidConta:empty { display: none; }
 .ind-cid-gente { line-height: 2.3; }
+
+/* Anotações (lembretes de quem administra) */
+.menu-n { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: #fff3d6; color: #7a3d00; font-size: 12px; font-weight: 700; }
+.anot { padding: 9px 13px; margin: 8px 0; border: 1px solid #d9a400; border-left-width: 6px; border-radius: 9px; background: #fffbe6; color: #5c3b00; font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.anot.nao { border-color: #c81e1e; background: #fdecec; color: #8a1414; }
+.anot.feita { border-color: #cbd5e1; background: #f8fafc; color: #475569; }
+.anot small { display: block; margin-top: 2px; font-size: 12.5px; color: #4b5563; }
+.anot-bts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.lanc-barra .anots, .anots { flex-basis: 100%; }
+.anot-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; color: #374151; }
+.anot-form .linha { flex-direction: row; align-items: flex-start; gap: 8px; margin: 10px 0; font-size: 14px; }
+.anot-form textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #9fb0a6; border-radius: 8px; font: 15px var(--fonte); }
+.anot-form small { min-height: 16px; font-weight: 400; color: #4b5563; }
+.nota-obs.anot-g { cursor: help; } .nota-obs.anot-g.nao { color: #b91c1c; font-weight: 700; }
+.conf-tag.an-aviso { white-space: normal; border-radius: 8px; }

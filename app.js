@@ -264,7 +264,7 @@
       S.dados.config = S.dados.config || {};
       S.dados.config.fechadas = S.dados.config.fechadas || [];
       S.dados.config.reabertas = S.dados.config.reabertas || [];
-      recalcular();
+      recalcular(); contarAnot();
       montarBarraCompetencia();
       var d0 = new Date();
       $('#ultimaAtualizacao').textContent = '| Última atualização: ' + R.dataBR(R.hojeISO()) + ' às ' + d0.toTimeString().slice(0, 5);
@@ -1194,7 +1194,7 @@
     S.tela = tela;
     $$('#menu button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tela === tela); });
     fecharGaveta();
-    var f = { rotina: telaRotina, conferencia: telaConferencia, lancamento: telaLancamento, vermapa: telaVerMapa, puxadores: telaPuxadores, remuneracao: telaRemuneracao, individual: telaIndividual, painel: telaPainel, xadrez: telaXadrez, colaboradores: telaColaboradores, historico: telaHistorico, usuarios: telaUsuarios }[tela];
+    var f = { rotina: telaRotina, conferencia: telaConferencia, lancamento: telaLancamento, vermapa: telaVerMapa, anotacoes: telaAnotacoes, puxadores: telaPuxadores, remuneracao: telaRemuneracao, individual: telaIndividual, painel: telaPainel, xadrez: telaXadrez, colaboradores: telaColaboradores, historico: telaHistorico, usuarios: telaUsuarios }[tela];
     if ((tela === 'historico' || tela === 'usuarios') && S.recarregar) {
       S.recarregar = false;
       carregar().then(f);
@@ -1569,6 +1569,7 @@
     if (!pag.length) h += '<div class="vazio-grade">' + (mb ? semMapa(mb) + '</div>' : 'Nenhuma linha ' + (S.busca || S.soErro || S.origem !== 'TODAS' ? 'com esses filtros' : 'nesta data') + '.</div>');
     var deFora = mb ? pag.map(function (r) { return R.competencia(r.data, diaIni()); }).filter(function (c, i, l) { return c !== S.comp && l.indexOf(c) === i; }) : [];
     if (deFora.length) h = '<div class="outro-mes">Mapa de <b>' + esc(R.nomeCompetencia(deFora[0])) + '</b>. O mês aberto continua ' + esc(R.nomeCompetencia(S.comp)) + '. <button type="button" class="btn pequeno" id="vzMes" data-comp="' + deFora[0] + '">Abrir ' + esc(R.nomeCompetencia(deFora[0])) + '</button></div>' + h;
+    if (S.aba && !mb) h = htmlAnot(anotAbertas().filter(function (a) { return a.data === S.aba && !a.mapa && a.mot_cod == null && !a.mot_nome && a.aj_cod == null && !a.aj_nome; }).map(function (a) { return { a: a, n: 1 }; })) + h;
     var wrap = $('#gradeWrap');
     var rolagem = [wrap.scrollLeft, wrap.scrollTop];
     wrap.innerHTML = h;
@@ -1727,6 +1728,7 @@
       (obsStatus(r).st === 'OK' && erros.length ? '<div class="motivo ok">conferido pelo gestor</div>' : '') +
       (oculto(r) ? '<div class="motivo oculto">🔒 oculto na consulta · em confirmação</div>' : '') +
       (obsStatus(r).nota ? '<div class="nota-obs" title="OBS">📝 ' + esc(obsStatus(r).nota) + '</div>' : '') +
+      anotDe(ctxLinha(r), true).map(function (x) { return '<div class="nota-obs anot-g' + (x.n === 2 ? ' nao' : '') + '" title="Anotação">🗒 ' + esc(x.a.texto) + '</div>'; }).join('') +
       (ed ? '<div class="acoes-st">' +
         '<button class="mini-btn ok' + (obsStatus(r).st === 'OK' ? ' on' : '') + '" data-st="OK" title="Marcar como OK (conferido)">✓ OK</button>' +
         '<button class="mini-btn ver' + (obsStatus(r).st === 'VERIFICAR' ? ' on' : '') + '" data-st="VERIFICAR" title="Marcar para verificar">⚠ Verificar</button>' +
@@ -2067,6 +2069,7 @@
         return '<li class="' + a.nivel + '"><b>' + esc(R.NOMES_ALERTA[a.tipo] || a.tipo) + '</b>' + esc(a.msg) + '</li>';
       }).join('') + '</ul>';
     } else h += '<ul class="alertas"><li class="info"><b>Tudo certo</b>Nenhuma divergência nesta linha.</li></ul>';
+    h += htmlAnot(anotDe(ctxLinha(r), true));
 
     function pessoa(c, n) { return (c != null ? '<b>' + esc(c) + '</b> ' : '') + esc(n || ''); }
     if (r.origem === 'AMBOS' && r.online) {
@@ -2113,6 +2116,7 @@
       rod += '<button class="btn" id="gEditar">Editar linha</button>';
       rod += '<button class="btn" id="gSegunda" title="O mapa foi feito por duas equipes: inclui a outra sem apagar esta">+ 2ª equipe</button>';
       rod += '<button class="btn" id="gPromax">' + (r.promax === 'OK' ? 'Desmarcar PROMAX' : 'Marcar PROMAX OK') + '</button>';
+      rod += '<button class="btn" id="gAnotar">+ Anotação</button>';
       rod += '<button class="btn perigo" id="gExcluir">Excluir mapa</button>';
     } else rod += '<span style="font-size:13px;color:#555">' + (perfil() === 'VISUALIZADOR' ? 'Perfil só de consulta.' : 'Competência fechada.') + '</span>';
     $('#gavetaRodape').innerHTML = rod;
@@ -2138,6 +2142,7 @@
     if ($('#gConferido')) $('#gConferido').addEventListener('click', function () {
       var novo = copia(r); novo.online_conferido = true; salvarRegistro(novo, 'Marcado como conferido.');
     });
+    if ($('#gAnotar')) $('#gAnotar').addEventListener('click', function () { formAnotacao(null, anotDaLinha(r)); });
     if ($('#gEditar')) $('#gEditar').addEventListener('click', function () { abrirFormRegistro(r); });
     if ($('#gPromax')) $('#gPromax').addEventListener('click', function () {
       var novo = copia(r); novo.promax = r.promax === 'OK' ? '' : 'OK'; salvarRegistro(novo, 'PROMAX atualizado.');
@@ -2207,7 +2212,7 @@
       return '<div class="campo c1 cod-campo"><label>Cód.</label><input data-k="' + k + '_cod" inputmode="numeric" value="' + esc(r[k + '_cod'] == null ? '' : r[k + '_cod']) + '"></div>' +
         '<div class="campo c5"><label>' + rot + '</label><input data-k="' + k + '_nome" list="' + lista + '" value="' + esc(r[k + '_nome']) + '"></div>';
     }
-    var corpo = '<div id="errosForm"></div><div class="form-grade">' +
+    var corpo = '<div id="errosForm"></div><div id="fAnot" aria-live="polite"></div><div class="form-grade">' +
       '<div class="campo"><label>Data *</label><input type="date" data-k="data" required value="' + esc(r.data) + '"></div>' +
       '<div class="campo"><label>Mapa *</label><input data-k="mapa" inputmode="numeric" maxlength="6" value="' + esc(r.mapa) + '"><small class="cidade-mapa">Cidade: <span id="fCidade"></span></small></div>' +
       '<div class="campo"><label>Placa ou código da placa *</label><input data-k="placa" maxlength="8" value="' + esc(r.placa) + '"></div>' +
@@ -2379,6 +2384,16 @@
         else r[k] = R.norm(v);
       });
     }
+    // lembretes das anotações: acompanham o que está digitado
+    var anotVisto = null;
+    function verAnot() {
+      if (!corpoEl.isConnected || !$('#fAnot')) return;
+      var x = {}; $$('[data-k]', corpoEl).forEach(function (i) { x[i.dataset.k] = /_cod$/.test(i.dataset.k) ? (i.value.replace(/\D/g, '') ? Number(i.value.replace(/\D/g, '')) : null) : i.value; });
+      x.mapa = R.normMapa(x.mapa);
+      var h = htmlAnot(anotDe(ctxLinha(x))); if (h !== anotVisto) $('#fAnot').innerHTML = anotVisto = h;
+    }
+    corpoEl.oninput = corpoEl.onchange = function () { setTimeout(verAnot, 400); }; // espera o Xadrez pôr os ajudantes
+    S.anotForm = verAnot; verAnot();
     $('#btnSalvarForm').addEventListener('click', function () {
       lerForm();
       var seg = !$('#fDupla').hidden && $('#fSegunda').checked;
@@ -4031,6 +4046,7 @@
       novo.lendo = false; novo.em = Date.now();
       novo.salvos.forEach(function (r) { porNaLista(novo.regs, r); }); // o que foi salvo enquanto lia vale mais que a leitura
       if (S.plan !== novo) return;
+      if (S.tela === 'anotacoes') listaAnot();
       if (S.tela === 'vermapa') verMapa();
       if (S.tela === 'rotina' && mapaBuscado() && $('#gradeWrap .vazio-grade')) desenharGrade();
       if (S.tela === 'individual') mostrarMapaInd();
@@ -4124,6 +4140,7 @@
       function voltar() { if (S.tela === 'vermapa' && $('#vmMapa')) { verMapa(); if (a.closest('#vmRes')) $('#vmMapa').focus(); } }
       if (k === 'lancar') { irPara('lancamento'); $('#lcMapa').value = S.verMapa; S.lancPrevia(); }
       else if (k === 'ver') abrirDetalhes(r.id);
+      else if (k === 'anotar') formAnotacao(null, anotDaLinha(r));
       else if (mesFechado(r)) return;
       else if (k === 'editar') abrirFormRegistro(r, null, voltar);
       else if (k === 'segunda') novaSegundaEquipe(r, null, voltar);
@@ -4135,7 +4152,7 @@
   function vmBotoes(r) {
     if (!podeEditar(r.data)) return '<p class="vm-bts">O mês deste mapa está fechado para correção.</p>';
     function bt(k, txt, cls) { return '<button type="button" class="btn pequeno' + (cls || '') + '" data-vm="' + k + '" data-id="' + esc(r.id) + '">' + txt + '</button>'; }
-    return '<div class="vm-bts">' + bt('editar', '✎ Editar linha', ' principal') + bt('promax', r.promax === 'OK' ? 'Desmarcar PROMAX' : '✓ Marcar PROMAX OK') + bt('segunda', '+ 2ª equipe') + bt('ver', 'Ver detalhes') + bt('excluir', 'Excluir') + '</div>';
+    return '<div class="vm-bts">' + bt('editar', '✎ Editar linha', ' principal') + bt('promax', r.promax === 'OK' ? 'Desmarcar PROMAX' : '✓ Marcar PROMAX OK') + bt('segunda', '+ 2ª equipe') + bt('ver', 'Ver detalhes') + bt('anotar', '+ Anotação') + bt('excluir', 'Excluir') + '</div>';
   }
   function vmEditar(x) { // nas listas do dia: um botão por linha da planilha
     var l = (x.regs || []).filter(function (r) { return podeEditar(r.data); });
@@ -4254,7 +4271,8 @@
     }
     if (b && b.fora) selo += ' <span class="conf-tag">' + esc(b.fora) + ', não entra na ROTINA</span>';
     if (b && b.recarga) selo += ' <span class="conf-tag">RECARGA</span>';
-    return '<p class="vm-tit"><b>Mapa ' + esc(m) + '</b> ' + selo + '</p>' + (lendo || erro ? '' : verFinanceiro(m, ix[CF.chaveMapa(m)] || {})) + '<div class="vm-lado">' +
+    var an = !editar ? [] : (r ? linhasNaPlanilha(m) : b ? [prevista(m, b)] : [{ mapa: m }]).reduce(function (l, x) { return l.concat(anotDe(ctxLinha(x), true)); }, []);
+    return '<p class="vm-tit"><b>Mapa ' + esc(m) + '</b> ' + selo + '</p>' + htmlAnot(an) + (lendo || erro ? '' : verFinanceiro(m, ix[CF.chaveMapa(m)] || {})) + '<div class="vm-lado">' +
       (r ? (editar ? linhasNaPlanilha(m) : [r]).map(function (r) {
         return cartao('Planilha Operacional' + (editar && R.segundaEquipe(r) ? ' · 2ª equipe' : ''), r.data, r.placa, [pes(r.mot_cod, r.mot_nome), pes(r.mot2_cod, r.mot2_nome)], ['aj1', 'aj2', 'aj3', 'aj4'].map(function (k) { return pes(r[k + '_cod'], r[k + '_nome']); }), r.obs,
           editar ? '<p class="vm-px">' + (r.promax === 'OK' ? '<span class="conf-tag t-OK">PROMAX OK</span>' : '<span class="conf-tag t-FALTA">PROMAX pendente</span>') + '</p>' + vmBotoes(r) : ''); }).join('')
@@ -4442,16 +4460,17 @@
     $('#conteudo').innerHTML = '<div class="pagina lanc">' +
       '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Lançamento rápido</h2>' +
       '<p class="conf-ajuda">Os arquivos importados na <b>Conferência</b> já valem aqui. Digite só o <b>mapa</b>, confira e clique em <b>Adicionar</b> (ou aperte Enter). O motorista e os ajudantes vêm da <b>03.11.29</b>; a data, a placa e a recarga vêm das bases. O Promax guarda só 2 ajudantes: se houver um terceiro, digite o código dele na lista. Motorista que saiu como ajudante vai no <b>Motorista 2</b>. Se o mapa não estiver na 03.11.29, digite o código do motorista, e os ajudantes vêm do Xadrez. Quem ainda não tem código pode ir só com o <b>nome</b>, no motorista e nos ajudantes da lista.</p></div>' +
-      '<div class="acoes"><button class="btn" id="lcImportar">' + icone('subir') + 'Importar arquivos</button></div></div>' +
+      '<div class="acoes"><button class="btn" id="lcAnotar">+ Anotação</button><button class="btn" id="lcImportar">' + icone('subir') + 'Importar arquivos</button></div></div>' +
       '<div class="lanc-bases" id="lcBases"></div>' +
       '<form class="lanc-barra" id="lcForm" autocomplete="off">' +
       '<label>Mapa<input id="lcMapa" inputmode="numeric" maxlength="6" placeholder="000000"></label>' +
       '<label>Motorista (código ou nome)<input id="lcMot" maxlength="60"></label>' +
       '<label>Emissão<input id="lcEmissao" class="lanc-emissao" type="date" readonly tabindex="-1"></label>' +
       '<button class="btn principal" type="submit" id="lcBotao">Adicionar</button>' +
-      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div class="lanc-px" id="lcPx" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div><div id="lcCentral" aria-live="polite"></div></form><div id="lcFalta"></div><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
+      '<div class="lanc-previa" id="lcPrevia" aria-live="polite"></div><div class="lanc-px" id="lcPx" aria-live="polite"></div><div id="lcAnot" class="anots" aria-live="polite"></div><div id="lcSinal" aria-live="polite"></div><div id="lcCentral" aria-live="polite"></div></form><div id="lcFalta"></div><div class="lanc-conf" id="lcConf" aria-live="polite"></div>' +
       '<div id="lcSemCod"></div><div id="lcPromax"></div><div id="lcLista"></div></div>';
     $('#lcImportar').addEventListener('click', abrirImportarBases);
+    $('#lcAnotar').addEventListener('click', function () { formAnotacao(null, anotDaLinha(lancDigitado())); });
     var iM = $('#lcMapa'), iC = $('#lcMot'), iD = $('#lcEmissao'), forcar = '', repetir = '', dataDe = '', motDe = '';
     // data de emissão do mapa (03.11.20); sem ela, diz de onde veio a data
     function emissao(m) {
@@ -4514,7 +4533,17 @@
         (!x ? 'Este motorista não está no Xadrez.' : (aj.map(function (a, i) { return 'Ajudante ' + (i + 1) + ': ' + a; }).join('<br>') || 'Sem ajudante no Xadrez') + (x.placa ? '<br>Placa: <b>' + esc(R.normPlaca(x.placa)) + '</b>' : '')) + '</div>';
     }
     function soNome() { var p = /[A-Za-zÀ-ú]{2}/.test(iC.value) ? lerPessoa(iC.value, true) : null; return p && p.nome ? p : null; } // digitou o nome em vez do código
+    // o mapa como vai entrar, com a equipe da 03.11.29 ou do Xadrez
+    function lancDigitado() {
+      var m = R.normMapa(iM.value), pronto = S.conf && !S.conf.carregando, b = m.length === 6 && pronto ? LC.buscar(lancIndice(), m) : null, sn = soNome(), n = iC.value.replace(/\D/g, '');
+      return prevista(m.length === 6 ? m : '', b, sn || (n ? R.porCodigo(S.cad, Number(n), 'MOT') : null), iD.value);
+    }
     function previa() {
+      previaLanc();
+      var m = R.normMapa(iM.value), l = m.length === 6 ? linhasNaPlanilha(m) : [];
+      $('#lcAnot').innerHTML = htmlAnot((l.length ? l : [lancDigitado()]).reduce(function (a, r) { return a.concat(anotDe(ctxLinha(r))); }, []));
+    }
+    function previaLanc() {
       motoristaPromax(R.normMapa(iM.value));
       emissao(R.normMapa(iM.value));
       var m = R.normMapa(iM.value), el = $('#lcPrevia'), sn = soNome(), n = sn ? (sn.cod == null ? '' : String(sn.cod)) : iC.value.replace(/\D/g, '');
@@ -4743,6 +4772,7 @@
   function lancAvisos(r) {
     var L = lanc(), b = LC.buscar(lancIndice(), r.mapa), out = [], f = LC.faltando(r);
     if (f.length) out.push(['t-FALTA', 'Falta ' + f.join(', ')]);
+    anotDe(ctxLinha(r)).forEach(function (x) { out.push([x.n === 2 ? 't-FALTA an-aviso' : 'an-aviso', '🗒 ' + x.a.texto]); });
     var pl = !r.naPlanilha && naPlanilha(String(r.mapa)), dp = pl ? difPlanilha(r, pl) : [];
     if (pl) out.push([dp.length ? 't-FALTA' : 't-OK', 'Já está na planilha, ' + (dp.length ? 'diferente: ' + dp.join(', ') : 'igual')]);
     var pc = pedidosDaCentral(String(r.mapa)), zc = pc.length && resumoPedidos(pc);
@@ -5402,6 +5432,133 @@
     S.dados.colaboradores.forEach(function (c) { if (R.norm(c.funcao) !== 'PUXADOR') add(c.cod, c.nome, R.norm(c.funcao), c.status); });
     S.dados.registros.forEach(function (r) { if (!r.excluido) R.equipe(r).forEach(function (p) { if (p.cod != null && p.nome) add(p.cod, p.nome, p.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE'); }); });
     return out.sort(function (a, b) { return a.nome < b.nome ? -1 : 1; });
+  }
+  // =====================================================================
+  // ANOTAÇÕES: lembrete por dia, mapa, motorista ou ajudante. Só avisa, nunca muda nem barra o lançamento
+  // =====================================================================
+  function gestao() { return perfil() === 'ADMIN' || perfil() === 'GESTOR'; }
+  function anotAbertas() { return gestao() && S.dados ? (S.dados.anotacoes || []).filter(function (a) { return a.feita !== 'SIM'; }) : []; }
+  function contarAnot() { var n = anotAbertas().length, el = $('#menuAnot'); if (el) { el.hidden = !n; el.textContent = n; } }
+  function ctxLinha(r) { return { mapa: String(r.mapa || ''), data: r.data || '', eq: R.equipe(r) }; }
+  function anotDaLinha(r) { return { data: r.data || R.hojeISO(), mapa: r.mapa || '', mot_cod: r.mot_cod == null ? null : r.mot_cod, mot_nome: r.mot_nome || '', aj_cod: null, aj_nome: '' }; }
+  // mapa que ainda não foi lançado, com a equipe que as bases dariam
+  function prevista(m, b, mot, data) {
+    var c = mot || (b && lancSugestao(b)), r = { mapa: m, data: (b && b.data) || data || '', placa: '-', mot_cod: c ? c.cod : null, mot_nome: c ? c.nome : '', obs: '' };
+    if (c && c.cod != null && !lancEquipePromax(r, b)) lancEquipe(r);
+    return r;
+  }
+  // 0 = não tem a ver, 1 = lembrete, 2 = o ajudante que "não foi" está na equipe deste mapa
+  function casaAnot(a, x, soNoDia) {
+    function tem(k) {
+      if (a[k + '_cod'] == null && !a[k + '_nome']) return false;
+      return x.eq.some(function (p) { return R.mesmaPessoa({ slot: p.slot, cod: p.cod == null || p.cod === '' ? null : p.cod, nome: p.nome }, { slot: k, cod: a[k + '_cod'], nome: a[k + '_nome'] }); });
+    }
+    var noMapa = !!a.mapa && a.mapa === x.mapa, dif = a.data && x.data && !noMapa ? Math.abs(new Date(a.data) - new Date(x.data)) / 864e5 : 0;
+    if ((a.mapa && x.mapa && !noMapa) || dif > (soNoDia ? 0 : 1)) return 0; // um dia de folga: a emissão pode ser da véspera
+    var m = tem('mot'), j = tem('aj'), semMot = a.mot_cod == null && !a.mot_nome;
+    if (!noMapa && !m && !j) return 0;
+    return a.tipo === 'NAO_FOI' && j && (m || semMot) && !dif && (!a.data || x.data || noMapa) ? 2 : 1;
+  }
+  function anotDe(x, soNoDia) {
+    return anotAbertas().map(function (a) { return { a: a, n: casaAnot(a, x, soNoDia), outro: a.data && x.data && a.data !== x.data ? x.data : '' }; })
+      .filter(function (y) { return y.n; }).sort(function (p, q) { return q.n - p.n; });
+  }
+  function pesAnot(a, k) { return a[k + '_cod'] != null || a[k + '_nome'] ? [a[k + '_cod'], a[k + '_nome']].filter(function (v) { return v != null && v !== ''; }).join(' - ') : ''; }
+  function htmlAnot(l, tela) {
+    var visto = {};
+    return l.filter(function (x) { if (visto[x.a.id]) return false; return visto[x.a.id] = true; }).map(function (x) {
+      var a = x.a, feita = a.feita === 'SIM', info = [a.data && 'Dia ' + R.dataBR(a.data), a.mapa && 'Mapa ' + a.mapa, pesAnot(a, 'mot') && 'Motorista ' + pesAnot(a, 'mot'), pesAnot(a, 'aj') && 'Ajudante ' + pesAnot(a, 'aj') + (a.tipo === 'NAO_FOI' ? ' (não foi)' : '')].filter(Boolean);
+      return '<div class="anot' + (feita ? ' feita' : x.n === 2 ? ' nao' : '') + '">' + (tela ? '' : '<b>' + (x.n === 2 ? '⚠ Atenção, confira o ajudante: ' : '🗒 Anotação: ') + '</b>') + esc(a.texto) +
+        (info.length ? '<small>' + esc(info.join(' · ')) + '</small>' : '') + (x.outro ? '<small><b>A anotação é de ' + R.dataBR(a.data) + ' e este mapa está em ' + R.dataBR(x.outro) + '.</b></small>' : '') +
+        (tela ? '<small>' + esc((a.por || '') + (a.em ? ' em ' + dataHoraBR(a.em) : '')) + '</small>' + tela(a) : '') +
+        '<div class="anot-bts"><button type="button" class="btn pequeno" data-anot="feita" data-an-id="' + esc(a.id) + '">' + (feita ? 'Reabrir' : '✓ Resolvida') + '</button>' +
+        (tela ? '<button type="button" class="btn pequeno" data-anot="editar" data-an-id="' + esc(a.id) + '">✎ Editar</button><button type="button" class="btn pequeno perigo" data-anot="excluir" data-an-id="' + esc(a.id) + '">Excluir</button>' : '') + '</div></div>';
+    }).join('');
+  }
+  function anotRefazer() {
+    contarAnot();
+    if (!$('#modal').hidden && $('#fAnot') && S.anotForm) S.anotForm();
+    if (!$('#gaveta').hidden && S.gavetaId) abrirDetalhes(S.gavetaId);
+    if (S.tela === 'anotacoes') listaAnot();
+    else if (S.tela === 'rotina') desenharGrade();
+    else if (S.tela === 'vermapa') verMapa();
+    else if (S.tela === 'lancamento') { lancLista(); if (S.lancPrevia) S.lancPrevia(); }
+  }
+  function gravarAnot(a, msg) {
+    return Api.salvarAnotacao(a).then(function (s) {
+      S.dados.anotacoes = (S.dados.anotacoes || []).filter(function (x) { return x.id !== s.id; }).concat(s.excluido ? [] : [s]);
+      S.recarregar = true; anotRefazer(); aviso(msg, 'ok');
+    });
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-anot]'); if (!b) return;
+    ev.preventDefault();
+    var a = (S.dados.anotacoes || []).filter(function (x) { return x.id === b.dataset.anId; })[0]; if (!a) return;
+    if (b.dataset.anot === 'editar') formAnotacao(a);
+    else if (b.dataset.anot === 'feita') { b.disabled = true; gravarAnot({ id: a.id, feita: a.feita !== 'SIM' }, a.feita === 'SIM' ? 'Anotação reaberta.' : 'Anotação resolvida. O lembrete não aparece mais.').catch(function (e) { b.disabled = false; falhou(e); }); }
+    else confirmar('Excluir esta anotação? "' + a.texto.slice(0, 120) + '"', 'Excluir').then(function (ok) { if (ok) return gravarAnot({ id: a.id, excluido: true }, 'Anotação excluída.'); }).catch(falhou);
+  });
+  function formAnotacao(a0, pre) {
+    var a = Object.assign({ data: '', mapa: '', mot_cod: null, mot_nome: '', aj_cod: null, aj_nome: '', tipo: '', texto: '' }, a0 || pre || { data: R.hojeISO() });
+    function v(k) { return a[k + '_cod'] != null ? a[k + '_cod'] : a[k + '_nome']; }
+    abrirModal(a0 ? 'Editar anotação' : 'Nova anotação', '<div class="anot-form"><div id="anErro"></div><div class="form-grade">' +
+      '<div class="campo c3"><label>Dia<input type="date" id="anData" value="' + esc(a.data) + '"></label></div><div class="campo c3"><label>Mapa (se já souber)<input id="anMapa" inputmode="numeric" maxlength="6" value="' + esc(a.mapa) + '"></label></div>' +
+      '<div class="campo c3"><label>Motorista (código ou nome)<input id="anMot" list="dlMotoristas" autocomplete="off" maxlength="60" value="' + esc(v('mot')) + '"><small id="anMotN"></small></label></div>' +
+      '<div class="campo c3"><label>Ajudante (código ou nome)<input id="anAj" list="dlAjudantes" autocomplete="off" maxlength="60" value="' + esc(v('aj')) + '"><small id="anAjN"></small></label></div></div>' +
+      '<label class="linha"><input type="checkbox" id="anNao"' + (a.tipo === 'NAO_FOI' ? ' checked' : '') + '><span>O ajudante <b>não foi</b> com este motorista</span></label>' +
+      '<label>Anotação<textarea id="anTexto" maxlength="500">' + esc(a.texto) + '</textarea></label></div>' +
+      '<p class="conf-ajuda" style="margin:10px 0 0">O lembrete aparece quando você lançar, editar ou conferir o mapa, o motorista ou o ajudante desse dia. Só avisa, não muda nenhum mapa. Os colaboradores não veem.</p>',
+      '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="anSalvar">Salvar anotação</button>');
+    // nome incompleto só vale quando uma única pessoa ativa combina
+    function pessoa(id, mot) {
+      var t = R.norm($(id).value), p = lerPessoa(t, mot); if (!p || p.cod != null || !p.nome) return p;
+      var l = S.cad.lista.filter(function (c) { return c.funcao === (mot ? 'MOTORISTA' : 'AJUDANTE') && !inativo(c.status) && t.split(' ').every(function (q) { return c.nome.split(' ').some(function (w) { return w.indexOf(q) === 0; }); }); });
+      return l.length === 1 ? { cod: l[0].cod, nome: l[0].nome } : { cod: null, nome: t, varios: l.length };
+    }
+    function rot(p) { return !p ? 'Código fora do cadastro' : p.cod != null ? p.cod + ' - ' + p.nome : p.nome ? (p.varios ? p.varios + ' pessoas com esse nome: digite o código' : 'Sem código no cadastro') : ''; }
+    function frase(d, m, j) { return m && j && j.nome ? 'O ajudante ' + [j.cod, j.nome].filter(Boolean).join(' ') + ' não foi' + (m.nome ? ' com o motorista ' + [m.cod, m.nome].filter(Boolean).join(' ') : '') + (d ? ' no dia ' + R.dataBR(d) : '') + '.' : ''; }
+    function ver() {
+      var m = pessoa('#anMot', true), j = pessoa('#anAj', false);
+      $('#anMotN').textContent = rot(m); $('#anAjN').textContent = rot(j);
+      $('#anTexto').placeholder = ($('#anNao').checked && frase($('#anData').value, m, j)) || 'Ex.: foi sozinho e vai usar os ajudantes de outra cidade';
+    }
+    ['#anMot', '#anAj', '#anNao', '#anData'].forEach(function (s) { $(s).addEventListener('input', ver); $(s).addEventListener('change', ver); }); ver();
+    $('#anSalvar').addEventListener('click', function () {
+      var m = pessoa('#anMot', true), j = pessoa('#anAj', false), nao = $('#anNao').checked, d = $('#anData').value, mapa = R.normMapa($('#anMapa').value), e = [], bt = this;
+      if (!m || m.varios) e.push('Confira o motorista: ' + rot(m) + '.');
+      if (!j || j.varios) e.push('Confira o ajudante: ' + rot(j) + '.');
+      if (mapa && mapa.length !== 6) e.push('O mapa precisa ter 6 números.');
+      if (nao && j && !j.nome) e.push('Diga qual ajudante não foi.');
+      var texto = $('#anTexto').value.trim() || (nao ? frase(d, m, j) : '');
+      if (!texto && !e.length) e.push('Escreva a anotação.');
+      if (e.length) { $('#anErro').innerHTML = '<div class="erros-form"><ul>' + e.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>'; return; }
+      bt.disabled = true; bt.textContent = 'Salvando…';
+      var n = { data: d, mapa: mapa, mot_cod: m.cod, mot_nome: m.nome, aj_cod: j.cod, aj_nome: j.nome, tipo: nao ? 'NAO_FOI' : '', texto: texto }; if (a0) n.id = a0.id;
+      gravarAnot(n, 'Anotação salva.').then(fecharModal).catch(function (x) { bt.disabled = false; bt.textContent = 'Salvar anotação'; falhou(x); });
+    });
+    setTimeout(function () { var i = $('#anMot'); if (i) (i.value ? $('#anAj') : i).focus(); }, 50);
+  }
+  function telaAnotacoes() {
+    lerPlanilhaToda();
+    $('#conteudo').innerHTML = '<div class="pagina"><div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Anotações</h2><p class="conf-ajuda">Lembretes seus para quando for lançar ou conferir um mapa. Só Administrador e Gestor veem.</p></div>' +
+      '<div class="acoes"><label class="busca">' + icone('lupa') + '<input id="anBusca" placeholder="Nome, código, mapa ou texto" value="' + esc(S.anBusca || '') + '"></label><button class="btn principal" id="anNova">+ Nova anotação</button></div></div><div class="chips" id="anChips"></div><div id="anLista"></div></div>';
+    $('#anNova').addEventListener('click', function () { formAnotacao(); });
+    $('#anBusca').addEventListener('input', function () { S.anBusca = this.value; listaAnot(); });
+    listaAnot();
+  }
+  function listaAnot() {
+    var t = R.norm(S.anBusca), todas = (S.dados.anotacoes || []).slice().sort(function (a, b) { return (b.data || b.em || '') < (a.data || a.em || '') ? -1 : 1; });
+    function lado(f) { return todas.filter(function (a) { return (a.feita === 'SIM') === f; }); }
+    $('#anChips').innerHTML = [[false, 'Abertas'], [true, 'Resolvidas']].map(function (f) { return '<button type="button" class="chip' + (!!S.anFeitas === f[0] ? ' ativo' : '') + '" data-anf="' + (f[0] ? 1 : '') + '">' + f[1] + '<span class="n">' + lado(f[0]).length + '</span></button>'; }).join('');
+    $$('[data-anf]').forEach(function (b) { b.addEventListener('click', function () { S.anFeitas = !!b.dataset.anf; listaAnot(); }); });
+    var l = lado(!!S.anFeitas).filter(function (a) { return !t || R.norm([a.texto, a.mapa, pesAnot(a, 'mot'), pesAnot(a, 'aj'), R.dataBR(a.data)].join(' ')).indexOf(t) >= 0; });
+    var ids = {}, regs = S.dados.registros.concat((S.plan && S.plan.regs) || []).filter(function (r) { if (r.excluido || ids[r.id]) return false; return ids[r.id] = true; });
+    $('#anLista').innerHTML = htmlAnot(l.map(function (a) { return { a: a, n: 1 }; }), function (a) { // o que já está na planilha para esta anotação
+      if (!a.data && !a.mapa) return '';
+      var q = regs.filter(function (r) { return (a.data || a.mapa) && casaAnot(a, ctxLinha(r), true); });
+      return q.length ? '<small>Na planilha: ' + q.slice(0, 4).map(function (r) { return '<button type="button" class="link" data-an-ver="' + esc(r.id) + '">mapa ' + esc(r.mapa) + ' de ' + R.dataBR(r.data) + '</button> (' + esc(R.equipe(r).map(function (p) { return R.primeirosNomes(p.nome); }).join(', ')) + ')'; }).join(' · ') + '</small>' : '<small>Ainda não há mapa lançado para esta anotação.</small>';
+    }) || '<p class="conf-vazio">' + (t ? 'Nenhuma anotação com "' + esc(S.anBusca) + '".' : S.anFeitas ? 'Nenhuma anotação resolvida.' : 'Nenhuma anotação aberta. Clique em + Nova anotação.') + '</p>';
+    $$('[data-an-ver]').forEach(function (b) { b.addEventListener('click', function () { abrirDetalhes(b.dataset.anVer); }); });
   }
   // qualquer mapa pelo número, dentro da Consulta individual: ver, editar e salvar sem ir para a data dele
   function mostrarMapaInd() {
