@@ -10,7 +10,7 @@
    ===================================================================== */
 (function (raiz) {
   'use strict';
-  var R = raiz.Regras, CF = raiz.Conferencia;
+  var R = raiz.Regras, CF = raiz.Conferencia, PL = raiz.RemPlanilha;
   // Metas, prêmios e níveis de cada função. Este é o padrão: os da planilha de novembro (escolha do usuário, 24/12), com as metas que os painéis dela usam na conta.
   // O que o gestor mudar no site fica guardado no banco e vale no lugar. niveis: até 365, até 730, até 1825 dias de casa e acima.
   var LIMITES = [365, 730, 1825, Infinity], NOMES_NIVEL = ['Nível 01 (Novo)', 'Nível 02 (Intermédio)', 'Nível 03 (Sênior)', 'Nível 04 (Veterano)'], ATE_NIVEL = ['Até 365 dias', 'Até 730 dias', 'Até 1.825 dias', 'Acima de 1.825 dias'];
@@ -27,9 +27,11 @@
   function chave(m) { var s = String(m == null ? '' : m).replace(/\.0+$/, '').replace(/\D/g, ''); return s ? String(Number(s)) : ''; }
   function cent(v) { return Math.round((v + 1e-9) * 100) / 100; }
   function nivelDe(dias) { for (var i = 0; i < 3; i++) if (dias <= LIMITES[i]) return i; return 3; }
-  function lerMetas(guardadas) { // padrão + o que está guardado
+  function lerMetas(guardadas, comp) { // padrão + o que está guardado; devolução e rating têm meta de cada mês
     var out = {};
     Object.keys(METAS_PADRAO).forEach(function (f) { var g = (guardadas || {})[f] || {}; out[f] = Object.assign({}, METAS_PADRAO[f], g); if (!Array.isArray(out[f].niveis) || out[f].niveis.length !== 4) out[f].niveis = METAS_PADRAO[f].niveis; });
+    out.base = {}; var mes = ((guardadas || {}).meses || {})[comp] || {};
+    Object.keys(METAS_PADRAO).forEach(function (f) { out.base[f] = { devMeta: out[f].devMeta, ratMeta: out[f].ratMeta }; Object.assign(out[f], mes[f] || {}); });
     out.cidades = Array.isArray((guardadas || {}).cidades) ? guardadas.cidades : CIDADES_PADRAO;
     out.recolha = (guardadas || {}).recolha || RECOLHA_PADRAO;
     return out;
@@ -44,10 +46,11 @@
   }
 
   function tem(v) { return v !== '' && v != null && !isNaN(Number(v)); }
-  // prêmios do mês, como nos painéis da planilha: indicador vazio não paga. Devolução e NPS do ajudante são os do motorista com quem ele mais andou.
+  // prêmios do mês, como nos painéis da planilha: indicador vazio não paga. A devolução do ajudante é a do motorista com quem ele mais andou; o NPS é o das cidades que ele atendeu e, sem isso, o do motorista.
   function premiosDe(p, ind, metas) {
     var m = metas[p.funcao], eu = ind[p.chave] || {}, mt = p.funcao === 'AJUDANTE' ? ind['MOTORISTA|' + comQuemMais(p)] || {} : eu, lim = R.norm(p.cluster) === 'DOURADOS' ? 0.1 : R.norm(p.cluster) === 'INTERIOR' ? 0.2 : null;
-    var out = { dev: mt.dev, rat: eu.rat, nps: mt.nps, dis: p.funcao === 'MOTORISTA' ? eu.dis : '' };
+    var out = { dev: mt.dev, rat: eu.rat, nps: tem(eu.nps) ? eu.nps : mt.nps, dis: p.funcao === 'MOTORISTA' ? eu.dis : '' };
+    out.npsProprio = tem(eu.nps);
     out.pDev = tem(out.dev) && Number(out.dev) <= m.devMeta / 100 + 1e-9 ? m.devPremio : 0;
     out.pRat = tem(out.rat) && Number(out.rat) >= m.ratMeta - 1e-9 ? m.ratPremio : 0;
     out.pNps = tem(out.nps) && Number(out.nps) >= m.npsMeta / 100 - 1e-9 ? m.npsPremio : 0;
@@ -61,10 +64,11 @@
   // CONTAS
   // =====================================================================
   function calcular(regs, dados, colaboradores, de, ate) {
-    var cad = {}, cfg = {}, fichas = {}, pessoas = {}, avisos = [], mapas = [], visto = {}, temXadrez = false, metas = lerMetas(dados.metas), hoje = R.hojeISO(), fim = ate < hoje ? ate : hoje;
+    var cad = {}, cfg = {}, fichas = {}, pessoas = {}, avisos = [], mapas = [], visto = {}, temXadrez = false, metas = lerMetas(dados.metas, ate.slice(0, 7)), hoje = R.hojeISO(), fim = ate < hoje ? ate : hoje;
     colaboradores.forEach(function (c) { cad[R.norm(c.funcao) + '|' + Number(c.cod)] = c; });
     dados.pessoas.forEach(function (p) { cfg[p.funcao + '|' + p.cod] = p; });
     var ind = {}; (dados.indicadores || []).forEach(function (x) { ind[x.funcao + '|' + x.cod] = x; });
+    var temInd = (dados.indicadores || []).some(function (x) { return tem(x.dev) || tem(x.rat) || tem(x.nps) || tem(x.dis); });
     dados.fichas.forEach(function (f) { fichas[f.funcao + '|' + f.cod] = f; });
     function av(tipo, mapa, data, txt) { avisos.push({ tipo: tipo, mapa: mapa, data: data, txt: txt }); }
     // motorista digitado no campo de ajudante: o nome é o do cadastro de motorista e não é o do ajudante com esse código
@@ -126,6 +130,7 @@
     var comp = ate.slice(0, 7);
     // quem está no arquivo do mês e não tem mapa na ROTINA também aparece
     dados.pessoas.forEach(function (c) { if (c.comp_arquivo === comp && Number(c.total_arquivo) > 0) pessoa(c.funcao, Number(c.cod), c.nome); });
+    Object.keys(ind).forEach(function (k) { if (Number(ind[k].comb) || Number(ind[k].ajuste)) pessoa(ind[k].funcao, Number(ind[k].cod), ''); });
     var lista = Object.keys(pessoas).map(function (k) {
       var p = pessoas[k], c = cfg[k] || {}, f = fichas[k] || {}, ad = /^\d{4}-\d{2}-\d{2}/.test(f.admissao || '') ? f.admissao.slice(0, 10) : CF ? CF.dataISO(f.admissao) : '';
       p.regiao = regiaoDe(f.supervisor); p.semCidade = !f.cidade; p.cidade = f.cidade || (p.regiao === 'DOURADOS' ? 'DOURADOS' : ''); p.cluster = c.cluster || p.regiao; p.cpf = f.cpf || '';
@@ -139,8 +144,11 @@
       p.ganho = cent(p.caixas * p.valor); p.premios = premiosDe(p, ind, metas); p.premio = p.premios.total;
       // o nível da recolha acompanha o valor por caixa: quem ganha 0,29 pela cidade recebe a recolha do nível 4, como em novembro
       var nr = metas[p.funcao].niveis.reduce(function (a, v, i) { return Math.abs(v - p.valor) < 0.0001 ? i : a; }, -1); if (nr < 0) nr = Math.max(0, p.nivel);
-      p.recRgb = metas.recolha.rgb[nr]; p.recFreezer = metas.recolha.freezer[nr]; p.recolha = cent(p.rgb * p.recRgb + p.freezers * p.recFreezer); p.total = cent(p.ganho + p.premio + p.recolha);
-      if (Object.keys(ind).length && p.premios.falta.length) av('INDICADOR', '', '', nomeDe(p) + ' está sem ' + p.premios.falta.join(', ') + ' neste mês, não recebe esse prêmio');
+      p.recRgb = metas.recolha.rgb[nr]; p.recFreezer = metas.recolha.freezer[nr]; p.recolha = cent(p.rgb * p.recRgb + p.freezers * p.recFreezer); 
+      var i0 = ind[k] || {}; p.comb = p.funcao === 'MOTORISTA' ? Number(i0.comb) || 0 : 0; p.ajuste = Number(i0.ajuste) || 0; p.justificativa = i0.justificativa || ''; p.mot = comQuemMais(p);
+      try { p.det = JSON.parse(i0.det || '{}'); } catch (e) { p.det = {}; }
+      p.total = cent(p.ganho + p.premio + p.recolha + p.comb + p.ajuste);
+      if (temInd && p.premios.falta.length) av('INDICADOR', '', '', nomeDe(p) + ' está sem ' + p.premios.falta.join(', ') + ' neste mês, não recebe esse prêmio');
       p.totalArquivo = c.comp_arquivo === comp && c.total_arquivo !== '' && c.total_arquivo != null ? Number(c.total_arquivo) : null;
       // o arquivo de bônus só soma os mapas do xadrez com caixas: a comparação é com esses mapas, não com o mês todo
       p.caixasComparar = temXadrez ? p.caixasXadrez : p.caixas;
@@ -153,7 +161,7 @@
     }).sort(function (a, b) { return a.nome < b.nome ? -1 : a.nome > b.nome ? 1 : 0; });
     recolhas.forEach(function (o) { o.valor = o.paga ? cent(o.eq.reduce(function (a, x) { var p = pessoas[x.f + '|' + x.c]; return a + o.rgb * p.recRgb + o.freezer * p.recFreezer; }, 0)) : 0; });
     mapas.forEach(function (m) { m.equipe.forEach(function (x) { x.n = pessoas[x.f + '|' + x.c].nome; }); });
-    return { de: de, ate: ate, comp: comp, metas: metas, temIndicadores: Object.keys(ind).length > 0, pessoas: lista, mapas: mapas, avisos: avisos, recolhas: recolhas, porMapa: porMapa, equipeDe: equipeDe, cad: cad,
+    return { de: de, ate: ate, comp: comp, metas: metas, temIndicadores: temInd, pessoas: lista, mapas: mapas, avisos: avisos, recolhas: recolhas, porMapa: porMapa, equipeDe: equipeDe, cad: cad,
       motoristas: lista.filter(function (p) { return p.funcao === 'MOTORISTA'; }), ajudantes: lista.filter(function (p) { return p.funcao === 'AJUDANTE'; }) };
   }
   function nomeDe(p) { return p.cod + ' - ' + p.nome + ' (' + p.funcao.toLowerCase() + ')'; }
@@ -234,12 +242,17 @@
     Object.keys(abas).forEach(function (n) {
       var l = abas[n], h, col;
       function acha(cod, cols) { return cols.some(function (c) { h = cabecalho(l, [cod, c]); col = c; return h; }); }
-      function cada(f, cod, campo, col, ler) { l.slice(h.i + 1).forEach(function (x) { por(f, x, h.ix, cod, campo, ler(x[h.ix[col]])); }); }
+      function cada(f, cod, campo, col, ler, mais) { // mais: as outras colunas do arquivo, para o Excel sair igual
+        l.slice(h.i + 1).forEach(function (x) {
+          por(f, x, h.ix, cod, campo, ler(x[h.ix[col]])); var o = ps[f + '|' + (Number(x[h.ix[cod]]) || 0)];
+          if (mais && o) (o.det || (o.det = {}))[campo] = mais.map(function (c) { return h.ix[c] == null ? '' : numero(x[h.ix[c]]) || 0; });
+        });
+      }
       if ((h = cabecalho(l, ['CODIGO', 'NOME_MOTORISTA', 'NPS_MEDIO_(CIDADES)']))) cada('MOTORISTA', 'CODIGO', 'nps', 'NPS_MEDIO_(CIDADES)', escala(l, h, 'NPS_MEDIO_(CIDADES)', 1));
       else if (acha('MOTORISTA', ['%_DISPERSAO', 'DISPERSAO_KM'])) cada('MOTORISTA', 'MOTORISTA', 'dis', col, escala(l, h, col, 3));
-      else if (acha('MOTORISTA', ['%_DEVOLUCAO_PDV', 'DEVOLVIDO_%', 'DEVOLUCAO'])) cada('MOTORISTA', 'MOTORISTA', 'dev', col, escala(l, h, col, 1));
-      else if ((h = cabecalho(l, ['CODIGO', 'NOME_MOTORISTA', 'RATING', 'AVALIACOES']))) cada('MOTORISTA', 'CODIGO', 'rat', 'RATING', numero);
-      else if ((h = cabecalho(l, ['CODIGO', 'NOME_AJUDANTE', 'RATING', 'AVALIACOES']))) cada('AJUDANTE', 'CODIGO', 'rat', 'RATING', numero);
+      else if (acha('MOTORISTA', ['%_DEVOLUCAO_PDV', 'DEVOLVIDO_%', 'DEVOLUCAO'])) cada('MOTORISTA', 'MOTORISTA', 'dev', col, escala(l, h, col, 1), ['TOTAL_PDV', 'TOTAL_PDV_ENTREGUE', 'DEVOLVIDO', '%_DEVOLVIDO_BASE_TOTAL']);
+      else if ((h = cabecalho(l, ['CODIGO', 'NOME_MOTORISTA', 'RATING', 'AVALIACOES']))) cada('MOTORISTA', 'CODIGO', 'rat', 'RATING', numero, ['AVALIACOES', 'PDV', 'PROMOTOR', 'NEUTRO', 'DETRATOR']);
+      else if ((h = cabecalho(l, ['CODIGO', 'NOME_AJUDANTE', 'RATING', 'AVALIACOES']))) cada('AJUDANTE', 'CODIGO', 'rat', 'RATING', numero, ['AVALIACOES', 'PDV', 'PROMOTOR', 'NEUTRO', 'DETRATOR']);
     });
     return Object.keys(ps).map(function (k) { return ps[k]; });
   }
@@ -274,6 +287,7 @@
   // arquivo → { arquivo, tipo: XADREZ | BONUS | PAINEL | BEES, ... } ou { arquivo, erro }
   function prepararArquivo(arquivo) {
     return ehTexto(arquivo).then(function (texto) { return texto ? CF.lerPlanilhas(arquivo).then(function (a) { return { rem: false, abas: { '': a[0].linhas } }; }) : lerExcel(arquivo); }).then(function (x) {
+      var ex = x.rem ? null : PL.ler(x.abas, cabecalho, numero, diaDe); if (ex) return Object.assign({ arquivo: arquivo.name, pessoas: [] }, ex);
       var inds = lerIndicadores(x.abas), mes = mesDoNome(arquivo.name);
       if (x.rem) { var ps = lerPaineis(x.abas); return ps.length ? { arquivo: arquivo.name, tipo: 'PAINEL', pessoas: ps, indicadores: inds, mes: mes } : { arquivo: arquivo.name, erro: 'Não achei as pessoas nos painéis.' }; }
       var out = { arquivo: arquivo.name, caixas: [], pessoas: [] }, bees = [], total = null;
@@ -293,12 +307,14 @@
         return out;
       }
       if (inds.length) return { arquivo: arquivo.name, tipo: 'INDICADORES', pessoas: [], indicadores: inds, mes: mes };
-      if (Object.keys(x.abas).some(function (n) { return cabecalho(x.abas[n], ['PROBABILIDADE_DE_RECOMENDAR']) || cabecalho(x.abas[n], ['AVALIACAO', 'CIDADE']); })) return { arquivo: arquivo.name, erro: 'Este traz as respostas dos clientes, sem o resultado de cada motorista. O NPS entra pela aba IMPUT NPS da planilha de Remuneração ou em Editar.' };
-      return { arquivo: arquivo.name, erro: 'Não reconheci. Use o xadrez com caixas (CSV), os arquivos de bônus de caixas, o arquivo do BEES da revenda ou a planilha de Remuneração do mês anterior.' };
+      var abasX = Object.keys(x.abas).map(function (n) { return x.abas[n]; });
+      if (abasX.some(function (l) { return cabecalho(l, ['CODIGO', 'CPF', 'SUPERVISOR_ROTA']) || cabecalho(l, ['CODIGO_MOTORISTA', 'CODIGO_AJUDANTE_1']); })) return { arquivo: arquivo.name, tipo: 'PLACAS', info: 'Não precisa importar aqui: o site já usa o que está em Colaboradores e em Xadrez.' };
+      return { arquivo: arquivo.name, erro: 'Não reconheci este arquivo. Veja na lista acima os que o site lê.' };
     }).catch(function (e) { return { arquivo: arquivo.name, erro: e.message }; });
   }
   // junta o que vai ser gravado; pessoa que não bate com o cadastro fica de fora e aparece na lista
   function montarEnvio(a, colaboradores, comp, hoje) {
+    if (a.tipo === 'METAS') { var mm = {}; Object.keys(a.metas).forEach(function (m) { mm[comp.slice(0, 5) + ('0' + m).slice(-2)] = a.metas[m]; }); return { envio: { arquivo: a.arquivo, metasMes: mm }, fora: [], comp: comp }; }
     if (a.tipo === 'XADREZ' || a.tipo === 'BEES') return { envio: { arquivo: a.arquivo, fonte: a.tipo === 'BEES' ? 'BEES' : 'ARQUIVO', caixas: a.caixas }, fora: [] };
     var cad = {}, fora = [], envio = { arquivo: a.arquivo, pessoas: [], cpfs: [] }, doMes = a.tipo === 'BONUS' ? (a.ate ? a.ate.slice(0, 7) : comp) : '';
     colaboradores.forEach(function (c) { cad[R.norm(c.funcao) + '|' + Number(c.cod)] = c; });
@@ -314,12 +330,13 @@
       envio.comp = doMes = a.mes || comp;
       envio.indicadores = [];
       a.indicadores.forEach(function (p) {
+        if (/FICTICIO/.test(R.norm(p.nome))) return;
         var c = cad[p.funcao + '|' + p.cod];
-        if (!c || (p.nome && !R.nomesConferem(c.nome, p.nome))) { // o Power BI às vezes soma o código (288 vira 1440): vale o nome, se só houver um igual
+        if (!c || (p.nome && !R.nomesConferem(c.nome, p.nome) && !PL.bateNome(c.nome, p.nome))) { // o Power BI às vezes soma o código (288 vira 1440): vale o nome, se só houver um igual
           var l = colaboradores.filter(function (x) { return R.norm(x.funcao) === p.funcao && p.nome && R.norm(x.nome) === R.norm(p.nome); }); c = l.length === 1 ? l[0] : null;
         }
-        if (!c) { if (a.tipo === 'INDICADORES') fora.push(p.cod + ' - ' + p.nome + ': não bate com o cadastro'); return; }
-        envio.indicadores.push({ funcao: p.funcao, cod: Number(c.cod), dev: p.dev, rat: p.rat, dis: p.dis, nps: p.nps });
+        if (!c) { if (a.tipo === 'INDICADORES') fora.push(p.cod + ' - ' + p.nome + (cad[p.funcao + '|' + p.cod] ? ': no cadastro esse código é ' + cad[p.funcao + '|' + p.cod].nome : '')); return; }
+        envio.indicadores.push({ funcao: p.funcao, cod: Number(c.cod), dev: p.dev, rat: p.rat, dis: p.dis, nps: p.nps, det: p.det });
       });
     }
     return { envio: envio, fora: fora, comp: doMes };
@@ -406,7 +423,7 @@
       cel(a, 'N' + l, busca('IMPUT Rating Motorista', 'A:W', 11, p.premios.rat), Object.assign({ n: '0.00' }, G9)); cel(a, 'O' + l, F('IF(ISNUMBER(N' + l + '),IF(N' + l + '>=$O$4,$O$3,0),0)', p.premios.pRat), Object.assign({ n: '0.00' }, L9));
       cel(a, 'Q' + l, busca('DISPERSÃO DE KM', 'A:C', 3, p.premios.dis), Object.assign({ n: '0.00%' }, L9)); cel(a, 'R' + l, F('IF(AND(ISNUMBER(Q' + l + '),OR(E' + l + '="DOURADOS",E' + l + '="INTERIOR")),IF(Q' + l + '<=IF(E' + l + '="DOURADOS",10%,20%),$R$3,0),0)', p.premios.pDis), Object.assign({ n: RS }, L9));
       cel(a, 'T' + l, busca('IMPUT NPS', 'A:H', 8, p.premios.nps), Object.assign({ n: '0%' }, L9)); cel(a, 'U' + l, F('IF(ISNUMBER(T' + l + '),IF(T' + l + '>=$U$4,$U$3,0),0)', p.premios.pNps), Object.assign({ n: RS }, L9));
-      cel(a, 'W' + l, null, V9); cel(a, 'Y' + l, p.recolha || null, V9); cel(a, 'AC' + l, null, Object.assign({ n: RS }, L9)); cel(a, 'AD' + l, null, L9);
+      cel(a, 'W' + l, p.comb || null, V9); cel(a, 'Y' + l, p.recolha || null, V9); cel(a, 'AC' + l, p.ajuste || null, Object.assign({ n: RS }, L9)); cel(a, 'AD' + l, p.justificativa || null, L9);
       cel(a, 'AA' + l, F('I' + l + '+L' + l + '+O' + l + '+W' + l + '+Y' + l + '+AC' + l + '+R' + l + '+U' + l, p.total), V9);
     });
 
@@ -425,8 +442,8 @@
       cel(j, 'H' + l, F('G' + l + '*E' + l, p.caixas * p.valor), { f: VERDE, n: RS });
       cel(j, 'J' + l, doMot(10, p.premios.dev), Object.assign({ n: '0.00%' }, G9)); cel(j, 'K' + l, F('IF(ISNUMBER(J' + l + '),IF(J' + l + '<=$K$4,$K$3,0),0)', p.premios.pDev), Object.assign({ n: '0.00' }, L9));
       cel(j, 'M' + l, F('IFERROR(IF(VLOOKUP(B' + l + ",'IMPUT Rating Auxiliar'!A:X,11,0)=\"\",\"\",VLOOKUP(B" + l + ",'IMPUT Rating Auxiliar'!A:X,11,0)),\"\")", tem(p.premios.rat) ? Number(p.premios.rat) : ''), Object.assign({ n: '0.00' }, G9)); cel(j, 'N' + l, F('IF(ISNUMBER(M' + l + '),IF(M' + l + '>=$N$4,$N$3,0),0)', p.premios.pRat), Object.assign({ n: '0.00' }, L9));
-      cel(j, 'P' + l, doMot(19, p.premios.nps), Object.assign({ n: '0%' }, L9)); cel(j, 'Q' + l, F('IF(ISNUMBER(P' + l + '),IF(P' + l + '>=$Q$4,$Q$3,0),0)', p.premios.pNps), Object.assign({ n: RS }, L9));
-      cel(j, 'S' + l, p.recolha || null, V9); cel(j, 'W' + l, null, Object.assign({ n: RS }, L9)); cel(j, 'X' + l, null, L9);
+      cel(j, 'P' + l, F('IFERROR(VLOOKUP(B' + l + ",'IMPUT NPS AJUDANTE'!A:C,3,0),IFERROR(VLOOKUP(A" + l + ",'PAINEL DO MOTORISTA'!B:U,19,0),\"\"))", tem(p.premios.nps) ? Number(p.premios.nps) : ''), Object.assign({ n: '0%' }, L9)); cel(j, 'Q' + l, F('IF(ISNUMBER(P' + l + '),IF(P' + l + '>=$Q$4,$Q$3,0),0)', p.premios.pNps), Object.assign({ n: RS }, L9));
+      cel(j, 'S' + l, p.recolha || null, V9); cel(j, 'W' + l, p.ajuste || null, Object.assign({ n: RS }, L9)); cel(j, 'X' + l, p.justificativa || null, L9);
       cel(j, 'U' + l, F('H' + l + '+K' + l + '+N' + l + '+Q' + l + '+S' + l + '+W' + l, p.total), V9);
     });
 
@@ -444,10 +461,19 @@
     [['IMPUT Rating Motorista', ['Código', 'Nome Motorista'].concat(RT), 'rat', 11, d.motoristas], ['DISPERSÃO DE KM', ['Motorista', 'Nome Motorista', '% Dispersão'], 'dis', 3, d.motoristas],
       ['IMPUT Devolução Motorista', ['Motorista ', 'Nome', 'Total PDV', 'Total PDV Entregue', 'Devolvido', '% Devolução PDV', 'Meta - Devolução PDV', 'GAP Devolução PDV', '% Devolvido Base Total'], 'dev', 6, d.motoristas],
       ['IMPUT NPS', ['Código', 'Nome Motorista', 'SD', 'Rating', 'Meta Rating', '% Devolução', 'Meta Devolução', 'NPS Médio (cidades)'], 'nps', 8, d.motoristas], ['IMPUT Rating Auxiliar', ['Código', 'Nome Ajudante'].concat(RT), 'rat', 11, d.ajudantes],
-      ['IMPUT Devolução Auxiliar', ['Ajudante', 'Nome Ajudante', 'PDV', 'Dev.', '% Dev.']], ['IMPUT NPS AJUDANTE', ['Ajudante', 'Nome Ajudante', 'NPS Médio (cidades)']]].forEach(function (t) {
+      ['IMPUT Devolução Auxiliar', ['Ajudante', 'Nome Ajudante', 'PDV', 'Dev.', '% Dev.']], ['IMPUT NPS AJUDANTE', ['Ajudante', 'Nome Ajudante', 'NPS Médio (cidades)'], 'npsAj', 3, d.ajudantes]].forEach(function (t) {
       var ws = wb.addWorksheet(t[0]);
       t[1].forEach(function (h, i) { var c = ws.getCell(1, i + 1); c.value = h; c.font = { name: 'Calibri', size: 11, bold: true }; ws.getColumn(i + 1).width = Math.max(12, h.length + 3); });
-      (t[4] || []).filter(function (p) { return tem(p.premios[t[2]]); }).forEach(function (p, i) { ws.getCell(i + 2, 1).value = p.cod; ws.getCell(i + 2, 2).value = p.nome; var c = ws.getCell(i + 2, t[3]); c.value = Number(p.premios[t[2]]); c.numFmt = t[2] === 'rat' ? '0.00' : '0.00%'; });
+      var k = t[2] === 'npsAj' ? 'nps' : t[2];
+      (t[4] || []).filter(function (p) { return tem(p.premios[k]) && (t[2] !== 'npsAj' || p.premios.npsProprio); }).forEach(function (p, i) {
+        var x = p.premios, r = (p.det || {})[k] || [], M = d.metas[p.funcao], v = Number(x[k]), P = '0.00%', q = [p.cod, p.nome];
+        // colunas como no arquivo de origem: [valor, formato]
+        if (k === 'rat') q = q.concat(r.length ? [r[0], r[1], r[2], r[3], r[4], [r[0] ? r[2] / r[0] : 0, P], [r[0] ? r[3] / r[0] : 0, P], [r[0] ? r[4] / r[0] : 0, P]] : ['', '', '', '', '', '', '', ''], [[v, '0.00'], [M.ratMeta, '0.00'], [v - M.ratMeta, '0.00']]);
+        else if (k === 'dev') q = q.concat(r.length ? [r[0], r[1], r[2]] : ['', '', ''], [[v, P], [M.devMeta / 100, P], [v - M.devMeta / 100, P]], r.length ? [[r[3], P]] : []);
+        else if (t[2] === 'nps') q = q.concat([p.regiao === 'DOURADOS' ? 'SD 1' : p.regiao === 'INTERIOR' ? 'SD 2' : '', tem(x.rat) ? [Number(x.rat), '0.00'] : '', [M.ratMeta, '0.00'], tem(x.dev) ? [Number(x.dev), P] : '', [M.devMeta / 100, P], [v, '0.0%']]);
+        else q.push([v, k === 'dis' ? P : '0.0%']);
+        q.forEach(function (y, c) { if (y === '') return; var ce = ws.getCell(i + 2, c + 1); ce.value = Array.isArray(y) ? y[0] : y; if (Array.isArray(y)) ce.numFmt = y[1]; });
+      });
     });
     return wb;
   }
@@ -469,21 +495,22 @@
         .then(function () { este.carregando = false; if (S.rem === este && S.tela === 'remuneracao') tela(X); });
     }
     var topo = '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Remuneração por caixas</h2><p class="conf-ajuda">Mapas da ROTINA de ' + dm(p.de) + ' a ' + dm(p.ate) + ' x caixas de cada mapa x valor por caixa da pessoa. Só Administrador e Gestor veem.</p></div>' +
-      '<div class="acoes"><button class="btn azul" id="rmImp">' + X.icone('subir') + 'Importar arquivos</button><button class="btn azul" id="rmInd">' + X.icone('subir') + 'Importar rating e devolução</button><button class="btn" id="rmExp">' + X.icone('baixar') + 'Exportar planilha de Remuneração</button><button class="btn" id="rmCx">' + X.icone('baixar') + 'Exportar caixas por mapa</button><button class="btn" id="rmMetas">Metas e valores</button><button class="btn" id="rmAtu">Atualizar</button></div></div>';
+      '<div class="acoes"><button class="btn azul" id="rmImp">' + X.icone('subir') + 'Importar arquivos do mês</button><button class="btn" id="rmExp">' + X.icone('baixar') + 'Exportar planilha de Remuneração</button><button class="btn" id="rmCx">' + X.icone('baixar') + 'Exportar caixas por mapa</button><button class="btn" id="rmMetas">Metas e valores</button><button class="btn" id="rmAtu">Atualizar</button></div></div>';
     if (S.rem.carregando || S.rem.erro) {
       X.$('#conteudo').innerHTML = '<div class="pagina">' + topo + (S.rem.erro ? '<div class="conf-erro"><b>Não consegui carregar.</b><br>' + X.esc(S.rem.erro) + '</div>' : '<div class="carregando">Somando as caixas…</div>') + '</div>';
       ligarTopo(null); return;
     }
-    var d = calcular(S.dados.registros, S.rem.dados, S.dados.colaboradores, p.de, p.ate);
+    function contas() { return calcular(S.dados.registros, PL.dados(S.rem.dados, comp), S.dados.colaboradores, p.de, p.ate); }
+    var d = contas(); V.contas = contas;
     d.pessoas.forEach(function (x) { if (x.totalArquivo != null && x.totalArquivo !== x.caixasComparar) d.avisos.push({ tipo: 'TOTAL', mapa: '', data: '', txt: nomeDe(x) + ': ' + X.num(x.caixasComparar) + ' caixas no site, nos mesmos mapas, e ' + X.num(x.totalArquivo) + ' no arquivo' }); });
     function soma(l, k) { return l.reduce(function (a, x) { return a + x[k]; }, 0); }
     var semCx = d.avisos.filter(function (a) { return a.tipo === 'SEM_CAIXA'; }).length, prov = d.mapas.filter(function (m) { return m.fonte === '031120'; }).length;
     var kp = [[X.num(d.mapas.length), 'Mapas no período'], [X.num(soma(d.mapas, 'caixas')), 'Caixas entregues'], [X.moeda(soma(d.motoristas, 'total')), 'Motoristas'], [X.moeda(soma(d.ajudantes, 'total')), 'Ajudantes'], [semCx, 'Mapas sem caixas'], [d.avisos.length, 'Itens para conferir']];
-    var abas = [['MOTORISTA', 'Motoristas (' + d.motoristas.length + ')'], ['AJUDANTE', 'Ajudantes (' + d.ajudantes.length + ')'], ['MAPAS', 'Caixas por mapa'], ['RECOLHAS', 'Recolhas (' + d.recolhas.length + ')'], ['CONFERIR', 'Conferir (' + d.avisos.length + ')']];
+    var abas = [['MOTORISTA', 'Motoristas (' + d.motoristas.length + ')'], ['AJUDANTE', 'Ajudantes (' + d.ajudantes.length + ')'], ['PLANILHA', 'Planilha (ver e editar)'], ['MAPAS', 'Caixas por mapa'], ['RECOLHAS', 'Recolhas (' + d.recolhas.length + ')'], ['CONFERIR', 'Conferir (' + d.avisos.length + ')']];
     X.$('#conteudo').innerHTML = '<div class="pagina">' + topo +
       '<div class="cartoes rm-kpis">' + kp.map(function (k, i) { return '<div class="cartao' + (i > 3 && k[0] ? ' erro' : '') + '"><span>' + k[1] + '</span><b>' + k[0] + '</b></div>'; }).join('') + '</div>' +
       (prov ? '<div class="px-alerta">' + prov + ' mapa(s) estão com as caixas da 03.11.20, que são provisórias. Importe o xadrez com caixas ou o arquivo do BEES desses dias.</div>' : '') +
-      '<div class="px-alerta">' + (d.temIndicadores ? 'Total = produtividade (caixas x valor) + <b>prêmios</b> de devolução, rating, dispersão e NPS + <b>recolhas</b>.' : '<b>Os prêmios estão zerados</b>: faltam os indicadores deste mês. Use <b>Importar rating e devolução</b> ou digite em Editar.') + ' O combustível ainda não entra.</div>' +
+      '<div class="px-alerta">' + (d.temIndicadores ? 'Total = produtividade (caixas x valor) + <b>prêmios</b> de devolução, rating, dispersão e NPS + <b>recolhas</b> + combustível e acréscimos. Metas deste mês: devolução até ' + valorTxt(d.metas.MOTORISTA.devMeta) + '% e rating de ' + valorTxt(d.metas.MOTORISTA.ratMeta) + ' ou mais.' : '<b>Os prêmios estão zerados</b>: faltam os indicadores deste mês. Use <b>Importar arquivos do mês</b> ou digite na aba Planilha.') + '</div>' +
       '<div class="rm-barra"><div class="chips">' + abas.map(function (a) { return '<button class="chip' + (V.aba === a[0] ? ' ativo' : '') + '" data-rm-aba="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div>' +
       '<input id="rmBusca" type="search" placeholder="Código, nome ou mapa" aria-label="Buscar" value="' + X.esc(V.busca) + '"></div><div id="rmCorpo"></div></div>';
     ligarTopo(d);
@@ -495,7 +522,9 @@
 
   function corpo(d) {
     var el = X.$('#rmCorpo'), esc = X.esc;
-    if (V.aba === 'MAPAS') {
+    if (V.aba === 'PLANILHA') {
+      PL.grade(el, { d: d, X: X, calcular: V.contas, bate: bate, recarregar: recarregar });
+    } else if (V.aba === 'MAPAS') {
       var ms = d.mapas.filter(function (m) { return (!V.so || (V.so === 'SEM' ? !m.caixas : V.so === 'DEV' ? m.dev > 0 : m.fonte === '031120')) && bate([m.mapa, m.placa].concat(m.equipe.map(function (x) { return x.c + ' ' + x.n; })).join(' ')); });
       el.innerHTML = '<div class="chips" style="padding:0 0 10px">' + [['', 'Todos'], ['SEM', 'Sem caixas'], ['DEV', 'Com devolução'], ['PROV', 'Provisórias (03.11.20)']].map(function (s) { return '<button class="chip' + (V.so === s[0] ? ' ativo' : '') + '" data-rm-so="' + s[0] + '">' + s[1] + '</button>'; }).join('') + '</div>' +
         '<p class="conf-ajuda" style="margin-top:0">Caixas total são as entregues, já sem a devolução. É esse número que conta para o motorista e os ajudantes.</p>' +
@@ -537,7 +566,7 @@
   function linhaPremios(p, m) {
     var x = p.premios;
     return '<p class="conf-ajuda" style="margin-top:0">' + [['Devolução', x.dev, pct(x.dev) + '%', x.pDev], ['Rating', x.rat, valorTxt(x.rat), x.pRat], ['NPS', x.nps, pct(x.nps) + '%', x.pNps]].concat(p.funcao === 'MOTORISTA' ? [['Dispersão', x.dis, pct(x.dis) + '%', x.pDis]] : [])
-      .map(function (i) { return i[0] + ' ' + (tem(i[1]) ? i[2] : 'sem dado') + ': <b>' + X.moeda(i[3]) + '</b>'; }).join(' · ') + (p.funcao === 'AJUDANTE' && comQuemMais(p) ? '. Devolução e NPS são do motorista ' + comQuemMais(p) + ', com quem mais andou.' : '') + '</p>';
+      .map(function (i) { return i[0] + ' ' + (tem(i[1]) ? i[2] : 'sem dado') + ': <b>' + X.moeda(i[3]) + '</b>'; }).join(' · ') + (p.funcao === 'AJUDANTE' && comQuemMais(p) ? '. Devolução' + (x.npsProprio ? ' é' : ' e NPS são') + ' do motorista ' + comQuemMais(p) + ', com quem mais andou.' : '') + (p.comb ? ' · Combustível: <b>' + X.moeda(p.comb) + '</b>' : '') + (p.ajuste ? ' · Acréscimo ou desconto: <b>' + X.moeda(p.ajuste) + '</b> ' + X.esc(p.justificativa) : '') + '</p>';
   }
   function formCaixas(m) {
     X.abrirModal('Caixas do mapa ' + m.mapa, '<p class="conf-ajuda" style="margin-top:0">' + dm(m.data) + ' · ' + X.esc((m.reg.mot_nome || 'sem motorista')) + '. O valor digitado vale mais que o dos arquivos, e fica no Histórico.</p><div class="campo" style="max-width:200px"><label for="rmQ">Quantidade de caixas</label><input id="rmQ" inputmode="numeric" value="' + (m.caixas || '') + '"></div>',
@@ -552,12 +581,12 @@
     X.$('#rmQ').focus();
   }
   function formPessoa(p) {
-    var x = p.premios, IND = p.funcao === 'MOTORISTA' ? [['dev', 'Devolução (%)', pct(x.dev)], ['rat', 'Rating', tem(x.rat) ? valorTxt(x.rat) : ''], ['dis', 'Dispersão de KM (%)', pct(x.dis)], ['nps', 'NPS (%)', pct(x.nps)]] : [['rat', 'Rating', tem(x.rat) ? valorTxt(x.rat) : '']], comp = X.S.comp;
+    var x = p.premios, IND = p.funcao === 'MOTORISTA' ? [['dev', 'Devolução (%)', pct(x.dev)], ['rat', 'Rating', tem(x.rat) ? valorTxt(x.rat) : ''], ['dis', 'Dispersão de KM (%)', pct(x.dis)], ['nps', 'NPS (%)', pct(x.nps)]] : [['rat', 'Rating', tem(x.rat) ? valorTxt(x.rat) : ''], ['nps', 'NPS (%)', pct(x.nps)]], comp = X.S.comp;
     X.abrirModal('Remuneração de ' + X.esc(p.cod + ' - ' + p.nome),
       '<div class="campo"><label for="rmCid">Cidade (fica no cadastro do colaborador)</label><input id="rmCid" value="' + X.esc(p.cidade) + '"></div>' +
       (p.funcao === 'MOTORISTA' ? '<div class="campo"><label for="rmClu">Cluster de atendimento</label><select id="rmClu">' + ['', 'DOURADOS', 'INTERIOR'].map(function (c) { return '<option' + (R.norm(p.cluster) === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></div>' : '') +
       '<div class="campo"><label for="rmFix">Valor fixo por caixa (deixe vazio para usar o da cidade ou do tempo de casa' + (p.valorCidade || p.valorNivel ? ', hoje ' + valorTxt(p.valorCidade || p.valorNivel) : '') + ')</label><input id="rmFix" inputmode="decimal" placeholder="0,29" value="' + (p.fixo ? valorTxt(p.fixo) : '') + '"></div>' +
-      '<h3 class="px-sub">Indicadores de ' + R.nomeCompetencia(comp) + '</h3>' + (p.funcao === 'AJUDANTE' ? '<p class="conf-ajuda">Devolução e NPS do ajudante vêm do motorista com quem ele mais andou.</p>' : '') + '<div class="form-grade">' + IND.map(function (i) { return '<div class="campo c3"><label for="rmI_' + i[0] + '">' + i[1] + '</label><input id="rmI_' + i[0] + '" inputmode="decimal" value="' + i[2] + '"></div>'; }).join('') + '</div>',
+      '<h3 class="px-sub">Indicadores de ' + R.nomeCompetencia(comp) + '</h3>' + (p.funcao === 'AJUDANTE' ? '<p class="conf-ajuda">A devolução do ajudante vem do motorista com quem ele mais andou. O NPS é o das cidades onde ele atendeu.</p>' : '') + '<div class="form-grade">' + IND.map(function (i) { return '<div class="campo c3"><label for="rmI_' + i[0] + '">' + i[1] + '</label><input id="rmI_' + i[0] + '" inputmode="decimal" value="' + i[2] + '"></div>'; }).join('') + '</div>',
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="rmOk">Salvar</button>');
     X.$('#rmOk').addEventListener('click', function () {
       var t = X.$('#rmFix').value.trim(), v = numero(t), b = this;
@@ -576,7 +605,7 @@
   var CAMPOS_META = [['devMeta', 'Devolução: meta, no máximo (%)'], ['devPremio', 'Devolução: prêmio (R$)'], ['ratMeta', 'Rating: meta, no mínimo'], ['ratPremio', 'Rating: prêmio (R$)'], ['npsMeta', 'NPS: meta, no mínimo (%)'], ['npsPremio', 'NPS: prêmio (R$)'], ['disPremio', 'Dispersão de KM: prêmio (R$)']];
   function formMetas(d) {
     function campo(id, rot, v) { return '<div class="campo c3"><label for="' + id + '">' + rot + '</label><input id="' + id + '" inputmode="decimal" value="' + valorTxt(v) + '"></div>'; }
-    X.abrirModal('Metas e valores', '<p class="conf-ajuda" style="margin-top:0">O valor por caixa sai dos dias de casa, contados da admissão que está em Colaboradores. As metas e os prêmios valem na tela e no Excel. Mudar aqui recalcula todos os meses.</p>' +
+    X.abrirModal('Metas e valores', '<p class="conf-ajuda" style="margin-top:0">O valor por caixa sai dos dias de casa, contados da admissão que está em Colaboradores. As metas de devolução e rating são só de <b>' + R.nomeCompetencia(d.comp) + '</b>. O resto recalcula todos os meses.</p>' +
       Object.keys(METAS_PADRAO).map(function (f) {
         return '<h3 class="px-sub">' + (f === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + '</h3><div class="form-grade">' + ATE_NIVEL.map(function (t, i) { return campo('mt_' + f + '_n' + i, t + ': valor por caixa', d.metas[f].niveis[i]); }).join('') +
           CAMPOS_META.filter(function (c) { return METAS_PADRAO[f][c[0]] != null; }).map(function (c) { return campo('mt_' + f + '_' + c[0], c[1], d.metas[f][c[0]]); }).join('') + '</div>';
@@ -590,6 +619,7 @@
         out[f] = { niveis: [0, 1, 2, 3].map(function (i) { return ler('mt_' + f + '_n' + i, 5); }) };
         CAMPOS_META.forEach(function (c) { if (METAS_PADRAO[f][c[0]] != null) out[f][c[0]] = ler('mt_' + f + '_' + c[0], /Premio$/.test(c[0]) ? 5000 : c[0] === 'ratMeta' ? 5 : 100); });
       });
+      out.mes = { comp: d.comp }; Object.keys(METAS_PADRAO).forEach(function (f) { out.mes[f] = { devMeta: out[f].devMeta, ratMeta: out[f].ratMeta }; Object.assign(out[f], d.metas.base[f]); });
       out.recolha = { rgb: [0, 1, 2, 3].map(function (i) { return ler('mt_rgb_' + i, 50); }), freezer: [0, 1, 2, 3].map(function (i) { return ler('mt_frz_' + i, 500); }) };
       var ja = {}, txt = X.$('#mtCidades').value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean), torta = '';
       out.cidades = txt.map(function (l) {
@@ -605,41 +635,45 @@
   }
   function recarregar() { if (X.S.rem) X.S.rem.velho = true; if (X.S.tela === 'remuneracao') tela(X); }
 
-  function formImportar(soInd) {
-    var prontos = [], TIPO = { XADREZ: 'Xadrez com caixas', BONUS: 'Bônus de caixas', PAINEL: 'Planilha de Remuneração', INDICADORES: 'Indicadores', BEES: 'BEES da revenda' }, comp = X.S.comp, daRotina = {};
+  function formImportar() {
+    var prontos = [], TIPO = { XADREZ: 'Xadrez com caixas', BONUS: 'Bônus de caixas', PAINEL: 'Planilha de Remuneração', INDICADORES: 'Indicadores', BEES: 'BEES da revenda', METAS: 'Metas do mês', NPS: 'Respostas do NPS', AVAL: 'Avaliações', PLACAS: 'Outro arquivo' }, comp = X.S.comp, daRotina = {};
     X.S.dados.registros.forEach(function (r) { if (!r.excluido) daRotina[chave(r.mapa)] = 1; });
     var zona = '<label class="conf-zona"><input type="file" id="rmArqs" multiple accept=".csv,.txt,.xlsx,.xls,.xlsb,.xlsm"><span>' + X.icone('subir') + '<b>Clique para escolher</b> um ou mais arquivos</span></label><div id="rmPrevia"></div>';
-    X.abrirModal(soInd ? 'Importar rating e devolução de ' + R.nomeCompetencia(comp) : 'Importar arquivos da remuneração',
-      soInd ? '<ul class="conf-regras"><li><b>Rating</b>: Planificador Motorista Rating e Planificador Ajudante, os mesmos do ranking.</li><li><b>Devolução</b> e <b>Dispersão KM por Motorista</b>, os mesmos do ranking.</li><li><b>NPS</b>: aba IMPUT NPS da planilha de Remuneração, com o resultado de cada motorista.</li><li>Os dados vão para <b>' + R.nomeCompetencia(comp) + '</b>. Se o nome do arquivo tiver outro mês, vão para o mês do nome.</li></ul>' + zona : '<ul class="conf-regras"><li><b>Xadrez com caixas</b> (xadrez_….csv): a quantidade de caixas de cada mapa.</li><li><b>Bônus de caixas</b> (motoristas_ ou ajudantes_bonus_caixas….xlsx): o nível, o valor por caixa e o total para comparar. Os dois arquivos trazem as mesmas abas, um basta.</li>' +
-      '<li><b>Planilha de Remuneração</b>: a cidade de cada um, que vai para o cadastro onde estiver vazia, o cluster e os indicadores das abas IMPUT, que dão os prêmios. Os indicadores vão para o mês que está no nome do arquivo.</li><li><b>Arquivo do BEES da revenda</b> (09_30_Revenda Bees): já preenche as caixas de cada mapa, sem precisar do site da variável.</li></ul>' + zona,
+    X.abrirModal('Importar arquivos do mês',
+      '<ul class="conf-regras"><li>Escolha <b>todos de uma vez</b>. O site reconhece cada um pelas colunas.</li><li><b>Prêmios</b>: Planificador Motorista, Planificador Ajudante, Devolução e Dispersão KM por Motorista.</li><li><b>NPS</b>: NPS e Planificador Rating, os dois juntos. O site vê em quais cidades e PDVs cada um atendeu e calcula o NPS dele.</li><li><b>Metas</b>: Metas Dev e Metas Rating.</li>' +
+      '<li><b>Caixas</b>: BEES da revenda (09_30_Revenda Bees) ou o xadrez com caixas. <b>Nível e valor</b>: bônus de caixas.</li><li><b>Planilha de Remuneração</b> do mês anterior: cidade e cluster de cada um.</li></ul>' + zona,
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="rmEnviar" disabled>Importar</button>');
     X.$('#modal .modal-caixa').classList.add('larga');
     function resumo(a) {
+      if (a.info) return X.esc(a.info);
       if (a.erro) return '<span class="conf-erro-txt">' + X.esc(a.erro) + '</span>';
       if (a.feito) return '<span class="conf-ok-txt">' + X.esc(a.feito) + '</span>';
+      if (a.tipo === 'METAS') { var mt = a.metas[Number((a.mes || comp).slice(5))] || {}; return (mt.dev != null ? 'Devolução em ' + R.nomeCompetencia(a.mes || comp) + ': até <b>' + valorTxt(mt.dev) + '%</b>. ' : '') + (mt.rat != null ? 'Rating em ' + R.nomeCompetencia(a.mes || comp) + ': <b>' + valorTxt(mt.rat) + '</b> ou mais. ' : '') + 'As metas dos outros meses também ficam guardadas.'; }
       if (a.tipo !== 'BONUS' && a.tipo !== 'PAINEL' && a.tipo !== 'INDICADORES') { var ds = a.caixas.map(function (c) { return c.data; }).filter(Boolean).sort(), z = a.caixas.filter(function (c) { return !c.caixas && !c.devolucao && daRotina[c.mapa]; }); return X.num(a.caixas.length) + ' mapas de ' + dm(ds[0]) + ' a ' + dm(ds[ds.length - 1]) + (function (t) { return t ? '<br>Devolução: ' + X.num(t) + ' caixas, que não contam' : ''; })(a.caixas.reduce(function (s, c) { return s + (c.devolucao || 0); }, 0)) + (z.length ? '<br><b>' + z.length + ' da ROTINA com 0 caixas:</b> ' + z.map(function (c) { return c.mapa; }).join(', ') : ''); }
-      return (a.tipo === 'INDICADORES' ? '' : X.num(a.m.envio.pessoas.length) + ' pessoas') + (a.m.comp && a.tipo === 'BONUS' ? ' · mês ' + R.nomeCompetencia(a.m.comp) : '') + (a.m.envio.indicadores ? (a.tipo === 'INDICADORES' ? '' : '<br>') + 'Indicadores de ' + a.m.envio.indicadores.length + ' pessoas para <b>' + R.nomeCompetencia(a.m.comp) + '</b>' : '') + (a.m.fora.length ? '<br><b>' + a.m.fora.length + ' não entram:</b> ' + a.m.fora.map(X.esc).join('; ') : '');
+      return (a.tipo === 'INDICADORES' ? '' : X.num(a.m.envio.pessoas.length) + ' pessoas') + (a.m.comp && a.tipo === 'BONUS' ? ' · mês ' + R.nomeCompetencia(a.m.comp) : '') + (a.m.envio.indicadores ? (a.tipo === 'INDICADORES' ? '' : '<br>') + 'Indicadores de ' + a.m.envio.indicadores.length + ' pessoas para <b>' + R.nomeCompetencia(a.m.comp) + '</b>' : '') + (a.nota ? '<br>' + X.esc(a.nota) : '') + (a.m.fora.length ? '<br><b>' + a.m.fora.length + ' não entram' + (a.tipo === 'INDICADORES' ? ', não estão no cadastro' : '') + ':</b> ' + a.m.fora.map(X.esc).join('; ') : '');
     }
     function desenhar() {
-      X.$('#rmPrevia').innerHTML = '<table class="lista conf-previa"><tr><th>Arquivo</th><th>Tipo</th><th>O que tem</th></tr>' + prontos.map(function (a) { return '<tr><td>' + X.esc(a.arquivo) + '</td><td>' + (TIPO[a.tipo] || '') + '</td><td>' + resumo(a) + '</td></tr>'; }).join('') + '</table>';
-      X.$('#rmEnviar').disabled = !prontos.some(function (a) { return !a.erro && !a.feito; });
+      var outro = prontos.filter(function (a) { return a.tipo === 'INDICADORES' && a.m && a.m.comp !== comp; })[0];
+      X.$('#rmPrevia').innerHTML = (outro ? '<div class="px-alerta">Estes indicadores são de <b>' + R.nomeCompetencia(outro.m.comp) + '</b> e vão para esse mês. A tela está em ' + R.nomeCompetencia(comp) + ': para ver o resultado, troque o mês no alto.</div>' : '') + '<table class="lista conf-previa"><tr><th>Arquivo</th><th>Tipo</th><th>O que tem</th></tr>' + prontos.map(function (a) { return '<tr><td>' + X.esc(a.arquivo) + '</td><td>' + (TIPO[a.tipo] || '') + '</td><td>' + resumo(a) + '</td></tr>'; }).join('') + '</table>';
+      X.$('#rmEnviar').disabled = !prontos.some(function (a) { return !a.erro && !a.feito && !a.info; });
     }
     X.$('#rmArqs').addEventListener('change', function () {
       if (!this.files.length) return;
       X.$('#rmPrevia').innerHTML = '<div class="carregando">Lendo os arquivos…</div>';
       Promise.all(Array.prototype.slice.call(this.files).map(prepararArquivo)).then(function (l) {
-        l.forEach(function (a) { if (!a.erro) a.m = montarEnvio(a, X.S.dados.colaboradores, comp, R.hojeISO()); });
+        var mes = PL.cruzar(l, comp, X.S.dados.colaboradores, X.S.dados.registros);
+        l.forEach(function (a) { if (a.tipo === 'METAS') a.mes = mes || comp; if (!a.erro && !a.info) a.m = montarEnvio(a, X.S.dados.colaboradores, a.tipo === 'METAS' ? a.mes : comp, R.hojeISO()); });
         prontos = l; desenhar();
       });
     });
     X.$('#rmEnviar').addEventListener('click', function () {
       var b = this, erros = 0; b.disabled = true;
-      prontos.filter(function (a) { return !a.erro && !a.feito; }).reduce(function (pr, a) {
+      prontos.filter(function (a) { return !a.erro && !a.feito && !a.info; }).reduce(function (pr, a) {
         return pr.then(function () {
           X.aviso('Gravando ' + a.arquivo + '…');
           return raiz.Api.remImportar(a.m.envio).then(function (r) {
             var c = r.caixas;
-            return [c ? c.gravados + ' mapas gravados' : '', c && c.manuais ? c.manuais + ' digitados à mão não mudaram' : '', c && c.doBees ? c.doBees + ' já estavam com as caixas do BEES e não mudaram' : '', c && c.fechados ? c.fechados + ' de mês fechado não mudaram' : '', r.pessoas ? r.pessoas + ' pessoas gravadas' : '', r.indicadores ? 'indicadores de ' + r.indicadores + ' pessoas em ' + R.nomeCompetencia(a.m.comp) : '', r.cpfs ? r.cpfs + ' CPFs completados no cadastro' : '', r.cidades ? r.cidades + ' cidades completadas no cadastro' : ''].filter(Boolean).join(' · ');
+            return [c ? c.gravados + ' mapas gravados' : '', c && c.manuais ? c.manuais + ' digitados à mão não mudaram' : '', c && c.doBees ? c.doBees + ' já estavam com as caixas do BEES e não mudaram' : '', c && c.fechados ? c.fechados + ' de mês fechado não mudaram' : '', r.metas ? 'metas de ' + r.metas + ' meses gravadas' : '', r.pessoas ? r.pessoas + ' pessoas gravadas' : '', r.indicadores ? 'indicadores de ' + r.indicadores + ' pessoas em ' + R.nomeCompetencia(a.m.comp) : '', r.cpfs ? r.cpfs + ' CPFs completados no cadastro' : '', r.cidades ? r.cidades + ' cidades completadas no cadastro' : ''].filter(Boolean).join(' · ');
           }).then(function (t) { a.feito = t; }).catch(function (e) { erros++; a.erro = e.message; });
         });
       }, Promise.resolve()).then(function () { desenhar(); X.$('#modalRodape [data-fechar-modal]').textContent = 'Fechar'; X.aviso(erros ? erros + ' arquivo(s) com erro. Veja na lista.' : 'Arquivos importados.', erros ? 'erro' : 'ok'); recarregar(); });
@@ -655,8 +689,7 @@
   }
   function ligarTopo(d) {
     X.$('#rmAtu').addEventListener('click', recarregar);
-    X.$('#rmImp').addEventListener('click', function () { formImportar(false); });
-    X.$('#rmInd').addEventListener('click', function () { formImportar(true); });
+    X.$('#rmImp').addEventListener('click', formImportar);
     X.$('#rmCx').disabled = X.$('#rmExp').disabled = X.$('#rmMetas').disabled = !d;
     if (!d) return;
     X.$('#rmMetas').addEventListener('click', function () { formMetas(d); });

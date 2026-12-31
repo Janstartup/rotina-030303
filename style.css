@@ -933,3 +933,19 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .anot-form small { min-height: 16px; font-weight: 400; color: #4b5563; }
 .nota-obs.anot-g { cursor: help; } .nota-obs.anot-g.nao { color: #b91c1c; font-weight: 700; }
 .conf-tag.an-aviso { white-space: normal; border-radius: 8px; }
+/* remuneração no formato da planilha */
+.pl-wrap { max-height: 72vh; }
+#plN { max-width: none; margin: 0; align-self: center; white-space: nowrap; }
+.pl-topo .acoes { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.pl { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.pl th, .pl td { border-right: 1px solid #d5d9e2; border-bottom: 1px solid #d5d9e2; padding: 4px 6px; text-align: center; white-space: nowrap; background: #fff; }
+.pl thead { position: sticky; top: 0; z-index: 3; }
+.pl thead th { font-size: 11px; white-space: normal; min-width: 74px; }
+.pl .pl-bl { background: #548235; color: #fff; } .pl .pl-bl small { display: block; font-weight: 400; }
+.pl .pl-az { background: #1f3864; color: #fff; } .pl .pl-am { background: #ff0; } .pl .pl-vd { background: #92d050; } .pl .pl-vm { background: #f00; color: #fff; }
+.pl .pl-c-nome { text-align: left; position: sticky; left: 0; z-index: 2; font-weight: 600; }
+.pl .pl-c-gan, .pl .pl-c-rec, .pl .pl-c-tot { background: #e2f0d9; } .pl .pl-c-tot { font-weight: 700; } .pl .pl-c-cx { color: #c00000; }
+.pl .pl-c-pDev, .pl .pl-c-pRat, .pl .pl-c-pDis, .pl .pl-c-pNps { background: #fbe5d6; }
+.pl input, .pl select { font: 12px var(--fonte); width: 74px; padding: 4px; border: 1px solid #c3c9d6; border-radius: 5px; background: #fff; text-align: center; }
+.pl select, .pl .pl-i-cid { width: 130px; } .pl .pl-i-justificativa { width: 230px; text-align: left; } .pl .mudou { background: #fff7cc; border-color: #d9a400; }
+.pl tfoot td { position: sticky; bottom: 0; font-weight: 700; background: #eef1f7; z-index: 2; }
