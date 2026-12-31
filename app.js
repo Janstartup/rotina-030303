@@ -460,6 +460,26 @@
       aviso((l.length > 1 ? 'Pedidos ' : 'Pedido ') + l.map(function (x) { return x.protocolo; }).join(' e ') + ': ' + (CHAT_STATUS[r.status] || r.status) + '.', 'ok');
     }).catch(function (e) { S.gravando--; l.forEach(function (x, i) { Object.assign(x, era[i]); }); redesenharPedidos(); falhou(e); });
   }
+  // o servidor viu que o mapa gravado atende (ou deixou de atender) pedidos: a Central e os avisos mudam na hora
+  Api.aoMudarCentral = function (c) {
+    (c.mudou || []).forEach(function (m) {
+      var p = S.chat && S.chat.itens.filter(function (x) { return x.protocolo === m.protocolo; })[0];
+      if (p) { p.status = m.status; p.obs = m.obs; p.tratadoPor = m.tratadoPor; p.tratadoEm = m.tratadoEm; }
+    });
+    function nomes(l) { return l.map(function (x) { return x.nome ? R.primeirosNomes(R.norm(x.nome)) : x.protocolo; }).filter(function (n, i, a) { return a.indexOf(n) === i; }).join(', '); }
+    var ok = (c.mudou || []).filter(function (x) { return x.status === 'RESOLVIDO'; }), volta = (c.mudou || []).filter(function (x) { return x.status === 'PENDENTE'; }), t = [];
+    if (ok.length) t.push('Central: ' + (ok.length > 1 ? ok.length + ' pedidos resolvidos' : 'pedido resolvido') + ' (' + nomes(ok) + ').');
+    if (volta.length) t.push('Central: pedido reaberto (' + nomes(volta) + ').');
+    (c.abertos || []).slice(0, 3).forEach(function (x) { t.push('Pedido de ' + nomes([x]) + ' continua aberto: ' + x.falta + '.'); });
+    if (c.erro) t.push('Os pedidos da Central não puderam ser conferidos agora.');
+    if (!t.length) return;
+    setTimeout(function () { // depois da mensagem de quem gravou
+      if ((c.mudou || []).length) redesenharPedidos();
+      var el = $('#aviso'), era = el.hidden ? '' : el.textContent + ' ', ruim = /\berro\b/.test(el.className) && era;
+      aviso(era + t.join(' '), ruim ? 'erro' : 'ok');
+      clearTimeout(tAviso); tAviso = setTimeout(function () { el.hidden = true; }, 7000);
+    }, 400);
+  };
   // o mapa ficou resolvido: fecha na Central os pedidos dessa pessoa para ele
   function fecharPedidosDoMapa(r, pes) {
     if (obsStatus(r).st !== 'OK') return Promise.resolve();

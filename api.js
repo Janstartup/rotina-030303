@@ -496,7 +496,10 @@
         if (j.sessaoExpirada) apagar(CHAVE_SESSAO, sessionStorage);
         throw new Error(j.erro || 'Erro no servidor');
       }
-      return j.dados;
+      // o lançamento já resolveu (ou reabriu) pedidos da Central: avisa a tela, seja qual for a que gravou
+      var d = j.dados, c = d && (d._central || (d[0] && d[0]._central));
+      if (c) { delete d._central; if (d[0]) delete d[0]._central; if (Api.aoMudarCentral) try { Api.aoMudarCentral(c); } catch (e) { /* o que foi gravado vale */ } }
+      return d;
     });
   }
   var planilha = {
