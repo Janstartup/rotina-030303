@@ -1036,12 +1036,34 @@
       });
     });
   }
+  function inativo(status) { return /^INATIV/.test(R.norm(status)); }
+  // Regra do usuário: quem foi de ajudante a motorista aparece uma vez só, como motorista. Devolve o cadastro que vale para a pessoa.
+  // Junta com o mesmo código e nome; com código diferente, só quando o outro cadastro já está inativo e o nome é igual.
+  function pessoaAtual(p) {
+    var X = S.cad.pes = S.cad.pes || { cod: {}, nome: {}, feito: {} };
+    if (!X.pronto) {
+      X.pronto = true;
+      S.cad.lista.forEach(function (c) {
+        if (c.funcao === 'PUXADOR') return;
+        (X.cod[c.cod] = X.cod[c.cod] || []).push(c); (X.nome[c.nome] = X.nome[c.nome] || []).push(c);
+      });
+    }
+    var n = R.norm(p.nome), ch = p.funcao + '|' + p.cod + '|' + n;
+    if (X.feito[ch] !== undefined) return X.feito[ch];
+    function comSlot(x) { return { cod: x.cod, nome: x.nome, slot: x.funcao === 'MOTORISTA' ? 'mot' : 'aj' }; }
+    function melhor(l) { return l.filter(function (c) { return c.funcao === 'MOTORISTA'; })[0] || l[0]; }
+    function ativo(c) { return !inativo(c.status); }
+    var l = (X.cod[Number(p.cod)] || []).filter(function (c) { return R.mesmaPessoa(comSlot(c), comSlot(p)); });
+    var fora = !l.some(ativo) && n.split(' ').length > 2 ? (X.nome[n] || []).filter(ativo) : [];
+    return X.feito[ch] = melhor(l.filter(ativo)) || (l.length ? melhor(fora) : null) || melhor(l) || null;
+  }
   function recalcular() {
     S.cad = R.montarCadastro(S.dados.colaboradores);
     nomesDoCadastro(S.dados.registros); nomesDoCadastro(S.dados.xadrez);
     S.dv = R.divergencias(S.dados.registros, S.cad, S.dados.xadrez);
     var mot = [], aj = [];
     S.cad.lista.forEach(function (c) {
+      if (inativo(c.status)) return;
       var o = '<option value="' + esc(c.nome) + '" label="' + c.cod + ' · ' + esc(c.funcao.toLowerCase()) + '">';
       if (c.funcao === 'MOTORISTA') mot.push(o); else aj.push(o);
     });
@@ -3184,14 +3206,21 @@
     regs.forEach(function (r) {
       R.equipe(r).forEach(function (p) {
         if (p.cod == null) return;
-        var f = p.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE';
+        var f = p.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE', a = p.nome && pessoaAtual({ cod: p.cod, nome: p.nome, funcao: f });
+        if (a) { cont[a.funcao + '|' + a.cod] = (cont[a.funcao + '|' + a.cod] || 0) + 1; return; }
         cont[f + '|' + p.cod] = (cont[f + '|' + p.cod] || 0) + 1;
       });
     });
     // cadastro associado (o do RH) não tem linha própria: aparece junto do que vale na distribuição
     var lista = S.dados.colaboradores.filter(function (c) { return !principalDe(c); });
     function mapasDe(c) { return [c].concat(ligadosDe(c)).reduce(function (t, x) { return t + (cont[chaveColab(x)] || 0); }, 0); }
-    if (S.colabFuncao) lista = lista.filter(function (c) { return R.norm(c.funcao) === S.colabFuncao; });
+    var soInat = S.colabFuncao === 'INATIVO';
+    lista = lista.filter(function (c) {
+      if (inativo(c.status) || soInat) return soInat && inativo(c.status);
+      var a = R.norm(c.funcao) === 'AJUDANTE' && pessoaAtual({ cod: c.cod, nome: c.nome, funcao: 'AJUDANTE' }); // virou motorista: fica só a linha de motorista
+      return !a || a.funcao !== 'MOTORISTA';
+    });
+    if (S.colabFuncao && !soInat) lista = lista.filter(function (c) { return R.norm(c.funcao) === S.colabFuncao; });
     if (S.colabBusca) { var t = R.norm(S.colabBusca); lista = lista.filter(function (c) { return [c].concat(ligadosDe(c)).some(function (x) { return (x.cod + ' ' + R.norm(x.nome)).indexOf(t) >= 0; }); }); }
     lista.sort(function (a, b) {
       if (S.colabOrdem === 'cod') return a.cod - b.cod;
@@ -3203,7 +3232,7 @@
     if (S.colabPagina > pags) S.colabPagina = pags;
     var pag = lista.slice((S.colabPagina - 1) * porPag, S.colabPagina * porPag);
     $('#conteudo').innerHTML = '<div class="pagina">' +
-      '<div class="ferr-simples"><div class="chips">' + [['', 'Todos'], ['MOTORISTA', 'Motoristas'], ['AJUDANTE', 'Ajudantes'], ['PUXADOR', 'Puxadores']].map(function (f) {
+      '<div class="ferr-simples"><div class="chips">' + [['', 'Todos'], ['MOTORISTA', 'Motoristas'], ['AJUDANTE', 'Ajudantes'], ['PUXADOR', 'Puxadores'], ['INATIVO', 'Inativos']].map(function (f) {
         return '<button class="chip' + (S.colabFuncao === f[0] ? ' ativo' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>';
       }).join('') + '</div>' +
       '<div class="acoes"><label class="busca">' + icone('lupa') + '<input id="cBusca" placeholder="Código ou nome" value="' + esc(S.colabBusca) + '"></label>' +
@@ -3301,7 +3330,7 @@
   // inclusão rápida: marca a função, código, nome e Enter; as funções ficam marcadas para o próximo
   var FUNCOES = [['MOTORISTA', 'Motorista'], ['AJUDANTE', 'Ajudante'], ['PUXADOR', 'Puxador']];
   function htmlCadastroRapido() {
-    var f0 = S.cadFuncoes || [S.colabFuncao || 'MOTORISTA'];
+    var f0 = S.cadFuncoes || [S.colabFuncao && S.colabFuncao !== 'INATIVO' ? S.colabFuncao : 'MOTORISTA'];
     return '<form class="cad-rapido" id="crForm" autocomplete="off"><div class="funcoes">' +
       FUNCOES.map(function (f) { var m = f0.indexOf(f[0]) >= 0; return '<div class="funcao' + (m ? ' marcada' : '') + '"><label><input type="checkbox" data-crf="' + f[0] + '"' + (m ? ' checked' : '') + '>' + f[1] + '</label></div>'; }).join('') + '</div>' +
       '<div class="campo"><label for="crCod">Código</label><input id="crCod" inputmode="numeric"></div>' +
@@ -5267,7 +5296,7 @@
   }
   // o mesmo formulário para editar quem está no PAINEL e para incluir quem ainda não está (p sem linha)
   function formCadastroPux(p, d) {
-    var novo = !p.linha, cad = novo ? S.dados.colaboradores.filter(function (c) { return !principalDe(c); }).sort(function (a, b) { return a.nome < b.nome ? -1 : 1; }) : [], quem = novo ? colabDoPux(p.nome) : null;
+    var novo = !p.linha, cad = novo ? S.dados.colaboradores.filter(function (c) { return !principalDe(c) && !inativo(c.status); }).sort(function (a, b) { return a.nome < b.nome ? -1 : 1; }) : [], quem = novo ? colabDoPux(p.nome) : null;
     var nomes = d.semCadastro.map(function (x) { return x.nome; }); if (novo && p.nome && nomes.indexOf(p.nome) < 0) nomes.push(p.nome);
     abrirModal(novo ? 'Incluir puxador' : 'Editar puxador', '<div id="errosForm"></div>' + (novo ? '' : '<p><b>' + esc(p.nome) + '</b><br><small>O nome não muda aqui, porque precisa ser igual ao do formulário dos puxadores.</small></p>') + '<div class="form-grade">' +
       (novo ? '<div class="campo c6"><label>Quem é (código ou nome do cadastro) *</label><input id="pcQuem" list="dlQuemPux" autocomplete="off" value="' + (quem ? esc(nomeColab(quem)) : '') + '"><datalist id="dlQuemPux">' + cad.map(function (c) { return '<option value="' + esc(nomeColab(c)) + '">'; }).join('') + '</datalist><small id="pcInfo"></small></div>' +
@@ -5360,12 +5389,15 @@
   // CONSULTA INDIVIDUAL: tudo de um só colaborador, pelo código
   // =====================================================================
   var IN = window.Individual;
-  function pessoasDoTermo(termo) { // cadastro + quem só aparece nos mapas; código existe para motorista e para ajudante
+  function pessoasDoTermo(termo, inativos) { // inativos: true devolve só eles. Cadastro + quem só aparece nos mapas; código existe para motorista e para ajudante
     var t = R.norm(termo), cod = /^\d+$/.test(t) ? Number(t) : null, out = [];
     if (!t || (cod == null && t.length < 3)) return out;
     function add(c, n, f, st) {
       if (cod != null ? Number(c) !== cod : c == null || !t.split(' ').every(function (p) { return R.norm(n).split(' ').some(function (x) { return x.indexOf(p) === 0; }); })) return;
-      if (!out.some(function (o) { return o.funcao === f && Number(o.cod) === Number(c); })) out.push({ cod: Number(c), nome: R.norm(n), funcao: f, status: st || 'Fora do cadastro' });
+      var a = pessoaAtual({ cod: Number(c), nome: n, funcao: f });
+      if (a) { c = a.cod; n = a.nome; f = a.funcao; st = a.status; }
+      if (inativo(st) !== !!inativos) return;
+      if (!out.some(function (o) { return Number(o.cod) === Number(c) && (o.funcao === f || (!a && R.mesmaPessoa({ slot: o.funcao === 'MOTORISTA' ? 'mot' : 'aj', cod: o.cod, nome: o.nome }, { slot: f === 'MOTORISTA' ? 'mot' : 'aj', cod: Number(c), nome: n }))); })) out.push({ cod: Number(c), nome: R.norm(n), funcao: f, status: st || 'Fora do cadastro' });
     }
     S.dados.colaboradores.forEach(function (c) { if (R.norm(c.funcao) !== 'PUXADOR') add(c.cod, c.nome, R.norm(c.funcao), c.status); });
     S.dados.registros.forEach(function (r) { if (!r.excluido) R.equipe(r).forEach(function (p) { if (p.cod != null && p.nome) add(p.cod, p.nome, p.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE'); }); });
@@ -5461,9 +5493,9 @@
   }
   function mapasDaCidade(I) { return I.cid ? I.mapas.filter(function (x) { return casaCidade(x.cidade, I.cid); }) : I.mapas; }
   // digitou uma cidade no campo de busca: quem atendeu no período
-  function corpoCidade(I, fora) {
+  function corpoCidade(I, fora, quieto) { // quieto: já achou gente, então procura as cidades sem avisar na tela
     var ix = lerCidades(I), erro = erroCidades(I);
-    if (!ix) return '<div class="bloco" id="iCidRes"><p>' + (erro ? esc(erro) : 'Procurando "' + esc(I.termo) + '" nas cidades da matriz…') + '</p></div>';
+    if (!ix) return '<div class="bloco" id="iCidRes"' + (quieto ? ' hidden' : '') + '><p>' + (erro ? esc(erro) : 'Procurando "' + esc(I.termo) + '" nas cidades da matriz…') + '</p></div>';
     var gente = {}, l = (fora ? I.regs : S.dados.registros).filter(function (r) { return !r.excluido && r.data >= I.de && r.data <= I.ate; })
       .map(function (r) { return { r: r, cidade: cidadeDoMapa(ix, r.mapa) }; }).filter(function (x) { return x.cidade && casaCidade(x.cidade, I.termo); })
       .sort(function (a, b) { return a.r.data < b.r.data ? -1 : a.r.data > b.r.data ? 1 : 0; });
@@ -5471,7 +5503,9 @@
     l.forEach(function (x) {
       R.equipe(x.r).forEach(function (q) {
         if (q.cod == null) return;
-        var f = q.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE', k = f + '|' + q.cod;
+        var f = q.slot.indexOf('mot') === 0 ? 'MOTORISTA' : 'AJUDANTE', a = q.nome && pessoaAtual({ cod: q.cod, nome: q.nome, funcao: f }), k;
+        if (a) { if (inativo(a.status)) return; f = a.funcao; }
+        q = { cod: a ? a.cod : q.cod, nome: a ? a.nome : q.nome }; k = f + '|' + q.cod;
         (gente[k] = gente[k] || { cod: q.cod, nome: q.nome, funcao: f, n: 0 }).n++;
       });
     });
@@ -5490,9 +5524,12 @@
     // quem foi consultado antes: o primeiro é o atual (código se repete, por isso guarda a função também)
     var hist = S.indHist || [];
     function chavePes(p) { return p.funcao + '|' + p.cod; }
-    if (I.pes) hist = [I.pes].concat(hist.filter(function (p) { return chavePes(p) !== chavePes(I.pes); })).slice(0, 7);
+    function certa(p) { var a = pessoaAtual(p); return a ? { cod: a.cod, nome: a.nome, funcao: a.funcao, status: a.status } : p; } // era ajudante e virou motorista
+    if (I.pes) I.pes = certa(I.pes);
+    hist = hist.map(certa).filter(function (p, i, l) { return !inativo(p.status) && l.map(chavePes).indexOf(chavePes(p)) === i; });
+    if (I.pes && !inativo(I.pes.status)) hist = [I.pes].concat(hist.filter(function (p) { return chavePes(p) !== chavePes(I.pes); })).slice(0, 7);
     S.indHist = hist;
-    var antes = I.pes ? hist.slice(1) : hist.slice(0, 6);
+    var antes = I.pes && !inativo(I.pes.status) ? hist.slice(1) : hist.slice(0, 6);
     var fora = I.de < per.de || I.ate > per.ate;
     if ((I.pes || I.termo) && fora && I.chave !== I.de + I.ate) { // período fora do mês aberto: busca no servidor
       I.chave = I.de + I.ate; I.regs = null; I.erro = '';
@@ -5502,14 +5539,16 @@
         nomesDoCadastro(d.registros); I.regs = d.registros; analisarInd();
       }).catch(function (e) { if (I.chave === ch) I.erro = e.message; }).then(function () { if (S.tela === 'individual' && I.chave === ch) telaIndividual(); });
     }
-    var achados = I.pes ? [] : pessoasDoTermo(I.termo), corpo, daCid = '';
+    var achados = I.pes ? [] : pessoasDoTermo(I.termo), saiu = I.pes || achados.length ? [] : pessoasDoTermo(I.termo, true), corpo, daCid = '';
     if (!I.pes) {
-      if (R.norm(I.termo).length > 2 && !/\d/.test(I.termo)) daCid = fora && !I.regs ? '<div class="carregando">' + (I.erro ? esc(I.erro) : 'Buscando os mapas…') + '</div>' : corpoCidade(I, fora);
+      if (R.norm(I.termo).length > 2 && !/\d/.test(I.termo)) daCid = fora && !I.regs ? '<div class="carregando">' + (I.erro ? esc(I.erro) : 'Buscando os mapas…') + '</div>' : corpoCidade(I, fora, achados.length || saiu.length);
       corpo = daCid && !achados.length ? daCid : !I.termo ? '<div class="bloco"><p>Digite o código do motorista ou do ajudante para ver os mapas, as cidades, o desempenho, as solicitações e as pendências dele. Ou digite uma cidade para ver quem atendeu.</p></div>' :
         achados.length ? '<div class="bloco"><h3>Quem você quer ver?</h3><div class="ind-achados">' + achados.slice(0, 30).map(function (p, i) {
           return '<button class="btn" data-pes="' + i + '"><b>' + p.cod + '</b> ' + esc(p.nome) + ' · ' + (p.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + '</button>';
         }).join('') + '</div></div>' : '<div class="bloco"><p>Não achei "' + esc(I.termo) + '" no cadastro, nos mapas nem nas cidades da matriz deste período.</p></div>';
       if (achados.length) corpo += daCid;
+      if (saiu.length) corpo = '<div class="bloco"><p>' + (saiu.length === 1 ? 'Este colaborador está inativo no cadastro. ' : 'Estes colaboradores estão inativos no cadastro. ') + 'Se ainda trabalha, mude a situação em Colaboradores, na lista Inativos.</p><div class="ind-achados">' + saiu.slice(0, 10).map(function (p, i) {
+        return '<button class="btn" data-inat="' + i + '"><b>' + p.cod + '</b> ' + esc(p.nome) + ' · ver os mapas antigos</button>'; }).join('') + '</div></div>' + daCid;
     } else corpo = fora && I.erro ? '<div class="conf-erro">' + esc(I.erro) + '</div>' : fora && !I.regs ? '<div class="carregando">Buscando os mapas…</div>' : corpoIndividual(I, fora);
     $('#conteudo').innerHTML = '<div class="pagina"><div class="ferr-simples"><h2 style="margin:0;font-size:18px">Consulta individual</h2></div>' +
       '<div class="ind-linha"><form class="ind-form" id="iForm" autocomplete="off"><label>Código, nome ou cidade<input id="iTermo" value="' + esc(I.termo) + '"></label>' +
@@ -5520,6 +5559,7 @@
         return '<button type="button" class="btn pequeno' + (i ? '' : ' principal') + '" data-antes="' + i + '" title="' + esc(p.nome) + ' · ' + (p.funcao === 'MOTORISTA' ? 'Motorista' : 'Ajudante') + '">' + (i ? '' : '← Voltar para ') + p.cod + ' ' + esc(R.primeirosNomes(p.nome)) + '</button>';
       }).join('') + '</div>' : '') + corpo + '</div>';
     $$('[data-antes]').forEach(function (b) { b.addEventListener('click', function () { var p = antes[+b.dataset.antes]; I.termo = String(p.cod); I.pes = p; I.cid = ''; telaIndividual(); window.scrollTo(0, 0); }); });
+    $$('[data-inat]').forEach(function (b) { b.addEventListener('click', function () { escolher(saiu[+b.dataset.inat]); }); });
     function escolher(p) { I.pes = p; I.cid = ''; telaIndividual(); }
     $('#iMapaForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
