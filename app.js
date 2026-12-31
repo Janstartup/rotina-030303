@@ -448,14 +448,53 @@
     var k = chave(p);
     return !k || status === 'PENDENTE' || status === 'RECUSADO' ? [] : S.chat.itens.filter(function (x) { return x !== p && x.status === 'PENDENTE' && chave(x) === k; });
   }
+  // ---------- "Ver o que foi feito": como o mapa do pedido ficou na planilha, quem fez e quando ----------
+  function marcarFeito(p) { S.feitos = [p.protocolo].concat((S.feitos || []).filter(function (x) { return x !== p.protocolo; })); }
+  function foiFeito(p) { return p.status !== 'PENDENTE' && p.status !== 'RECUSADO'; }
+  function botaoFeito(p) {
+    var on = !!(S.pedVer || {})[p.protocolo];
+    return '<button type="button" class="btn pequeno" data-ped-ver="' + esc(p.protocolo) + '" aria-expanded="' + on + '">' + (on ? 'Esconder o que foi feito' : 'Ver o que foi feito') + '</button>';
+  }
+  function painelFeito(p) {
+    if (!(S.pedVer || {})[p.protocolo]) return '';
+    function quando(t) { t = String(t || ''); return t ? ' em ' + R.dataBR(t.slice(0, 10)) + ' às ' + t.slice(11, 16) : ''; }
+    function pes(x) { return x.length ? x.map(function (q) { return (q.cod != null && q.cod !== '' ? '<b>' + esc(q.cod) + '</b> - ' : '') + esc(q.nome || 'sem nome'); }).join('<br>') : '—'; }
+    var ms = (p.mapas && p.mapas.length ? p.mapas : [String(p.mapa || '').replace(/\D/g, '')]).filter(Boolean);
+    var h = '<p><b>Pedido:</b> ' + esc((CHAT_STATUS[p.status] || p.status).replace(/^[A-Z](?=[a-z])/, function (c) { return c.toLowerCase(); })) + (p.tratadoPor ? ' por ' + esc(p.tratadoPor) + quando(p.tratadoEm) : '') + (p.obs ? '. ' + esc(p.obs) : '') + '.</p>';
+    ms.forEach(function (m) {
+      var l = linhasDoMapa(m, true);
+      l.forEach(function (r) {
+        var eq = R.equipe(r);
+        h += '<table class="compara"><tr><th colspan="2">Mapa ' + esc(r.mapa) + ' na planilha' + (R.segundaEquipe(r) ? ' (2ª equipe)' : '') + '</th></tr>' +
+          '<tr><td>Data</td><td>' + R.dataBR(r.data) + '</td></tr><tr><td>Placa</td><td>' + esc(r.placa || '—') + '</td></tr>' +
+          '<tr><td>Motorista</td><td>' + pes(eq.filter(function (q) { return q.slot.indexOf('mot') === 0; })) + '</td></tr>' +
+          '<tr><td>Ajudantes</td><td>' + pes(R.ajudantes(r)) + '</td></tr>' +
+          '<tr><td>PROMAX</td><td>' + (r.promax === 'OK' ? 'OK' : 'Pendente') + '</td></tr>' +
+          (r.obs ? '<tr><td>OBS</td><td>' + esc(r.obs) + '</td></tr>' : '') +
+          '<tr><td>Linha criada</td><td>' + esc(r.criado_por || '—') + quando(r.criado_em) + '</td></tr>' +
+          (r.alterado_em && r.alterado_em !== r.criado_em ? '<tr><td>Última mudança</td><td>' + esc(r.alterado_por || '—') + quando(r.alterado_em) + '</td></tr>' : '') + '</table>';
+      });
+      if (!l.length) h += '<p>O mapa ' + esc(m) + (S.plan && S.plan.lendo ? ': procurando nos outros meses…' : ' não está na planilha.') + '</p>';
+      var hist = (S.dados.auditoria || []).filter(function (a) { return new RegExp('^Mapa ' + m + '(\\D|$)').test(a.alvo || ''); }).slice(-4).reverse();
+      if (hist.length) h += '<div class="hist"><b>O que mudou no mapa ' + esc(m) + '</b>' + hist.map(function (a) { return '<div>' + esc(a.usuario) + quando(a.quando) + '<br>' + esc(a.detalhe) + '</div>'; }).join('') + '</div>';
+    });
+    return '<div class="ped-feito">' + h + '</div>';
+  }
+  // depois de salvar o formulário aberto pela Central, volta para ela já mostrando como ficou
+  function voltarCentral(p) {
+    if (S.daCentral !== p.protocolo) return;
+    S.daCentral = ''; S.pedVer = {}; S.pedVer[p.protocolo] = true;
+    setTimeout(function () { if ($('#modal').hidden) abrirCentralChat(); }, 0);
+  }
   // a tela muda na hora; se a planilha não gravar, volta como estava
   function mudarStatusPedido(p, status, obs) {
     var l = [p].concat(pedidosIguais(p, status)), era = l.map(function (x) { return { status: x.status, tratadoPor: x.tratadoPor, tratadoEm: x.tratadoEm }; });
     l.forEach(function (x) { x.status = status; });
+    if (foiFeito(p)) marcarFeito(p);
     S.gravando = (S.gravando || 0) + 1; redesenharPedidos();
     return Api.statusChat(p.protocolo, status, obs || '').then(function (r) {
       S.gravando--; S.recarregar = true;
-      l.forEach(function (x) { x.status = r.status; x.tratadoPor = r.tratadoPor; x.tratadoEm = r.tratadoEm; });
+      l.forEach(function (x) { x.status = r.status; x.tratadoPor = r.tratadoPor; x.tratadoEm = r.tratadoEm; if (obs) x.obs = obs; });
       redesenharPedidos();
       aviso((l.length > 1 ? 'Pedidos ' : 'Pedido ') + l.map(function (x) { return x.protocolo; }).join(' e ') + ': ' + (CHAT_STATUS[r.status] || r.status) + '.', 'ok');
     }).catch(function (e) { S.gravando--; l.forEach(function (x, i) { Object.assign(x, era[i]); }); redesenharPedidos(); falhou(e); });
@@ -464,7 +503,7 @@
   Api.aoMudarCentral = function (c) {
     (c.mudou || []).forEach(function (m) {
       var p = S.chat && S.chat.itens.filter(function (x) { return x.protocolo === m.protocolo; })[0];
-      if (p) { p.status = m.status; p.obs = m.obs; p.tratadoPor = m.tratadoPor; p.tratadoEm = m.tratadoEm; }
+      if (p) { p.status = m.status; p.obs = m.obs; p.tratadoPor = m.tratadoPor; p.tratadoEm = m.tratadoEm; if (foiFeito(p)) marcarFeito(p); }
     });
     function nomes(l) { return l.map(function (x) { return x.nome ? R.primeirosNomes(R.norm(x.nome)) : x.protocolo; }).filter(function (n, i, a) { return a.indexOf(n) === i; }).join(', '); }
     var ok = (c.mudou || []).filter(function (x) { return x.status === 'RESOLVIDO'; }), volta = (c.mudou || []).filter(function (x) { return x.status === 'PENDENTE'; }), t = [];
@@ -536,6 +575,7 @@
       (ed ? '<div class="pedido-acoes">' + (p.naoFez ? '<button class="btn pequeno principal" data-ped-tirar="' + esc(p.protocolo) + '">Tirar do mapa</button> ' : (eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') +
         (linhas.length && !naGaveta && podeEditar(linhas[0].data) ? '<button class="btn pequeno" data-ped-editar="' + esc(p.protocolo) + '">Editar linha</button> ' : '') +
         (outraEquipe ? '<button class="btn pequeno" data-ped-segunda="' + esc(p.protocolo) + '" title="Mantém a equipe que já está no mapa e inclui esta em outra linha">Incluir como 2ª equipe</button> ' : '') + botoes + '</div>' : '') +
+      (!naGaveta && foiFeito(p) ? '<div class="pedido-acoes">' + botaoFeito(p) + '</div>' + painelFeito(p) : '') +
       '</div>';
   }
   // "não fiz este mapa": tira só essa pessoa da linha
@@ -551,16 +591,22 @@
     if (dele.slot === 'mot') {
       var b = p.base && p.base.mot && !R.mesmaPessoa({ slot: 'aj', cod: p.base.mot.cod, nome: p.base.mot.nome }, eu) ? p.base.mot : { cod: null, nome: '' };
       novo.mot_cod = b.cod; novo.mot_nome = b.nome;
-      abrirFormRegistro(novo, null, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Motorista trocado: não fez o mapa'); });
+      abrirFormRegistro(novo, null, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Motorista trocado: não fez o mapa'); voltarCentral(p); });
       return;
     }
     novo[dele.slot + '_cod'] = null; novo[dele.slot + '_nome'] = '';
     confirmar('Tirar ' + dele.nome + ' do mapa ' + r.mapa + ' de ' + R.dataBR(r.data) + '?', 'Tirar do mapa').then(function (ok) {
       if (!ok) return;
-      salvarRegistro(novo, 'Nome retirado do mapa.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Nome retirado do mapa ' + r.mapa); });
+      salvarRegistro(novo, 'Nome retirado do mapa.').then(function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Nome retirado do mapa ' + r.mapa); voltarCentral(p); });
     });
   }
   function ligarPedidos(raiz, r0) {
+    $$('[data-ped-ver]', raiz).forEach(function (b) {
+      b.addEventListener('click', function () { var k = b.dataset.pedVer; S.pedVer = S.pedVer || {}; S.pedVer[k] = !S.pedVer[k]; redesenharPedidos(); });
+    });
+    $$('[data-ped-usar],[data-ped-editar],[data-ped-segunda],[data-ped-tirar]', raiz).forEach(function (b) {
+      b.addEventListener('click', function () { S.daCentral = raiz.id === 'chatLista' ? b.dataset.pedUsar || b.dataset.pedEditar || b.dataset.pedSegunda || b.dataset.pedTirar : ''; });
+    });
     $$('[data-ped-nome]', raiz).forEach(function (b) {
       b.addEventListener('click', function () {
         var x = b.dataset.pedNome.split('|'), T = S.pedEsc = S.pedEsc || {}, e = T[x[0]] = T[x[0]] || {}, k = x[1], p = pedidoDe(x[0]);
@@ -594,6 +640,7 @@
       b.addEventListener('click', function () { var p = pedidoDe(b.dataset.pedEditar), r = p && registroDoPedido(p); if (r) abrirFormRegistro(r, null, function (s) {
         // fecha o pedido se a linha ficou OK ou se quem pediu entrou na equipe agora
         if (p.status === 'PENDENTE' && (obsStatus(s).st === 'OK' || (!p.naoFez && !estaNaLinha(r, p.nome) && estaNaLinha(s, p.nome)))) mudarStatusPedido(p, 'RESOLVIDO', 'Linha corrigida e resolvida no site');
+        voltarCentral(p);
       }); });
     });
     $$('[data-ped-segunda]', raiz).forEach(function (b) {
@@ -601,7 +648,7 @@
         var p = pedidoDe(b.dataset.pedSegunda), r = p && registroDoMapa(p.mapa, true); if (!r || mesFechado(r)) return;
         var eq = equipeDoPedido(p), pre = {};
         ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k] && !eq[k].daBase) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
-        novaSegundaEquipe(r, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Incluído como 2ª equipe do mapa'); });
+        novaSegundaEquipe(r, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Incluído como 2ª equipe do mapa'); voltarCentral(p); });
       });
     });
   }
@@ -650,7 +697,7 @@
       var semCod = R.equipe(novo).some(function (x) { return x.cod == null; });
       if (semCod) aviso('Não achei o código de alguém da equipe no cadastro. Complete e salve.', 'erro');
       if (semCod || R.validarRegistro(novo, S.cad).length) { // falta algo (ex.: placa): abre para completar em vez de só dar erro
-        abrirFormRegistro(novo, { _placa: p.placa }, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); });
+        abrirFormRegistro(novo, { _placa: p.placa }, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe aplicada pelo site da ROTINA'); voltarCentral(p); });
         return;
       }
       var c = S.conf && S.conf.dados ? CF.compararPromax(novo, lancIndice().promax) : null;
@@ -659,7 +706,7 @@
     } else { // mapa não está na rotina: abre o formulário já preenchido
       var pre = { mapa: String(p.mapa || '').replace(/\D/g, ''), data: (p.base && p.base.data) || eq._data || R.brParaISO(p.dataMapa) || R.brParaISO(p.data), _data: (p.base && p.base.data) ? 'Data: ' + p.base.dataDe : p.dataMapa ? 'Data do pedido, confira' : 'Dia do pedido, confira a data do mapa', placa: eq._placa || '', _placa: p.placa || (p.base && p.base.placa) };
       ['mot', 'mot2', 'aj1', 'aj2', 'aj3'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
-      abrirFormRegistro(null, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Linha criada pelo site da ROTINA'); });
+      abrirFormRegistro(null, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Linha criada pelo site da ROTINA'); voltarCentral(p); });
     }
   }
 
@@ -674,11 +721,11 @@
     function osIguais(x) { iguais.forEach(function (i) { Object.assign(i, x); }); }
     osIguais({ status: status });
     S.gravando = (S.gravando || 0) + 1;
-    trocarNaTela(novo); p.status = status; redesenharPedidos(); aviso('Mapa ' + novo.mapa + ': aplicado. Gravando na planilha…', 'ok');
+    trocarNaTela(novo); p.status = status; marcarFeito(p); redesenharPedidos(); aviso('Mapa ' + novo.mapa + ': aplicado. Gravando na planilha…', 'ok');
     return Api.salvarRegistro(novo, { protocolo: p.protocolo, status: status, obs: obs }).then(function (salvo) {
       var st = salvo._pedido, falha = salvo._pedidoErro; delete salvo._pedido; delete salvo._pedidoErro;
       S.gravando--; S.recarregar = true; trocarNaTela(salvo);
-      if (st) { p.tratadoPor = st.tratadoPor; p.tratadoEm = st.tratadoEm; osIguais({ tratadoPor: st.tratadoPor, tratadoEm: st.tratadoEm }); } else { p.status = era.status; osIguais({ status: 'PENDENTE' }); }
+      if (st) { p.tratadoPor = st.tratadoPor; p.tratadoEm = st.tratadoEm; p.obs = obs; osIguais({ tratadoPor: st.tratadoPor, tratadoEm: st.tratadoEm }); } else { p.status = era.status; osIguais({ status: 'PENDENTE' }); }
       redesenharPedidos(); atualizarSino();
       if (!st) { aviso('Mapa ' + novo.mapa + ' gravado, mas o pedido continua pendente' + (falha ? ': ' + falha : '.'), 'erro'); return false; }
       aviso('Mapa ' + novo.mapa + ': ' + msg, 'ok'); return true;
@@ -747,12 +794,16 @@
       });
       var ed = podeEditar(), per = periodo();
       lerPlanilhaToda(); // o pedido pode ser de um mapa de outro mês (o mês vira no dia 26)
-      $('#chatLista').innerHTML = lista.length ? lista.slice(0, 150).map(function (p) {
+      // na lista de pendentes, o que acabou de ser tratado fica em cima, para conferir
+      var feitos = filtro === 'PENDENTE' && !t ? (S.feitos || []).map(pedidoDe).filter(function (p) { return p && foiFeito(p); }).slice(0, 3) : [];
+      $('#chatLista').innerHTML = (feitos.length ? '<div class="feito-agora"><b>✓ Feito agora</b>' + feitos.map(function (p) {
+        return '<div class="feito-item"><span>Mapa <b>' + esc(p.mapa || '—') + '</b> · ' + esc(p.nome) + ' · ' + esc(CHAT_STATUS[p.status] || p.status) + '</span> ' + botaoFeito(p) + painelFeito(p) + '</div>';
+      }).join('') + '</div>' : '') + (lista.length ? lista.slice(0, 150).map(function (p) {
         var r = registroDoPedido(p), P = S.plan;
         return '<div class="central-item">' + cartaoPedido(p, ed, !!r) +
           '<div class="central-mapa">' + (r ? '<button class="btn pequeno" data-ver-mapa="' + esc(r.id) + '">Ver mapa ' + esc(r.mapa) + ' na rotina (' + R.dataBR(r.data) + ')</button>' + (r.data < per.de || r.data > per.ate ? '<span class="outro-mes">de ' + esc(R.nomeCompetencia(R.competencia(r.data, diaIni()))) + '</span>' : '')
             : '<span class="sem-linha">Mapa ' + esc(p.mapa || '—') + (P.lendo ? ': procurando nos outros meses…' : P.regs ? ' não está na planilha' : ' não está na rotina deste mês') + '</span>') + '</div></div>';
-      }).join('') : '<p class="sem-dados">Nenhum pedido ' + (filtro === 'PENDENTE' ? 'pendente' : 'aqui') + '.</p>';
+      }).join('') : '<p class="sem-dados">Nenhum pedido ' + (filtro === 'PENDENTE' ? 'pendente' : 'aqui') + '.</p>');
       $$('#chatFiltros [data-f]').forEach(function (b) { b.addEventListener('click', function () { filtro = b.dataset.f; desenhar(); }); });
       ligarPedidos($('#chatLista'));
       $$('#chatLista [data-ver-mapa]').forEach(function (b) {

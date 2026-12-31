@@ -897,3 +897,12 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .btn.hoje.ativo { background: var(--verde-inst); color: #fff; }
 .btn.hoje.ativo .icone { color: #fff; }
 .outro-mes { background: #eaf2ff; border: 1px solid #b9d0f7; border-radius: 8px; margin: 8px 12px; padding: 8px 12px; font-size: 13px; }
+
+/* Central: ver o que foi feito com o pedido */
+.feito-agora { grid-column: 1 / -1; border: 1px solid #a7d7b8; background: #f1faf4; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.feito-item { margin-top: 8px; }
+.feito-item > span { margin-right: 8px; }
+.ped-feito { margin-top: 8px; padding: 10px; border: 1px solid #a7d7b8; border-radius: 8px; background: #fff; font-size: 13px; overflow-wrap: anywhere; }
+.ped-feito p { margin: 0 0 8px; }
+.ped-feito .compara { margin-bottom: 8px; }
+.ped-feito .hist > div { margin-top: 6px; }
