@@ -17,7 +17,7 @@
   }
   function maisVezes(o) { return Object.keys(o).sort(function (a, b) { return o[b] - o[a]; })[0] || ''; }
 
-  // ---------- leitura: { tipo: METAS | NPS | AVAL | PLACAS } ou null ----------
+  // ---------- leitura: { tipo: METAS | NPS | AVAL } ou null ----------
   function ler(abas, cabecalho, numero, diaDe) {
     var out = null;
     Object.keys(abas).forEach(function (n) {
@@ -45,7 +45,7 @@
           out.linhas.push({ sup: Number(v('SUPERVISOR_ROTA')) || 0, cod: cod, nome: v('MOTORISTA'), ajs: [v('AJUDANTE_1'), v('AJUDANTE_2')].filter(function (t) { return R.norm(t); }), cid: cid, pdv: String(v('COD_PDV') || ''), nota: numero(v('AVALIACAO')), mapa: String(v('MAPA') || '').replace(/\D/g, '') });
         });
         out.mes = maisVezes(ps);
-      } else if (!out && (h = cabecalho(l, ['PLACA'])) && h.ix.MAPA == null) out = { tipo: 'PLACAS' };
+      }
     });
     return out;
   }

@@ -309,6 +309,7 @@
       if (inds.length) return { arquivo: arquivo.name, tipo: 'INDICADORES', pessoas: [], indicadores: inds, mes: mes };
       var abasX = Object.keys(x.abas).map(function (n) { return x.abas[n]; });
       if (abasX.some(function (l) { return cabecalho(l, ['CODIGO', 'CPF', 'SUPERVISOR_ROTA']) || cabecalho(l, ['CODIGO_MOTORISTA', 'CODIGO_AJUDANTE_1']); })) return { arquivo: arquivo.name, tipo: 'PLACAS', info: 'Não precisa importar aqui: o site já usa o que está em Colaboradores e em Xadrez.' };
+      if (abasX.some(function (l) { var c = cabecalho(l, ['PLACA']); return c && Object.keys(c.ix).length < 4; })) return { arquivo: arquivo.name, tipo: 'PLACAS' }; // só a lista de placas: o BEES também tem essa coluna
       return { arquivo: arquivo.name, erro: 'Não reconheci este arquivo. Veja na lista acima os que o site lê.' };
     }).catch(function (e) { return { arquivo: arquivo.name, erro: e.message }; });
   }
@@ -506,7 +507,7 @@
     function soma(l, k) { return l.reduce(function (a, x) { return a + x[k]; }, 0); }
     var semCx = d.avisos.filter(function (a) { return a.tipo === 'SEM_CAIXA'; }).length, prov = d.mapas.filter(function (m) { return m.fonte === '031120'; }).length;
     var kp = [[X.num(d.mapas.length), 'Mapas no período'], [X.num(soma(d.mapas, 'caixas')), 'Caixas entregues'], [X.moeda(soma(d.motoristas, 'total')), 'Motoristas'], [X.moeda(soma(d.ajudantes, 'total')), 'Ajudantes'], [semCx, 'Mapas sem caixas'], [d.avisos.length, 'Itens para conferir']];
-    var abas = [['MOTORISTA', 'Motoristas (' + d.motoristas.length + ')'], ['AJUDANTE', 'Ajudantes (' + d.ajudantes.length + ')'], ['PLANILHA', 'Planilha (ver e editar)'], ['MAPAS', 'Caixas por mapa'], ['RECOLHAS', 'Recolhas (' + d.recolhas.length + ')'], ['CONFERIR', 'Conferir (' + d.avisos.length + ')']];
+    var abas = [['MOTORISTA', 'Motoristas (' + d.motoristas.length + ')'], ['AJUDANTE', 'Ajudantes (' + d.ajudantes.length + ')'], ['PLANILHA', 'Planilha (ver e editar)'], ['MAPAS', 'Caixas por mapa'], ['ZERADAS', 'Caixas zeradas (' + semCaixa(d).length + ')'], ['RECOLHAS', 'Recolhas (' + d.recolhas.length + ')'], ['CONFERIR', 'Conferir (' + d.avisos.length + ')']];
     X.$('#conteudo').innerHTML = '<div class="pagina">' + topo +
       '<div class="cartoes rm-kpis">' + kp.map(function (k, i) { return '<div class="cartao' + (i > 3 && k[0] ? ' erro' : '') + '"><span>' + k[1] + '</span><b>' + k[0] + '</b></div>'; }).join('') + '</div>' +
       (prov ? '<div class="px-alerta">' + prov + ' mapa(s) estão com as caixas da 03.11.20, que são provisórias. Importe o xadrez com caixas ou o arquivo do BEES desses dias.</div>' : '') +
@@ -525,15 +526,17 @@
     if (V.aba === 'PLANILHA') {
       PL.grade(el, { d: d, X: X, calcular: V.contas, bate: bate, recarregar: recarregar });
     } else if (V.aba === 'MAPAS') {
-      var ms = d.mapas.filter(function (m) { return (!V.so || (V.so === 'SEM' ? !m.caixas : V.so === 'DEV' ? m.dev > 0 : m.fonte === '031120')) && bate([m.mapa, m.placa].concat(m.equipe.map(function (x) { return x.c + ' ' + x.n; })).join(' ')); });
+      var ms = d.mapas.filter(function (m) { return (!V.so || (V.so === 'SEM' ? zerado(m) : V.so === 'DEV' ? m.dev > 0 : m.fonte === '031120')) && bate([m.mapa, m.placa].concat(m.equipe.map(function (x) { return x.c + ' ' + x.n; })).join(' ')); });
       el.innerHTML = '<div class="chips" style="padding:0 0 10px">' + [['', 'Todos'], ['SEM', 'Sem caixas'], ['DEV', 'Com devolução'], ['PROV', 'Provisórias (03.11.20)']].map(function (s) { return '<button class="chip' + (V.so === s[0] ? ' ativo' : '') + '" data-rm-so="' + s[0] + '">' + s[1] + '</button>'; }).join('') + '</div>' +
         '<p class="conf-ajuda" style="margin-top:0">Caixas total são as entregues, já sem a devolução. É esse número que conta para o motorista e os ajudantes.</p>' +
         '<div class="tabela-wrap"><table class="lista"><tr><th>Data</th><th>Mapa</th><th class="px-r">Caixas total</th><th class="px-r">Devolução</th><th>Motorista 1</th><th>Motorista 2</th><th>Ajudante 1</th><th>Ajudante 2</th><th>Ajudante 3</th><th>Placa</th><th>De onde veio</th><th></th></tr>' + ms.map(function (m) {
           function quem(s, vazio) { return '<td>' + (m.equipe.filter(function (x) { return s.indexOf(x.s) >= 0; }).map(function (x) { return esc(x.c + ' - ' + x.n) + (x.f === 'MOTORISTA' && x.s.indexOf('aj') === 0 ? ' <small>(motorista)</small>' : ''); }).join('<br>') || vazio || '-') + '</td>'; }
-          return '<tr><td>' + dm(m.data) + '</td><td><b>' + esc(m.mapa) + '</b></td><td class="px-r"><b>' + (m.caixas ? X.num(m.caixas) : '<span class="px-st dif">0</span>') + '</b></td>' + celDev(m) +
+          return '<tr><td>' + dm(m.data) + '</td><td><b>' + esc(m.mapa) + '</b></td><td class="px-r"><b>' + (m.caixas ? X.num(m.caixas) : m.dev > 0 ? '0 <small>(tudo devolvido)</small>' : '<span class="px-st dif">0</span>') + '</b></td>' + celDev(m) +
             quem(['mot'], '<span class="px-st dif">Sem motorista</span>') + quem(['mot2']) + quem(['aj1']) + quem(['aj2']) + quem(['aj3', 'aj4']) + '<td>' + esc(m.placa) + '</td><td>' + (FONTES[m.fonte] || 'Nenhum arquivo') + '</td><td>' + (X.podeEditar(m.data) ? '<button class="btn pequeno" data-rm-mapa="' + m.mapa + '">Corrigir caixas</button>' : '') + '</td></tr>';
         }).join('') + (ms.length ? '' : '<tr><td colspan="12">Nenhum mapa.</td></tr>') + '</table></div>';
       X.$$('[data-rm-so]').forEach(function (b) { b.addEventListener('click', function () { V.so = b.dataset.rmSo; corpo(d); }); });
+    } else if (V.aba === 'ZERADAS') {
+      telaZeradas(el, d);
     } else if (V.aba === 'RECOLHAS') {
       raiz.Recolhas.corpo(el, d, Object.assign({}, X, { recarregar: recarregar, baixar: baixar }), bate);
     } else if (V.aba === 'CONFERIR') {
@@ -560,6 +563,60 @@
       X.$$('[data-rm-pes]').forEach(function (b) { b.addEventListener('click', function () { formPessoa(d.pessoas.filter(function (p) { return p.chave === b.dataset.rmPes; })[0]); }); });
     }
     X.$$('[data-rm-mapa]').forEach(function (b) { b.addEventListener('click', function () { formCaixas(d.mapas.filter(function (m) { return m.mapa === b.dataset.rmMapa; })[0]); }); });
+  }
+  // ---- Caixas zeradas: 03.11.20 x BEES lado a lado, para digitar a quantidade
+  function zerado(m) { return !m.caixas && !(m.dev > 0) && m.fonte !== 'MANUAL'; }
+  function semCaixa(d) { return d.mapas.filter(zerado); }
+  function telaZeradas(el, d) {
+    var S = X.S, esc = X.esc, este = S.rem, zer = semCaixa(d), prov = d.mapas.filter(function (m) { return m.fonte === '031120'; }), todos = zer.concat(prov);
+    if (!todos.length) { el.innerHTML = '<p>Nenhum mapa com caixas zeradas neste período.</p>'; return; }
+    if (este.zer && todos.some(function (m) { return !este.zerPed[m.mapa]; })) este.zer = null; // entrou mapa novo depois da busca
+    if (!este.zer) {
+      el.innerHTML = '<div class="carregando">Procurando os mapas na 03.11.20 e no BEES…</div>';
+      if (!este.zerPede) {
+        este.zerPede = true; este.zerPed = {}; todos.forEach(function (m) { este.zerPed[m.mapa] = 1; });
+        raiz.Api.remZeradas(todos.map(function (m) { return m.mapa; })).then(function (r) { este.zer = r; }).catch(function (e) { este.zerErro = e.message; })
+          .then(function () { este.zerPede = false; if (S.rem === este && S.tela === 'remuneracao' && V.aba === 'ZERADAS' && X.$('#rmCorpo')) telaZeradas(X.$('#rmCorpo'), d); });
+      }
+      if (este.zerErro) { el.innerHTML = '<div class="conf-erro"><b>Não consegui comparar.</b><br>' + esc(este.zerErro) + '</div>'; este.zerErro = ''; }
+      return;
+    }
+    function usar(m, q, txt) { return q > 0 && X.podeEditar(m.data) ? ' <button class="btn pequeno" data-rm-usar="' + m.mapa + '|' + q + '">' + (txt || 'Usar') + ' ' + X.num(q) + '</button>' : ''; }
+    function linha(m) {
+      var z = este.zer[m.mapa] || { outros: [] }, a = z.r31, b = z.bees, dicas = [], q = a ? a.caixas : 0;
+      if (q) dicas.push('<b>' + X.num(q) + '</b> pela 03.11.20 (carregadas, ainda com a devolução)' + usar(m, q));
+      z.outros.forEach(function (o) {
+        var n = o.bees && o.bees.caixas ? o.bees.caixas : o.cx31;
+        dicas.push('Mapa <b>' + esc(o.mapa) + '</b>' + (o.parecido ? ', número quase igual' : '') + ', ' + dm(o.data) + ', ' + (o.mesmaPlaca ? 'mesma placa' : esc(o.placa || 'sem placa')) + ', ' + (o.mesmoMot ? 'mesmo motorista' : 'motorista ' + (o.mot || '-')) + ': 03.11.20 <b>' + X.num(o.cx31) + '</b> · BEES <b>' + (o.bees ? X.num(o.bees.caixas) + (o.bees.devolucao ? ' (+ ' + X.num(o.bees.devolucao) + ' de devolução)' : '') : 'não tem') + '</b>. ' +
+          (o.naRotina ? '<span class="px-st dif">Já está na ROTINA: veja se este não é repetido</span>' : 'Não está na ROTINA.' + usar(m, n)));
+      });
+      return '<tr><td>' + dm(m.data) + '</td><td><b>' + esc(m.mapa) + '</b></td><td>' + m.equipe.map(function (x) { return esc(x.c + ' - ' + x.n); }).join('<br>') + '<br><small>' + esc(m.placa || 'sem placa') + '</small></td>' +
+        '<td>' + (a ? '<b>' + X.num(a.caixas) + '</b> caixas<br><small>' + esc([a.fase, a.naoGera ? 'não gera carregamento' : '', a.mot ? 'motorista ' + a.mot : 'sem motorista', a.placa].filter(Boolean).join(' · ')) + '</small>' : '<span class="px-st dif">Não aparece</span>') + '</td>' +
+        '<td>' + (b ? '<b>' + X.num(b.caixas) + '</b> caixas<br><small>devolução ' + X.num(b.devolucao) + '</small>' : '<span class="px-st dif">Não aparece</span>') + '</td>' +
+        '<td class="rm-dicas">' + (dicas.map(function (t) { return '<div>' + t + '</div>'; }).join('') || '<small>' + (a ? 'A 03.11.20 ' + (b ? 'e o BEES também mostram 0' : 'também mostra 0') + '. Veja no Promax se este mapa teve entrega.' : 'O número não existe na 03.11.20. Confira o número do mapa no Promax.') + '</small>') + '</td>' +
+        '<td class="rm-dig">' + (X.podeEditar(m.data) ? '<input inputmode="numeric" maxlength="5" aria-label="Caixas do mapa ' + esc(m.mapa) + '" data-rm-zq="' + m.mapa + '"><button class="btn pequeno principal" data-rm-zok="' + m.mapa + '">Salvar</button>' : '<small>Mês fechado</small>') + '</td></tr>';
+    }
+    function bloco(tit, txt, l) {
+      l = l.filter(function (m) { return bate([m.mapa, m.placa].concat(m.equipe.map(function (x) { return x.c + ' ' + x.n; })).join(' ')); });
+      return l.length ? '<h3 class="px-sub">' + tit + ' (' + l.length + ')</h3><p class="conf-ajuda" style="margin-top:0">' + txt + '</p><div class="tabela-wrap" style="max-height:none"><table class="lista"><tr><th>Data</th><th>Mapa</th><th>Equipe e placa</th><th>03.11.20</th><th>BEES revenda</th><th>Quantidade possível</th><th>Caixas</th></tr>' + l.map(linha).join('') + '</table></div>' : '';
+    }
+    el.innerHTML = bloco('Zerados, para você digitar', 'Caixas 0 e devolução 0. O botão Usar só preenche o campo: nada é gravado antes de você clicar em Salvar.', zer) +
+      bloco('Com a quantidade provisória da 03.11.20', 'Já contam com a quantidade da 03.11.20. Quando o BEES desses dias for importado, ele entra no lugar sozinho. Se você digitar, vale o digitado.', prov) || '<p>Nenhum mapa com essa busca.</p>';
+    function campo(m) { return X.$('[data-rm-zq="' + m + '"]'); }
+    function salvar(m) {
+      var t = campo(m).value.replace(/[.\s]/g, ''), bt = X.$('[data-rm-zok="' + m + '"]');
+      if (!/^\d+$/.test(t)) { X.aviso('Digite a quantidade de caixas, só números.', 'erro'); campo(m).focus(); return; }
+      bt.disabled = true;
+      raiz.Api.remSalvarCaixas(m, Number(t)).then(function (r) {
+        X.aviso('Caixas do mapa ' + m + ' salvas.', 'ok'); este.dados.caixas[m] = r; // sem recarregar: o que foi digitado nas outras linhas fica
+        var l = campo(m), dig = {}; X.$$('[data-rm-zq]').forEach(function (i) { if (i.value && i !== l) dig[i.dataset.rmZq] = i.value; });
+        if (S.rem !== este || S.tela !== 'remuneracao' || V.aba !== 'ZERADAS') return;
+        tela(X); Object.keys(dig).forEach(function (k) { if (campo(k)) campo(k).value = dig[k]; });
+      }).catch(function (e) { bt.disabled = false; X.falhou(e); });
+    }
+    X.$$('[data-rm-usar]').forEach(function (b) { b.addEventListener('click', function () { var p = b.dataset.rmUsar.split('|'); campo(p[0]).value = p[1]; campo(p[0]).focus(); }); });
+    X.$$('[data-rm-zok]').forEach(function (b) { b.addEventListener('click', function () { salvar(b.dataset.rmZok); }); });
+    X.$$('[data-rm-zq]').forEach(function (i) { i.addEventListener('keydown', function (e) { if (e.key === 'Enter') salvar(i.dataset.rmZq); }); });
   }
   function celDev(m) { return '<td class="px-r">' + (m.dev === '' ? '<small>sem dado</small>' : m.dev ? '<b>' + X.num(m.dev) + '</b>' : '0') + '</td>'; }
   function pct(v) { return tem(v) ? valorTxt(Number(v) * 100) : ''; }
@@ -641,7 +698,7 @@
     var zona = '<label class="conf-zona"><input type="file" id="rmArqs" multiple accept=".csv,.txt,.xlsx,.xls,.xlsb,.xlsm"><span>' + X.icone('subir') + '<b>Clique para escolher</b> um ou mais arquivos</span></label><div id="rmPrevia"></div>';
     X.abrirModal('Importar arquivos do mês',
       '<ul class="conf-regras"><li>Escolha <b>todos de uma vez</b>. O site reconhece cada um pelas colunas.</li><li><b>Adicionais</b>: Planificador Motorista, Planificador Ajudante, Devolução e Dispersão KM por Motorista.</li><li><b>NPS</b>: NPS e Planificador Rating, os dois juntos. O site vê em quais cidades e PDVs cada um atendeu e calcula o NPS dele.</li><li><b>Metas</b>: Metas Dev e Metas Rating.</li>' +
-      '<li><b>Caixas</b>: BEES da revenda (09_30_Revenda Bees) ou o xadrez com caixas. <b>Nível e valor</b>: bônus de caixas.</li><li><b>Planilha de Remuneração</b> do mês anterior: cidade e cluster de cada um.</li></ul>' + zona,
+      '<li><b>Caixas</b>: BEES da revenda (09_30_Revenda Bees ou GranDourados), pode ser mais de um mês ou o xadrez com caixas. <b>Nível e valor</b>: bônus de caixas.</li><li><b>Planilha de Remuneração</b> do mês anterior: cidade e cluster de cada um.</li></ul>' + zona,
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="rmEnviar" disabled>Importar</button>');
     X.$('#modal .modal-caixa').classList.add('larga');
     function resumo(a) {
@@ -673,7 +730,7 @@
           X.aviso('Gravando ' + a.arquivo + '…');
           return raiz.Api.remImportar(a.m.envio).then(function (r) {
             var c = r.caixas;
-            return [c ? c.gravados + ' mapas gravados' : '', c && c.manuais ? c.manuais + ' digitados à mão não mudaram' : '', c && c.doBees ? c.doBees + ' já estavam com as caixas do BEES e não mudaram' : '', c && c.fechados ? c.fechados + ' de mês fechado não mudaram' : '', r.metas ? 'metas de ' + r.metas + ' meses gravadas' : '', r.pessoas ? r.pessoas + ' pessoas gravadas' : '', r.indicadores ? 'indicadores de ' + r.indicadores + ' pessoas em ' + R.nomeCompetencia(a.m.comp) : '', r.cpfs ? r.cpfs + ' CPFs completados no cadastro' : '', r.cidades ? r.cidades + ' cidades completadas no cadastro' : ''].filter(Boolean).join(' · ');
+            return [c ? c.gravados + ' mapas gravados' : '', c && c.manuais ? c.manuais + ' digitados à mão não mudaram' : '', c && c.doBees ? c.doBees + ' já estavam com as caixas do BEES e não mudaram' : '', c && c.fechados ? c.fechados + ' de mês fechado não mudaram' : '', c && c.devMantida ? c.devMantida + ' ficaram como estavam, porque este arquivo ainda não tem a devolução deles' : '', r.metas ? 'metas de ' + r.metas + ' meses gravadas' : '', r.pessoas ? r.pessoas + ' pessoas gravadas' : '', r.indicadores ? 'indicadores de ' + r.indicadores + ' pessoas em ' + R.nomeCompetencia(a.m.comp) : '', r.cpfs ? r.cpfs + ' CPFs completados no cadastro' : '', r.cidades ? r.cidades + ' cidades completadas no cadastro' : ''].filter(Boolean).join(' · ');
           }).then(function (t) { a.feito = t; }).catch(function (e) { erros++; a.erro = e.message; });
         });
       }, Promise.resolve()).then(function () { desenhar(); X.$('#modalRodape [data-fechar-modal]').textContent = 'Fechar'; X.aviso(erros ? erros + ' arquivo(s) com erro. Veja na lista.' : 'Arquivos importados.', erros ? 'erro' : 'ok'); recarregar(); });
