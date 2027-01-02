@@ -592,7 +592,7 @@
   var Api = {
     modo: window.CONFIG.MODO === 'planilha' ? 'planilha' : 'demo',
     sessao: function () { return ler(CHAVE_SESSAO, sessionStorage); },
-    sair: function () { apagar(CHAVE_SESSAO, sessionStorage); },
+    sair: function () { apagar(CHAVE_SESSAO, sessionStorage); apagar('rotina030303_rem', sessionStorage); },
     diferencas: diferencas,
     consultaLocal: consultaLocal
   };

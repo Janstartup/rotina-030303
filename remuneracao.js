@@ -486,18 +486,53 @@
   var TIPOS_AVISO = { SEM_CAIXA: 'Mapas sem caixas', EQUIPE: 'Equipe diferente do arquivo', FORA: 'No arquivo e fora da ROTINA', SEM_CODIGO: 'Mapas sem motorista ou pessoa sem código', TOTAL: 'Total diferente do arquivo', SEM_VALOR: 'Pessoas sem valor ou sem cadastro', SEM_ADMISSAO: 'Pessoas sem admissão no cadastro', SEM_CIDADE: 'Pessoas do interior sem cidade no cadastro', RECOLHA: 'Recolhas para conferir', INDICADOR: 'Pessoas sem algum indicador', NIVEL: 'Valor pela admissão diferente do arquivo', VERIFICAR: 'Mapas em VERIFICAR ou OCULTO' };
   function dm(d) { return d ? R.dataBR(d) : ''; }
 
+  // ---- leitura: o último resultado aparece na hora e o servidor é lido por trás
+  var GUARDA = 'rotina030303_rem'; // só nesta aba do navegador; some ao sair
+  function guardar(este) { try { sessionStorage.setItem(GUARDA, JSON.stringify({ comp: este.comp, em: este.em, dados: este.dados })); } catch (e) { /* sem espaço: só não abre na hora depois de recarregar a página */ } }
+  function guardado(comp) { try { var g = JSON.parse(sessionStorage.getItem(GUARDA) || 'null'); return g && g.comp === comp && g.dados && g.dados.caixas ? g : null; } catch (e) { return null; } }
+  function buscar(S, p) {
+    var antes = S.rem && S.rem.comp === S.comp && S.rem.dados ? S.rem : guardado(S.comp), este = S.rem = { comp: S.comp, carregando: true, salvou: !!(S.rem && S.rem.salvou) };
+    if (antes) { este.dados = antes.dados; este.em = antes.em; este.zer = antes.zer; este.zerPed = antes.zerPed; }
+    var txt = antes ? JSON.stringify(antes.dados) : '';
+    raiz.Api.remuneracao(p.de, p.ate).then(function (d) {
+      este.mudou = JSON.stringify(d) !== txt; este.em = Date.now();
+      if (este.mudou) { este.dados = d; este.zer = null; }
+      guardar(este);
+    }).catch(function (e) { este.erro = e.message; este.em = este.em || 0; este.tentou = Date.now(); })
+      .then(function () {
+        este.carregando = false; var salvou = este.salvou; este.salvou = false;
+        if (S.rem !== este || S.tela !== 'remuneracao' || !X) return;
+        if (este.dados && X.$('#rmEstado') && !salvou && (!este.mudou || digitando())) { este.novos = este.mudou; estado(); } else tela(X);
+      });
+  }
+  // chamado depois que o site abre: quando a pessoa clicar em Remuneração já está pronto
+  function adiantar(S, p) {
+    if (!S.sessao || ['ADMIN', 'GESTOR'].indexOf(S.sessao.usuario.perfil) < 0 || S.tela === 'remuneracao') return;
+    if (!S.rem || S.rem.comp !== S.comp || S.rem.velho) buscar(S, p);
+  }
+  function digitando() { // não redesenha por cima de quem está digitando
+    var f = document.activeElement, c = X.$('#rmCorpo'), m = X.$('#modal');
+    return !!(c && f && c.contains(f) && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) || !!(m && !m.hidden) || X.$$('[data-rm-zq]').some(function (i) { return i.value; });
+  }
+  function estado() {
+    var el = X.$('#rmEstado'), r = X.S.rem; if (!el) return;
+    var h = r.em ? new Date(r.em).toTimeString().slice(0, 5) : '';
+    el.innerHTML = r.carregando ? '<span class="rm-gira"></span>' + (r.salvou ? 'Salvo. Atualizando os números…' : 'Números das ' + h + '. Conferindo se algo mudou…')
+      : r.novos ? 'Chegaram números novos. <button class="btn pequeno" id="rmNovos">Mostrar</button>'
+        : r.erro ? '<span class="px-st dif">Não consegui atualizar</span> Mostrando os números das ' + h + '. ' + X.esc(r.erro) : 'Atualizado às ' + h;
+    if (X.$('#rmNovos')) X.$('#rmNovos').addEventListener('click', function () { r.novos = false; tela(X); });
+    var c = X.$('#rmCorpo'); if (c) c.classList.toggle('rm-espera', !!(r.carregando && r.salvou));
+  }
+
   function tela(ferramentas) {
     X = ferramentas;
     var S = X.S, p = X.periodo(), comp = S.comp;
     if (S.sessao.usuario.perfil !== 'ADMIN' && S.sessao.usuario.perfil !== 'GESTOR') { X.$('#conteudo').innerHTML = '<div class="pagina">Só Administrador e Gestor veem a remuneração.</div>'; return; }
-    if (!S.rem || S.rem.comp !== comp || S.rem.velho) {
-      var este = S.rem = { comp: comp, carregando: true };
-      raiz.Api.remuneracao(p.de, p.ate).then(function (d) { este.dados = d; }).catch(function (e) { este.erro = e.message; })
-        .then(function () { este.carregando = false; if (S.rem === este && S.tela === 'remuneracao') tela(X); });
-    }
+    if (!S.rem || S.rem.comp !== comp || S.rem.velho || (!S.rem.carregando && Date.now() - Math.max(S.rem.em || 0, S.rem.tentou || 0) > 3 * 60000)) buscar(S, p);
+    S.rem.novos = false;
     var topo = '<div class="ferr-simples"><div><h2 style="margin:0;font-size:18px">Remuneração por caixas</h2><p class="conf-ajuda">Mapas da ROTINA de ' + dm(p.de) + ' a ' + dm(p.ate) + ' x caixas de cada mapa x valor por caixa da pessoa. Só Administrador e Gestor veem.</p></div>' +
       '<div class="acoes"><button class="btn azul" id="rmImp">' + X.icone('subir') + 'Importar arquivos do mês</button><button class="btn" id="rmExp">' + X.icone('baixar') + 'Exportar planilha de Remuneração</button><button class="btn" id="rmCx">' + X.icone('baixar') + 'Exportar caixas por mapa</button><button class="btn" id="rmMetas">Metas e valores</button><button class="btn" id="rmAtu">Atualizar</button></div></div>';
-    if (S.rem.carregando || S.rem.erro) {
+    if (!S.rem.dados) {
       X.$('#conteudo').innerHTML = '<div class="pagina">' + topo + (S.rem.erro ? '<div class="conf-erro"><b>Não consegui carregar.</b><br>' + X.esc(S.rem.erro) + '</div>' : '<div class="carregando">Somando as caixas…</div>') + '</div>';
       ligarTopo(null); return;
     }
@@ -508,7 +543,7 @@
     var semCx = d.avisos.filter(function (a) { return a.tipo === 'SEM_CAIXA'; }).length, prov = d.mapas.filter(function (m) { return m.fonte === '031120'; }).length;
     var kp = [[X.num(d.mapas.length), 'Mapas no período'], [X.num(soma(d.mapas, 'caixas')), 'Caixas entregues'], [X.moeda(soma(d.motoristas, 'total')), 'Motoristas'], [X.moeda(soma(d.ajudantes, 'total')), 'Ajudantes'], [semCx, 'Mapas sem caixas'], [d.avisos.length, 'Itens para conferir']];
     var abas = [['MOTORISTA', 'Motoristas (' + d.motoristas.length + ')'], ['AJUDANTE', 'Ajudantes (' + d.ajudantes.length + ')'], ['PLANILHA', 'Planilha (ver e editar)'], ['MAPAS', 'Caixas por mapa'], ['ZERADAS', 'Caixas zeradas (' + semCaixa(d).length + ')'], ['RECOLHAS', 'Recolhas (' + d.recolhas.length + ')'], ['CONFERIR', 'Conferir (' + d.avisos.length + ')']];
-    X.$('#conteudo').innerHTML = '<div class="pagina">' + topo +
+    X.$('#conteudo').innerHTML = '<div class="pagina">' + topo + '<div id="rmEstado" class="rm-estado" role="status"></div>' +
       '<div class="cartoes rm-kpis">' + kp.map(function (k, i) { return '<div class="cartao' + (i > 3 && k[0] ? ' erro' : '') + '"><span>' + k[1] + '</span><b>' + k[0] + '</b></div>'; }).join('') + '</div>' +
       (prov ? '<div class="px-alerta">' + prov + ' mapa(s) estão com as caixas da 03.11.20, que são provisórias. Importe o xadrez com caixas ou o arquivo do BEES desses dias.</div>' : '') +
       '<div class="px-alerta">' + (d.temIndicadores ? 'Total = produtividade (caixas x valor) + <b>adicionais</b> de devolução, rating, dispersão e NPS + <b>recolhas</b> + combustível e acréscimos. Metas deste mês: devolução até ' + valorTxt(d.metas.MOTORISTA.devMeta) + '% e rating de ' + valorTxt(d.metas.MOTORISTA.ratMeta) + ' ou mais. Os adicionais contam o mês fechado de ' + R.nomeCompetencia(d.comp) + ', do dia 1º ao último.' : '<b>Os adicionais estão zerados</b>: faltam os indicadores deste mês. Use <b>Importar arquivos do mês</b> ou digite na aba Planilha.') + '</div>' +
@@ -517,7 +552,7 @@
     ligarTopo(d);
     X.$$('[data-rm-aba]').forEach(function (b) { b.addEventListener('click', function () { V.aba = b.dataset.rmAba; tela(X); }); });
     X.$('#rmBusca').addEventListener('input', function () { V.busca = this.value; corpo(d); });
-    corpo(d);
+    corpo(d); estado();
   }
   function bate(texto) { return !V.busca || R.norm(texto).indexOf(R.norm(V.busca)) >= 0; }
 
@@ -608,7 +643,7 @@
       if (!/^\d+$/.test(t)) { X.aviso('Digite a quantidade de caixas, só números.', 'erro'); campo(m).focus(); return; }
       bt.disabled = true;
       raiz.Api.remSalvarCaixas(m, Number(t)).then(function (r) {
-        X.aviso('Caixas do mapa ' + m + ' salvas.', 'ok'); este.dados.caixas[m] = r; // sem recarregar: o que foi digitado nas outras linhas fica
+        X.aviso('Caixas do mapa ' + m + ' salvas.', 'ok'); este.dados.caixas[m] = r; guardar(este); if (este.carregando) este.velho = true; // sem recarregar: o que foi digitado nas outras linhas fica
         var l = campo(m), dig = {}; X.$$('[data-rm-zq]').forEach(function (i) { if (i.value && i !== l) dig[i.dataset.rmZq] = i.value; });
         if (S.rem !== este || S.tela !== 'remuneracao' || V.aba !== 'ZERADAS') return;
         tela(X); Object.keys(dig).forEach(function (k) { if (campo(k)) campo(k).value = dig[k]; });
@@ -690,7 +725,7 @@
       raiz.Api.remSalvarMetas(out).then(function () { X.fecharModal(); X.aviso('Metas e valores salvos.', 'ok'); recarregar(); }).catch(function (e) { b.disabled = false; X.falhou(e); });
     });
   }
-  function recarregar() { if (X.S.rem) X.S.rem.velho = true; if (X.S.tela === 'remuneracao') tela(X); }
+  function recarregar(ev) { if (X.S.rem) { X.S.rem.velho = true; X.S.rem.salvou = !(ev && ev.type); } if (X.S.tela === 'remuneracao') tela(X); }
 
   function formImportar() {
     var prontos = [], TIPO = { XADREZ: 'Xadrez com caixas', BONUS: 'Bônus de caixas', PAINEL: 'Planilha de Remuneração', INDICADORES: 'Indicadores', BEES: 'BEES da revenda', METAS: 'Metas do mês', NPS: 'Respostas do NPS', AVAL: 'Avaliações', PLACAS: 'Outro arquivo' }, comp = X.S.comp, daRotina = {};
@@ -761,5 +796,5 @@
     });
   }
 
-  raiz.Remuneracao = { tela: tela, calcular: calcular, prepararArquivo: prepararArquivo, montarEnvio: montarEnvio, gerarWorkbook: gerarWorkbook, comQuemMais: comQuemMais, premiosDe: premiosDe, mesDoNome: mesDoNome };
+  raiz.Remuneracao = { tela: tela, adiantar: adiantar, calcular: calcular, prepararArquivo: prepararArquivo, montarEnvio: montarEnvio, gerarWorkbook: gerarWorkbook, comQuemMais: comQuemMais, premiosDe: premiosDe, mesDoNome: mesDoNome };
 })(typeof window !== 'undefined' ? window : globalThis);

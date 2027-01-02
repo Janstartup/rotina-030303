@@ -270,7 +270,7 @@
       $('#ultimaAtualizacao').textContent = '| Última atualização: ' + R.dataBR(R.hojeISO()) + ' às ' + d0.toTimeString().slice(0, 5);
       atualizarSino();
       carregarConferencia(); // bases do dia em segundo plano (não trava a tela)
-      return carregarChat();
+      return carregarChat().then(function (x) { if (window.Remuneracao && window.Remuneracao.adiantar) window.Remuneracao.adiantar(S, periodo()); return x; });
     }).catch(function (e) {
       falhou(e);
       if (/login|sess[aã]o expirou/i.test(e.message)) { Api.sair(); setTimeout(function () { location.reload(); }, 1500); }
