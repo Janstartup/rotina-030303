@@ -11,7 +11,7 @@
 (function (raiz) {
   'use strict';
   var R = raiz.Regras, CF = raiz.Conferencia, PL = raiz.RemPlanilha;
-  // Metas, prêmios e níveis de cada função. Este é o padrão: os da planilha de novembro (escolha do usuário, 24/12), com as metas que os painéis dela usam na conta.
+  // Metas, adicionais e níveis de cada função. Este é o padrão: os da planilha de novembro (escolha do usuário, 24/12), com as metas que os painéis dela usam na conta.
   // O que o gestor mudar no site fica guardado no banco e vale no lugar. niveis: até 365, até 730, até 1825 dias de casa e acima.
   var LIMITES = [365, 730, 1825, Infinity], NOMES_NIVEL = ['Nível 01 (Novo)', 'Nível 02 (Intermédio)', 'Nível 03 (Sênior)', 'Nível 04 (Veterano)'], ATE_NIVEL = ['Até 365 dias', 'Até 730 dias', 'Até 1.825 dias', 'Acima de 1.825 dias'];
   var METAS_PADRAO = {
@@ -46,7 +46,7 @@
   }
 
   function tem(v) { return v !== '' && v != null && !isNaN(Number(v)); }
-  // prêmios do mês, como nos painéis da planilha: indicador vazio não paga. A devolução do ajudante é a do motorista com quem ele mais andou; o NPS é o das cidades que ele atendeu e, sem isso, o do motorista.
+  // adicionais do mês, como nos painéis da planilha: indicador vazio não paga. A devolução do ajudante é a do motorista com quem ele mais andou; o NPS é o das cidades que ele atendeu e, sem isso, o do motorista.
   function premiosDe(p, ind, metas) {
     var m = metas[p.funcao], eu = ind[p.chave] || {}, mt = p.funcao === 'AJUDANTE' ? ind['MOTORISTA|' + comQuemMais(p)] || {} : eu, lim = R.norm(p.cluster) === 'DOURADOS' ? 0.1 : R.norm(p.cluster) === 'INTERIOR' ? 0.2 : null;
     var out = { dev: mt.dev, rat: eu.rat, nps: tem(eu.nps) ? eu.nps : mt.nps, dis: p.funcao === 'MOTORISTA' ? eu.dis : '' };
@@ -148,7 +148,7 @@
       var i0 = ind[k] || {}; p.comb = p.funcao === 'MOTORISTA' ? Number(i0.comb) || 0 : 0; p.ajuste = Number(i0.ajuste) || 0; p.justificativa = i0.justificativa || ''; p.mot = comQuemMais(p);
       try { p.det = JSON.parse(i0.det || '{}'); } catch (e) { p.det = {}; }
       p.total = cent(p.ganho + p.premio + p.recolha + p.comb + p.ajuste);
-      if (temInd && p.premios.falta.length) av('INDICADOR', '', '', nomeDe(p) + ' está sem ' + p.premios.falta.join(', ') + ' neste mês, não recebe esse prêmio');
+      if (temInd && p.premios.falta.length) av('INDICADOR', '', '', nomeDe(p) + ' está sem ' + p.premios.falta.join(', ') + ' neste mês, não recebe esse adicional');
       p.totalArquivo = c.comp_arquivo === comp && c.total_arquivo !== '' && c.total_arquivo != null ? Number(c.total_arquivo) : null;
       // o arquivo de bônus só soma os mapas do xadrez com caixas: a comparação é com esses mapas, não com o mês todo
       p.caixasComparar = temXadrez ? p.caixasXadrez : p.caixas;
@@ -510,7 +510,7 @@
     X.$('#conteudo').innerHTML = '<div class="pagina">' + topo +
       '<div class="cartoes rm-kpis">' + kp.map(function (k, i) { return '<div class="cartao' + (i > 3 && k[0] ? ' erro' : '') + '"><span>' + k[1] + '</span><b>' + k[0] + '</b></div>'; }).join('') + '</div>' +
       (prov ? '<div class="px-alerta">' + prov + ' mapa(s) estão com as caixas da 03.11.20, que são provisórias. Importe o xadrez com caixas ou o arquivo do BEES desses dias.</div>' : '') +
-      '<div class="px-alerta">' + (d.temIndicadores ? 'Total = produtividade (caixas x valor) + <b>prêmios</b> de devolução, rating, dispersão e NPS + <b>recolhas</b> + combustível e acréscimos. Metas deste mês: devolução até ' + valorTxt(d.metas.MOTORISTA.devMeta) + '% e rating de ' + valorTxt(d.metas.MOTORISTA.ratMeta) + ' ou mais.' : '<b>Os prêmios estão zerados</b>: faltam os indicadores deste mês. Use <b>Importar arquivos do mês</b> ou digite na aba Planilha.') + '</div>' +
+      '<div class="px-alerta">' + (d.temIndicadores ? 'Total = produtividade (caixas x valor) + <b>adicionais</b> de devolução, rating, dispersão e NPS + <b>recolhas</b> + combustível e acréscimos. Metas deste mês: devolução até ' + valorTxt(d.metas.MOTORISTA.devMeta) + '% e rating de ' + valorTxt(d.metas.MOTORISTA.ratMeta) + ' ou mais. Os adicionais contam o mês fechado de ' + R.nomeCompetencia(d.comp) + ', do dia 1º ao último.' : '<b>Os adicionais estão zerados</b>: faltam os indicadores deste mês. Use <b>Importar arquivos do mês</b> ou digite na aba Planilha.') + '</div>' +
       '<div class="rm-barra"><div class="chips">' + abas.map(function (a) { return '<button class="chip' + (V.aba === a[0] ? ' ativo' : '') + '" data-rm-aba="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div>' +
       '<input id="rmBusca" type="search" placeholder="Código, nome ou mapa" aria-label="Buscar" value="' + X.esc(V.busca) + '"></div><div id="rmCorpo"></div></div>';
     ligarTopo(d);
@@ -546,7 +546,7 @@
       }).join('') || '<p>Nada para conferir.</p>';
     } else {
       var l = (V.aba === 'AJUDANTE' ? d.ajudantes : d.motoristas).filter(function (p) { return bate(p.cod + ' ' + p.nome + ' ' + p.cidade); });
-      el.innerHTML = '<div class="tabela-wrap"><table class="lista"><tr><th>Cód</th><th>Nome</th><th>Cidade</th><th class="px-r">Mapas</th><th class="px-r">Caixas</th><th class="px-r">Valor por caixa</th><th class="px-r">Produtividade</th><th class="px-r">Prêmios</th><th class="px-r">Recolhas</th><th class="px-r">Total</th><th>Caixas do arquivo</th><th></th></tr>' + l.map(function (p) {
+      el.innerHTML = '<div class="tabela-wrap"><table class="lista"><tr><th>Cód</th><th>Nome</th><th>Cidade</th><th class="px-r">Mapas</th><th class="px-r">Caixas</th><th class="px-r">Valor por caixa</th><th class="px-r">Produtividade</th><th class="px-r">Adicionais</th><th class="px-r">Recolhas</th><th class="px-r">Total</th><th>Caixas do arquivo</th><th></th></tr>' + l.map(function (p) {
         var h = '<tr><td><b>' + p.cod + '</b></td><td>' + esc(p.nome) + (p.semCadastro ? ' <small class="px-semcpf">fora do cadastro</small>' : '') + '</td><td>' + esc(p.cidade) + '</td><td class="px-r">' + p.mapas.length + '</td><td class="px-r"><b>' + X.num(p.caixas) + '</b></td>' +
           '<td class="px-r">' + (p.valor ? X.moeda(p.valor) + '<small class="px-quando">' + (p.valorDe === 'fixo' ? 'valor fixo' : p.valorDe === 'cidade' ? 'pela cidade' : p.valorDe === 'admissao' ? NOMES_NIVEL[p.nivel].slice(0, 8) + ' · ' + X.num(p.antiguidade) + ' dias' : 'do arquivo, sem admissão') + '</small>' : '<span class="px-st dif">Falta</span>') + '</td><td class="px-r">' + X.moeda(p.ganho) + '</td><td class="px-r">' + X.moeda(p.premio) + '</td><td class="px-r">' + X.moeda(p.recolha) + '</td><td class="px-r"><b>' + X.moeda(p.total) + '</b></td>' +
           '<td>' + (p.totalArquivo == null ? '<span class="px-st pend">Sem arquivo</span>' : p.totalArquivo === p.caixasComparar ? '<span class="px-st ok">Bate</span>' : '<span class="px-st dif">' + X.num(p.totalArquivo) + ' no arquivo, ' + X.num(p.caixasComparar) + ' aqui</span>') + '</td>' +
@@ -602,7 +602,7 @@
         .then(function () { X.fecharModal(); X.aviso('Salvo.', 'ok'); recarregar(); }).catch(function (e) { b.disabled = false; X.falhou(e); });
     });
   }
-  var CAMPOS_META = [['devMeta', 'Devolução: meta, no máximo (%)'], ['devPremio', 'Devolução: prêmio (R$)'], ['ratMeta', 'Rating: meta, no mínimo'], ['ratPremio', 'Rating: prêmio (R$)'], ['npsMeta', 'NPS: meta, no mínimo (%)'], ['npsPremio', 'NPS: prêmio (R$)'], ['disPremio', 'Dispersão de KM: prêmio (R$)']];
+  var CAMPOS_META = [['devMeta', 'Devolução: meta, no máximo (%)'], ['devPremio', 'Devolução: adicional (R$)'], ['ratMeta', 'Rating: meta, no mínimo'], ['ratPremio', 'Rating: adicional (R$)'], ['npsMeta', 'NPS: meta, no mínimo (%)'], ['npsPremio', 'NPS: adicional (R$)'], ['disPremio', 'Dispersão de KM: adicional (R$)']];
   function formMetas(d) {
     function campo(id, rot, v) { return '<div class="campo c3"><label for="' + id + '">' + rot + '</label><input id="' + id + '" inputmode="decimal" value="' + valorTxt(v) + '"></div>'; }
     X.abrirModal('Metas e valores', '<p class="conf-ajuda" style="margin-top:0">O valor por caixa sai dos dias de casa, contados da admissão que está em Colaboradores. As metas de devolução e rating são só de <b>' + R.nomeCompetencia(d.comp) + '</b>. O resto recalcula todos os meses.</p>' +
@@ -640,7 +640,7 @@
     X.S.dados.registros.forEach(function (r) { if (!r.excluido) daRotina[chave(r.mapa)] = 1; });
     var zona = '<label class="conf-zona"><input type="file" id="rmArqs" multiple accept=".csv,.txt,.xlsx,.xls,.xlsb,.xlsm"><span>' + X.icone('subir') + '<b>Clique para escolher</b> um ou mais arquivos</span></label><div id="rmPrevia"></div>';
     X.abrirModal('Importar arquivos do mês',
-      '<ul class="conf-regras"><li>Escolha <b>todos de uma vez</b>. O site reconhece cada um pelas colunas.</li><li><b>Prêmios</b>: Planificador Motorista, Planificador Ajudante, Devolução e Dispersão KM por Motorista.</li><li><b>NPS</b>: NPS e Planificador Rating, os dois juntos. O site vê em quais cidades e PDVs cada um atendeu e calcula o NPS dele.</li><li><b>Metas</b>: Metas Dev e Metas Rating.</li>' +
+      '<ul class="conf-regras"><li>Escolha <b>todos de uma vez</b>. O site reconhece cada um pelas colunas.</li><li><b>Adicionais</b>: Planificador Motorista, Planificador Ajudante, Devolução e Dispersão KM por Motorista.</li><li><b>NPS</b>: NPS e Planificador Rating, os dois juntos. O site vê em quais cidades e PDVs cada um atendeu e calcula o NPS dele.</li><li><b>Metas</b>: Metas Dev e Metas Rating.</li>' +
       '<li><b>Caixas</b>: BEES da revenda (09_30_Revenda Bees) ou o xadrez com caixas. <b>Nível e valor</b>: bônus de caixas.</li><li><b>Planilha de Remuneração</b> do mês anterior: cidade e cluster de cada um.</li></ul>' + zona,
       '<button class="btn" data-fechar-modal>Cancelar</button><button class="btn principal" id="rmEnviar" disabled>Importar</button>');
     X.$('#modal .modal-caixa').classList.add('larga');
