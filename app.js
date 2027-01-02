@@ -801,7 +801,7 @@
       return;
     }
     abrirModal('Central de Mapas — pedidos do chat',
-      (perfil() === 'ADMIN' || perfil() === 'GESTOR' ? '<div class="central-abas"><button class="btn pequeno ativo" data-central="pedidos">Pedidos</button><button class="btn pequeno" data-central="agente">Agente</button></div><div id="painelAgente" hidden></div>' : '') +
+      (perfil() === 'ADMIN' || perfil() === 'GESTOR' ? '<div class="central-abas"><button class="btn pequeno ativo" data-central="pedidos">Pedidos</button><button class="btn pequeno" data-central="agente">Agente<span class="ag-n" id="agSugN" title="Números errados do formulário" hidden></span></button></div><div id="painelAgente" hidden></div>' : '') +
       '<p class="central-prazo">Correção aceita: ' + (mesesDoPrazo().filter(function (c) { return !compFechada(c); }).map(linhaPrazo).join(' · ') || 'nenhum período') +
         (perfil() === 'ADMIN' ? ' <button class="btn pequeno" id="chatPrazo">Alterar prazo</button>' : '') + '</p>' +
       '<div class="central-topo"><div class="chips" id="chatFiltros"></div>' +
@@ -867,12 +867,14 @@
         if (ag) carregarAgente(); else desenhar();
       });
     });
-    desenhar();
+    desenhar(); contarSug();
+    if (!(S.conf && S.conf.dados)) carregarConferencia().then(sugRefazer);
+    if (S.plan && S.plan.lendo) S.plan.promessa.then(sugRefazer);
     if (volta) $('#chatLista').scrollTop = volta.topo;
   }
 
   // ---------- agente da Central: três filas e histórico ----------
-  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Tem dúvida: precisa de você'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['FORA', 'Fora do mês', 'Mapa de um mês que já fechou'], ['HISTORICO', 'Histórico', ''], ['APROVAR', 'Aprovar', ''], ['APROVADOS', 'Aprovados', '']];
+  var FILAS = [['VERDE', 'Verde', 'As bases confirmam'], ['AMARELO', 'Amarelo', 'Tem dúvida: precisa de você'], ['VERMELHO', 'Vermelho', 'O agente não mexe'], ['FORM', 'Formulário', ''], ['FORA', 'Fora do mês', 'Mapa de um mês que já fechou'], ['HISTORICO', 'Histórico', ''], ['APROVAR', 'Aprovar', ''], ['APROVADOS', 'Aprovados', '']];
   var AG_ACAO = { INCLUIR: 'Incluir o mapa', ALTERAR: 'Corrigir a equipe', RETIRAR: 'Tirar a pessoa', FECHAR: 'Só fechar o pedido', FORA: 'Mapa fora do mês', HUMANO: 'Precisa de uma pessoa', NADA: 'Não mexer' };
   function carregarAgente() {
     var el = $('#painelAgente'); if (!el) return;
@@ -901,6 +903,7 @@
     var histFora = d.historico.filter(function (h) { return h.acao === 'FORA'; }), hist = d.historico.filter(function (h) { return h.acao !== 'FORA'; });
     var fila = S.agFila || 'VERDE', aprov = hist.filter(function (h) { return h.situacao === 'APROVADO'; }), falta = hist.filter(function (h) { return h.situacao === 'A CONFERIR'; }), cont = { HISTORICO: hist.length, APROVAR: falta.length, APROVADOS: aprov.length, FORA: histFora.filter(function (h) { return h.situacao !== 'DESFEITO'; }).length };
     d.itens.forEach(function (r) { cont[r.fila] = (cont[r.fila] || 0) + 1; });
+    var sug = sugestoes().l; cont.FORM = sug.length;
     var atras = d.bases.filter(function (b) { return b.atrasada; });
     var h = '<div class="ag-topo"><div><b>' + (d.ligado ? '● Agente ligado' : '○ Agente desligado: só simulação, nada muda sozinho') + '</b>' + (d.ultimaRodada ? '<small>Última rodada: ' + esc(dataHoraBR(d.ultimaRodada)) + '</small>' : '') + '<small class="ag-quando">Conferido em ' + esc(dataHoraBR(d.geradoEm)) + (d.conferindo ? ' · <b>conferindo novidades com as bases…</b>' : '') + '</small></div>' +
       '<div><button class="btn pequeno" id="agAtualizar">Atualizar</button> ' + (perfil() === 'ADMIN' ? '<button class="btn pequeno' + (d.ligado ? ' perigo' : ' principal') + '" id="agLigar">' + (d.ligado ? 'Desligar' : 'Ligar o agente') + '</button>' : '') + '</div></div>' +
@@ -909,7 +912,9 @@
       '<p class="ag-bases">Resolve sozinho o que as bases confirmam. Caixa zerada: olha a Remuneração. 2 ou 3 mapas no dia: só com recarga na matriz ou com a pessoa em todos na 03.11.29. Mais de 3 mapas, "não sei" para motorista e ajudante ou dúvida: espera por você.</p>' +
       '<p class="ag-bases">' + d.bases.map(function (b) { return esc(b.nome) + ' até <b' + (b.atrasada ? ' class="atras"' : '') + '>' + (b.ultimo ? R.dataBR(b.ultimo).slice(0, 5) : 'nenhum dia') + '</b>'; }).join(' · ') + '</p>' +
       '<div class="chips">' + FILAS.map(function (f) { return '<button class="chip ag-' + f[0].toLowerCase() + (fila === f[0] ? ' ativo' : '') + '" data-ag="' + f[0] + '">' + f[1] + '<span class="n">' + (cont[f[0]] || 0) + '</span></button>'; }).join('') + '</div><div class="central-lista">';
-    if (fila === 'HISTORICO') h += hist.length ? hist.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhuma correção ainda.</p>';
+    if (fila === 'FORM') h += '<p class="ag-bases">Linhas da planilha com mapa que não existe em nenhuma base ou com código fora do cadastro, quase sempre digitado errado no formulário do Google. O agente só sugere: nada muda sem o seu clique.</p>' +
+      (sug.length ? sug.map(cartaoSug).join('') : '<p class="sem-dados">' + (S.conf && S.conf.dados ? 'Nenhum número errado.' : S.conf && S.conf.erro ? 'Não consegui ler as bases agora.' : 'Lendo as bases…') + '</p>');
+    else if (fila === 'HISTORICO') h += hist.length ? hist.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhuma correção ainda.</p>';
     else if (fila === 'APROVAR') h += falta.length ? falta.map(cartaoHistorico).join('') : '<p class="sem-dados">Nada para aprovar.</p>';
     else if (fila === 'APROVADOS') h += aprov.length ? aprov.map(cartaoHistorico).join('') : '<p class="sem-dados">Nenhum pedido aprovado ainda.</p>';
     else {
@@ -1271,10 +1276,101 @@
       if (p.status === 'PENDENTE') a.push({ tipo: 'PEDIDO_CHAT', nivel: 'erro', msg: 'Pedido no chat (' + p.protocolo + '): ' + p.tipo + ' — ' + p.nome + (p.descricao ? ' · "' + p.descricao + '"' : '') });
       else if (p.status === 'LANÇADO NA ROTINA') a.push({ tipo: 'PEDIDO_CHAT', nivel: 'info', msg: 'Pedido do chat ' + p.protocolo + ' já lançado na ROTINA' });
     });
+    var sg = sugestaoDe(r);
+    if (sg) {
+      if (sg.mapa) a = a.filter(function (x) { return x.tipo !== 'RECARGA'; }); // não é recarga: é o mesmo mapa com o número errado
+      textosSug(sg).forEach(function (t) { a.unshift({ tipo: 'SUGESTAO', nivel: t.fraco ? 'info' : 'erro', msg: t.txt }); });
+    }
     var cf = S.confRes && S.confRes.porRegistro[r.id];
     if (cf) cf.forEach(function (it) { a.push({ tipo: 'CONFERENCIA', nivel: 'info', msg: it.nome + ' — ' + it.base.join(' | ') }); });
     return a;
   }
+  // ---------- número errado no formulário: mapa que não existe nas bases e código que não está no cadastro ----------
+  R.NOMES_ALERTA.SUGESTAO = 'Número errado?';
+  var SG = window.Sugestao;
+  // { porId, l }: refaz só quando mudam as linhas ou as bases
+  function sugestoes() {
+    var d = S.conf && S.conf.dados, px = (S.plan && S.plan.regs) || null, c = S.sug;
+    if (!d || !S.dv) return { porId: {}, l: [] };
+    if (c && c.dv === S.dv && c.d === d && c.px === px) return c;
+    if (!S.sugBase || S.sugBase.d !== d) S.sugBase = { d: d, p: SG.preparar(d, lancIndice()) };
+    c = S.sug = { dv: S.dv, d: d, px: px, porId: {}, l: [] };
+    var ids = {}, todos = (S.dados.registros || []).concat(px || []).filter(function (r) { if (ids[r.id] || r.excluido) return false; return ids[r.id] = true; });
+    todos.forEach(function (r) {
+      if (r.promax === 'OK' || r.data < S.conf.lidoDe || r.data > S.conf.lidoAte || obsStatus(r).st === 'OK') return;
+      var m = SG.deMapa(r, S.sugBase.p, todos), k = SG.deCodigos(r, S.sugBase.p, S.cad, S.dados.xadrez);
+      if (m || k.length) { c.porId[r.id] = { r: r, mapa: m, cods: k }; c.l.push(c.porId[r.id]); }
+    });
+    c.l.sort(function (a, b) { return a.r.data < b.r.data ? 1 : a.r.data > b.r.data ? -1 : 0; });
+    return c;
+  }
+  function sugestaoDe(r) { return gestao() ? sugestoes().porId[r.id] : null; }
+  function pesSug(q) { return q.cod + ' - ' + q.nome; }
+  function textosSug(s) {
+    var t = [], m = s.mapa;
+    if (m) t.push({ txt: 'O mapa ' + (m.mapa || 'sem número') + ' não existe na matriz, na 03.11.20, na 03.11.29 nem no BEES. ' +
+      (m.certo ? 'Parece ser o ' + m.l[0].mapa + ' (' + m.l[0].porque.join(', ') + ')' + (m.l[0].linha ? ', que já está na planilha: esta linha é repetida.' : '.') : m.l.length ? 'Pode ser: ' + m.l.map(function (x) { return x.mapa; }).join(', ') + '.' : 'Não achei um parecido, confira com a equipe.') });
+    s.cods.forEach(function (c) {
+      var n = NOME_SLOT[c.slot] + ': ';
+      if (c.dois) t.push({ txt: n + 'o código ' + c.cod + ' parece ser dois juntos: ' + c.dois.map(pesSug).join(' e ') + '.' });
+      else if (c.troca) t.push({ fraco: true, txt: n + 'está ' + c.cod + ' - ' + c.nome + ', mas a 03.11.29 mostra ' + pesSug(c.l[0]) + ' neste mapa.' });
+      else t.push({ txt: n + 'o código ' + c.cod + ' não está no cadastro. ' + (c.l.length ? (c.certo ? 'Parece ser ' : 'Pode ser ') + c.l.slice(0, c.certo ? 1 : 3).map(function (q) { return pesSug(q) + ' (' + q.porque.join(', ') + ')'; }).join(' ou ') + '.' : 'Não achei um parecido.') });
+    });
+    t.forEach(function (x) { x.txt = x.txt.replace(/\.\.$/, '.'); });
+    return t;
+  }
+  function botoesSug(s, naLista) {
+    var r = s.r, m = s.mapa, h = '', um = true;
+    function b(acao, v, txt, cls) { return '<button type="button" class="btn pequeno' + (cls || '') + '" data-sug="' + acao + '" data-sug-id="' + esc(r.id) + '" data-sug-v="' + esc(v) + '">' + esc(txt) + '</button>'; }
+    function pri() { var c = um ? ' principal' : ''; um = false; return c; }
+    if (!podeEditar(r.data)) return '<div class="pedido-acoes"><small>Mês fechado para correção.</small></div>';
+    if (m) m.l.slice(0, m.certo ? 1 : 3).forEach(function (x) {
+      if (!x.linha) h += b('mapa', x.mapa, 'Trocar para ' + x.mapa, m.certo ? pri() : '');
+      else h += (m.certo ? b('excluir', '', 'Excluir esta linha repetida', ' perigo') : '') + b('ver', x.linha.id, 'Ver o ' + x.mapa);
+    });
+    s.cods.forEach(function (c) {
+      if (c.dois) h += b('dois', c.slot, 'Usar ' + c.dois[0].cod + ' e ' + c.dois[1].cod, pri());
+      else c.l.slice(0, c.certo ? 1 : 3).forEach(function (q) { h += b('cod', c.slot + '|' + q.cod, 'Trocar ' + c.cod + ' por ' + pesSug(q), c.certo ? pri() : ''); });
+    });
+    return '<div class="pedido-acoes">' + h + (naLista ? b('editar', '', '✎ Editar linha') : '') + b('certo', '', 'Está certo, tirar o aviso') + '</div>';
+  }
+  function cartaoSug(s) {
+    var r = s.r, c = s.mapa ? s.mapa.certo : s.cods.every(function (x) { return x.certo; });
+    return '<div class="pedido ag-cartao ag-' + (c ? 'amarelo' : 'vermelho') + '"><div class="pedido-topo"><b>Mapa ' + esc(r.mapa || '—') + ' · ' + R.dataBR(r.data) + '</b><span class="st">' + (s.mapa ? 'Mapa não existe' : s.cods.every(function (x) { return x.troca; }) ? 'Ajudante diferente na 03.11.29' : 'Código errado') + '</span></div>' +
+      '<small>' + esc(ORIGEM_NOME[r.origem] || r.origem) + (r.form_hora ? ' · formulário enviado em ' + esc(r.form_hora) : '') + '</small>' +
+      '<div class="ag-linha"><span>Hoje</span>' + esc([r.placa].concat(R.equipe(r).map(function (p) { return [p.cod, p.nome || '(sem nome)'].filter(function (v) { return v != null && v !== ''; }).join(' - '); })).filter(Boolean).join(' · ')) + '</div>' +
+      '<ul class="ag-motivos">' + textosSug(s).map(function (t) { return '<li>' + esc(t.txt) + '</li>'; }).join('') + '</ul>' + botoesSug(s, true) + '</div>';
+  }
+  function sugRefazer() { if (!$('#modal').hidden && $('#painelAgente') && !$('#painelAgente').hidden) desenharAgente(); contarSug(); }
+  function contarSug() { var el = $('#agSugN'), n = gestao() ? sugestoes().l.length : 0; if (el) { el.hidden = !n; el.textContent = n; } }
+  function reabrirAgente() { S.agFila = 'FORM'; reabrirCentral(); var b = $('[data-central="agente"]'); if (b) b.click(); }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-sug]'); if (!b) return;
+    var s = sugestoes().porId[b.dataset.sugId], k = b.dataset.sug, v = b.dataset.sugV, central = !!b.closest('#painelAgente'); if (!s) return;
+    var r = registroPorId(s.r.id) || s.r, n = copia(r), msg = '';
+    if (mesFechado(r)) return;
+    if (k === 'editar') { abrirFormRegistro(r, null, central ? reabrirAgente : null); return; }
+    if (k === 'ver') { if (central) fecharModal(); abrirDetalhes(v); return; }
+    if (k === 'excluir') { excluirMapa(r, central ? reabrirAgente : null, 'Número errado, o certo é o ' + s.mapa.l[0].mapa); return; }
+    if (k === 'certo') { n = resolver(r); msg = 'Conferido: o aviso saiu.'; }
+    else if (k === 'mapa') {
+      var c = s.mapa.l.filter(function (x) { return x.mapa === v; })[0]; if (!c) return;
+      n.mapa = c.mapa; if (c.data) n.data = c.data; if (!R.placaValida(n.placa) && c.placa) n.placa = c.placa;
+      msg = 'Mapa ' + (r.mapa || 'sem número') + ' trocado para ' + c.mapa + '.';
+    } else {
+      var x = v.split('|'), e = s.cods.filter(function (y) { return y.slot === x[0]; })[0]; if (!e) return;
+      if (k === 'dois') {
+        var livre = ['aj1', 'aj2', 'aj3', 'aj4'].filter(function (z) { return z !== e.slot && !n[z + '_nome'] && n[z + '_cod'] == null; })[0];
+        [e.slot, livre].forEach(function (z, i) { n[z + '_cod'] = e.dois[i].cod; n[z + '_nome'] = e.dois[i].nome; });
+        msg = 'Código ' + e.cod + ' separado em ' + e.dois.map(pesSug).join(' e ') + '.';
+      } else {
+        var q = e.l.filter(function (y) { return String(y.cod) === x[1]; })[0]; if (!q) return;
+        n[e.slot + '_cod'] = q.cod; n[e.slot + '_nome'] = q.nome; msg = 'Código ' + e.cod + ' trocado por ' + pesSug(q) + '.';
+      }
+    }
+    b.disabled = true;
+    salvarRegistro(n, msg).then(sugRefazer).catch(function () { b.disabled = false; });
+  });
   // Pessoa em 2 mapas no dia: confere com a 03.11.29 antes de chamar de problema
   function verificarRepetido(a) {
     var px = lancIndice().promax, todos = [a.rep.aqui].concat(a.rep.outros).map(function (o) {
@@ -1870,9 +1966,9 @@
   }
 
   // ---------- excluir e restaurar mapa ----------
-  function excluirMapa(r) {
-    pedirTexto('Excluir o mapa ' + (r.mapa || '?') + ' de ' + R.dataBR(r.data) + ' (' + (R.primeirosNomes(r.mot_nome) || 'sem motorista') + ')? Ele sai da rotina e da consulta dos colaboradores, mas dá para restaurar em "Mapas excluídos". Se ainda estiver na planilha e você importar de novo, ele volta. Motivo:', 'Excluir mapa').then(function (motivo) {
-      if (motivo == null) return;
+  function excluirMapa(r, depois, motivo0) {
+    pedirTexto('Excluir o mapa ' + (r.mapa || '?') + ' de ' + R.dataBR(r.data) + ' (' + (R.primeirosNomes(r.mot_nome) || 'sem motorista') + ')? Ele sai da rotina e da consulta dos colaboradores, mas dá para restaurar em "Mapas excluídos". Se ainda estiver na planilha e você importar de novo, ele volta. Motivo:', 'Excluir mapa', motivo0).then(function (motivo) {
+      if (motivo == null) { if (depois) depois(); return; }
       Api.excluirRegistro(r.id, motivo || 'sem motivo').then(function () {
         var x = registroPorId(r.id); if (x) x.excluido = true;
         if (S.plan && S.plan.regs) S.plan.regs.forEach(function (y) { if (y.id === r.id) y.excluido = true; });
@@ -1883,6 +1979,7 @@
         if (S.tela === 'individual') telaIndividual();
         if (S.tela === 'vermapa') verMapa();
         aviso('Mapa ' + r.mapa + ' excluído.', 'ok');
+        if (depois) depois();
       }).catch(falhou);
     });
   }
@@ -2115,6 +2212,7 @@
         return '<li class="' + a.nivel + '"><b>' + esc(R.NOMES_ALERTA[a.tipo] || a.tipo) + '</b>' + esc(a.msg) + '</li>';
       }).join('') + '</ul>';
     } else h += '<ul class="alertas"><li class="info"><b>Tudo certo</b>Nenhuma divergência nesta linha.</li></ul>';
+    if (ed && sugestaoDe(r)) h += '<div class="sug-caixa">' + botoesSug(sugestaoDe(r)) + '</div>';
     h += htmlAnot(anotDe(ctxLinha(r), true));
 
     function pessoa(c, n) { return (c != null ? '<b>' + esc(c) + '</b> ' : '') + esc(n || ''); }
@@ -6027,9 +6125,9 @@
       $('#cfSim').addEventListener('click', function () { fecharModal(); ok(true); });
     });
   }
-  function pedirTexto(msg, rotulo) {
+  function pedirTexto(msg, rotulo, texto0) {
     return new Promise(function (ok) {
-      abrirModal('Confirmar', '<p>' + esc(msg) + '</p><div class="campo c6"><input id="ptTexto" placeholder="Motivo"></div>',
+      abrirModal('Confirmar', '<p>' + esc(msg) + '</p><div class="campo c6"><input id="ptTexto" placeholder="Motivo" value="' + esc(texto0 || '') + '"></div>',
         '<button class="btn" id="ptNao">Cancelar</button><button class="btn perigo" id="ptSim">' + esc(rotulo || 'OK') + '</button>');
       $('#ptTexto').focus();
       $('#ptNao').addEventListener('click', function () { fecharModal(); ok(null); });

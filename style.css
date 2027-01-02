@@ -972,3 +972,7 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
   .form-duas > aside { flex: 0 0 340px; position: sticky; top: 0; max-height: 70vh; overflow: auto; }
   .form-duas > aside[hidden] { display: none; }
 }
+
+/* Número errado no formulário: sugestão do agente */
+.ag-n { margin-left: 6px; padding: 0 7px; border-radius: 999px; background: #c81e1e; color: #fff; font-size: 11px; font-weight: 700; }
+.sug-caixa { margin: -4px 0 12px; }
