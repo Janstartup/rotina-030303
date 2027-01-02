@@ -4291,16 +4291,94 @@
     $('#conteudo > .lanc').addEventListener('click', function (ev) {
       var a = ev.target.closest('[data-vm]'), r = a && a.dataset.id && registroPorId(a.dataset.id), k = a && a.dataset.vm; if (!a || (k !== 'lancar' && !r)) return;
       function voltar() { if (S.tela === 'vermapa' && $('#vmMapa')) { verMapa(); if (a.closest('#vmRes')) $('#vmMapa').focus(); } }
-      if (k === 'lancar') { irPara('lancamento'); $('#lcMapa').value = S.verMapa; S.lancPrevia(); }
-      else if (k === 'ver') abrirDetalhes(r.id);
-      else if (k === 'anotar') formAnotacao(null, anotDaLinha(r));
-      else if (mesFechado(r)) return;
-      else if (k === 'editar') abrirFormRegistro(r, null, voltar);
-      else if (k === 'segunda') novaSegundaEquipe(r, null, voltar);
-      else if (k === 'excluir') excluirMapa(r);
-      else if (k === 'promax') { a.disabled = true; var n = copia(r); n.promax = r.promax === 'OK' ? '' : 'OK'; salvarRegistro(n, n.promax ? 'PROMAX OK.' : 'PROMAX desmarcado.').catch(function () { a.disabled = false; }); }
+      if (k === 'lancar') { irPara('lancamento'); $('#lcMapa').value = S.verMapa; S.lancPrevia(); } else vmAcao(a, r, voltar);
     });
     verMapa(); i.focus();
+  }
+  // botões de vmBotoes: usados no Conferir mapa e no lado a lado da Remuneração
+  function vmAcao(a, r, voltar) {
+    var k = a.dataset.vm;
+    if (k === 'ver') abrirDetalhes(r.id);
+    else if (k === 'anotar') formAnotacao(null, anotDaLinha(r));
+    else if (mesFechado(r)) return;
+    else if (k === 'editar') abrirFormRegistro(r, null, voltar);
+    else if (k === 'segunda') novaSegundaEquipe(r, null, voltar);
+    else if (k === 'excluir') excluirMapa(r, voltar);
+    else if (k === 'promax') { a.disabled = true; var n = copia(r); n.promax = r.promax === 'OK' ? '' : 'OK'; salvarRegistro(n, n.promax ? 'PROMAX OK.' : 'PROMAX desmarcado.').then(function () { if (voltar) voltar(); }, function () { a.disabled = false; }); }
+  }
+  // um ou dois mapas lado a lado, uma linha para cada arquivo. o.caixas(m) = { cx31, cxBees, dev } ou null; o.mudou() depois de editar
+  function ladoALado(el, ms, o) {
+    carregarConferencia(); lerPlanilhaToda();
+    var conf = S.conf, lendo = !conf.dados && conf.carregando, erro = !lendo && !conf.dados ? conf.erro || 'sem resposta' : '', ix = lancIndice();
+    if (lendo) conf.promessa.then(function () { if (el.isConnected && S.conf === conf) ladoALado(el, ms, o); });
+    var P = S.plan, falta = P && P.lendo && ms.some(function (m) { return !linhasNaPlanilha(m).length; });
+    if (falta) P.promessa.then(function () { if (el.isConnected) ladoALado(el, ms, o); });
+    function pes(cod, nome) { return cod != null && cod !== '' || nome ? (cod ? '<b>' + esc(cod) + '</b> - ' : '') + esc(nome || '(fora do cadastro)') : ''; }
+    function doCad(cod, fun) { var x = R.porCodigo(S.cad, cod, fun); return pes(cod, x && x.nome); }
+    function temMatriz(dia) { var z = conf.dados.matriz, i = z.cols.indexOf('data'); return z.linhas.some(function (l) { return l[i] === dia; }); }
+    var l = ms.map(function (m) {
+      var g = ix[CF.chaveMapa(m)] || {}, regs = linhasNaPlanilha(m);
+      return { m: m, regs: regs, r: regs[0] || null, z: g.matriz || null, p: g.m031 || null, x: g.px || null, fases: g.fases || [], cx: o.caixas(m) };
+    });
+    function dif(sim, txt) { return sim ? ' <em class="ld-dif">' + txt + '</em>' : ''; }
+    function linhas(a) { return '<dl>' + a.filter(Boolean).map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + (x[1] || '—') + '</dd>'; }).join('') + '</dl>'; }
+    function nao(txt) { return '<span class="px-st dif">Não aparece</span>' + (txt ? '<br><small>' + txt + '</small>' : ''); }
+    function dtPl(a, data, placa) { // data e placa de um arquivo, comparadas com a planilha
+      return [['Data', R.dataBR(data) + dif(a.r && data && a.r.data !== data, 'diferente da planilha')], ['Placa', esc(placa) + dif(a.r && placa && a.r.placa && R.normPlaca(a.r.placa) !== R.normPlaca(placa), 'diferente da planilha')]];
+    }
+    function motDif(a, cod) { return a.r && cod && Number(a.r.mot_cod) !== Number(cod) && Number(a.r.mot2_cod) !== Number(cod); }
+    var fontes = [
+      ['Planilha Operacional', function (a) {
+        if (!a.r) return falta ? '<small>Procurando na planilha…</small>' : nao(P && P.regs ? 'Procurei de ' + R.dataBR(P.de) + ' a ' + R.dataBR(P.ate) + '.' : '');
+        return a.regs.map(function (r) {
+          return linhas([['Data', R.dataBR(r.data)], ['Placa', esc(r.placa)], ['Motorista', [r.mot_nome ? pes(r.mot_cod, r.mot_nome) : r.mot_cod ? doCad(r.mot_cod, 'MOT') : '', pes(r.mot2_cod, r.mot2_nome)].filter(Boolean).join('<br>')],
+            ['Ajudantes', ['aj1', 'aj2', 'aj3', 'aj4'].map(function (k) { return pes(r[k + '_cod'], r[k + '_nome']); }).filter(Boolean).join('<br>') || (R.terceirizado(r) ? 'Terceirizados' : 'Sem ajudante')],
+            ['PROMAX', r.promax === 'OK' ? 'OK' : 'Pendente'], r.obs ? ['Obs.', esc(r.obs)] : null, r.origem ? ['Origem', esc(r.origem)] : null]) + vmBotoes(r);
+        }).join('<hr>');
+      }],
+      ['Matriz do dia', function (a) {
+        if (!a.z) return nao(a.r && !temMatriz(a.r.data) ? 'A matriz de ' + R.dataBR(a.r.data) + ' não foi importada.' : '');
+        var nome = a.r && R.norm(a.r.mot_nome);
+        return linhas(dtPl(a, a.z.data, a.z.placa).concat([['Motorista', esc(a.z.mot) + dif(nome && a.z.mot && !CF.mesmaPessoa(nome, a.z.mot), 'diferente da planilha')], ['Cidade', esc(a.z.cidade)]]));
+      }],
+      ['03.11.20', function (a) {
+        if (!a.p) return nao('');
+        return linhas(dtPl(a, a.p.data, a.p.placa).concat([['Motorista', (a.p.motCod ? doCad(a.p.motCod, 'MOT') : 'Sem motorista') + dif(motDif(a, a.p.motCod), 'diferente da planilha')],
+          ['Situação', a.fases.indexOf('NAO GERA CARREGAMENTO') >= 0 ? 'Não gera carregamento' : a.fases.some(function (f) { return /^PC.FINANCEIRA/.test(f); }) ? 'PC financeira' : esc((FASES_1120[a.fases[a.fases.length - 1]] || ''))]]));
+      }],
+      ['03.11.29', function (a) {
+        var dia = semDiaPromax(a.r || { mapa: a.m }), c = a.r && a.x ? CF.compararPromax(a.r, ix.promax) : null;
+        if (!a.x) return nao(dia ? 'A 03.11.29 de ' + R.dataBR(dia) + ' não foi importada.' : '');
+        return linhas(dtPl(a, a.x.data, a.x.placa).concat([['Motorista', (a.x.motCod ? doCad(a.x.motCod, 'MOT') : 'Sem motorista') + dif(motDif(a, a.x.motCod), 'diferente da planilha')],
+          ['Ajudantes', (a.x.ajs.map(function (k) { return doCad(k, 'AJ'); }).join('<br>') || 'Sem ajudante') + dif(c && c.st === 'DIF' && /ajudante/.test(c.txt), 'diferente da planilha')]]));
+      }]];
+    function caixas(a) {
+      if (!a.cx) return '<small>Sem essa informação para este mapa.</small>';
+      return linhas([['03.11.20', a.cx.cx31 == null ? 'Não aparece' : '<b>' + num(a.cx.cx31) + '</b>'], ['BEES', a.cx.cxBees == null ? 'Não aparece' : '<b>' + num(a.cx.cxBees) + '</b>' + (a.cx.dev ? ' e ' + num(a.cx.dev) + ' de devolução' : '')]]);
+    }
+    el.innerHTML = (lendo || erro ? '' : ladoResumo(l)) + '<table class="ld-tab"><thead><tr><th></th>' + l.map(function (a) { return '<th>Mapa ' + esc(a.m) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      fontes.map(function (f, i) {
+        return '<tr><th>' + f[0] + '</th>' + (i && (lendo || erro) ? '<td colspan="' + l.length + '"><small>' + (lendo ? 'Lendo os arquivos importados…' : 'Não consegui ler os arquivos. ' + esc(erro)) + '</small></td>' : l.map(function (a) { return '<td>' + f[1](a) + '</td>'; }).join('')) + '</tr>';
+      }).join('') + '<tr><th>Caixas</th>' + l.map(function (a) { return '<td>' + caixas(a) + '</td>'; }).join('') + '</tr></tbody></table>';
+    $$('[data-vm]', el).forEach(function (b) {
+      b.addEventListener('click', function () { var r = registroPorId(b.dataset.id); if (r) vmAcao(b, r, o.mudou); });
+    });
+  }
+  // a frase de cima: onde cada número existe e o que os dois têm igual
+  function ladoResumo(l) {
+    function onde(a) { return [a.z && 'matriz', a.p && '03.11.20', a.x && '03.11.29'].filter(Boolean); }
+    function junta(t) { return t.length > 1 ? t.slice(0, -1).join(', ') + ' e ' + t[t.length - 1] : t[0] || ''; }
+    function frase(a) { var w = onde(a); return 'O <b>' + esc(a.m) + '</b> ' + (w.length ? 'aparece em: ' + junta(w) + '.' : 'não aparece na matriz, na 03.11.20 nem na 03.11.29.') + (a.r ? '' : ' Não está na planilha.'); }
+    var a = l[0], b = l[1], h = l.map(frase).join(' '), cor = 'lendo';
+    if (b && a.r && b.r) {
+      var d = difPlanilha(a.r, b.r), soA = !onde(a).length && onde(b).length, soB = !onde(b).length && onde(a).length;
+      h += '<br>Na planilha, ' + (d.length ? 'os dois têm diferente: ' + junta(d) + '.' : 'os dois têm a mesma data, placa, motorista e ajudantes.');
+      if ((soA || soB) && d.indexOf('motorista') < 0) {
+        var x = soA ? a : b, y = soA ? b : a; cor = 'ja';
+        h += '<br><b>O ' + esc(x.m) + ' parece ser o ' + esc(y.m) + ' com o número errado, lançado duas vezes.</b> Se for isso, exclua o ' + esc(x.m) + '. Se foram duas viagens, corrija o número em Editar linha.';
+      }
+    }
+    return '<div class="lc-sinal ' + cor + '">' + h + '</div>';
   }
   function vmBotoes(r) {
     if (!podeEditar(r.data)) return '<p class="vm-bts">O mês deste mapa está fechado para correção.</p>';
@@ -6010,7 +6088,7 @@
   // =====================================================================
   function telaRemuneracao() {
     window.Remuneracao.tela({ $: $, $$: $$, S: S, esc: esc, num: num, moeda: moeda, aviso: aviso, falhou: falhou, icone: icone, abrirModal: abrirModal, fecharModal: fecharModal,
-      periodo: periodo, podeEditar: podeEditar, exportar: exportar, carregarExcelJS: carregarExcelJS });
+      periodo: periodo, podeEditar: podeEditar, exportar: exportar, carregarExcelJS: carregarExcelJS, ladoALado: ladoALado });
   }
 
   function telaUsuarios() {

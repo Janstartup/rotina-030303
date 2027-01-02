@@ -482,7 +482,7 @@
   // =====================================================================
   // TELA
   // =====================================================================
-  var X = null, V = { aba: 'MOTORISTA', busca: '', aberto: {}, so: '' }; // X: ferramentas do app.js; V: estado da tela
+  var X = null, V = { aba: 'MOTORISTA', busca: '', aberto: {}, so: '', lado: null, dig: {} }; // X: ferramentas do app.js; V: estado da tela
   var TIPOS_AVISO = { SEM_CAIXA: 'Mapas sem caixas', EQUIPE: 'Equipe diferente do arquivo', FORA: 'No arquivo e fora da ROTINA', SEM_CODIGO: 'Mapas sem motorista ou pessoa sem código', TOTAL: 'Total diferente do arquivo', SEM_VALOR: 'Pessoas sem valor ou sem cadastro', SEM_ADMISSAO: 'Pessoas sem admissão no cadastro', SEM_CIDADE: 'Pessoas do interior sem cidade no cadastro', RECOLHA: 'Recolhas para conferir', INDICADOR: 'Pessoas sem algum indicador', NIVEL: 'Valor pela admissão diferente do arquivo', VERIFICAR: 'Mapas em VERIFICAR ou OCULTO' };
   function dm(d) { return d ? R.dataBR(d) : ''; }
 
@@ -617,19 +617,21 @@
       return;
     }
     function usar(m, q, txt) { return q > 0 && X.podeEditar(m.data) ? ' <button class="btn pequeno" data-rm-usar="' + m.mapa + '|' + q + '">' + (txt || 'Usar') + ' ' + X.num(q) + '</button>' : ''; }
+    function botaoLado(m, n) { var ab = V.lado && V.lado[0] === m && (V.lado[1] || '') === (n || ''); return '<button class="btn pequeno" data-rm-lado="' + m + '|' + (n || '') + '" aria-expanded="' + !!ab + '">' + (ab ? 'Fechar ' : '') + (n ? m + ' | ' + n : 'Ver o mapa') + '</button>'; }
     function linha(m) {
       var z = este.zer[m.mapa] || { outros: [] }, a = z.r31, b = z.bees, dicas = [], q = a ? a.caixas : 0;
       if (q) dicas.push('<b>' + X.num(q) + '</b> pela 03.11.20 (carregadas, ainda com a devolução)' + usar(m, q));
       z.outros.forEach(function (o) {
         var n = o.bees && o.bees.caixas ? o.bees.caixas : o.cx31;
         dicas.push('Mapa <b>' + esc(o.mapa) + '</b>' + (o.parecido ? ', número quase igual' : '') + ', ' + dm(o.data) + ', ' + (o.mesmaPlaca ? 'mesma placa' : esc(o.placa || 'sem placa')) + ', ' + (o.mesmoMot ? 'mesmo motorista' : 'motorista ' + (o.mot || '-')) + ': 03.11.20 <b>' + X.num(o.cx31) + '</b> · BEES <b>' + (o.bees ? X.num(o.bees.caixas) + (o.bees.devolucao ? ' (+ ' + X.num(o.bees.devolucao) + ' de devolução)' : '') : 'não tem') + '</b>. ' +
-          (o.naRotina ? '<span class="px-st dif">Já está na ROTINA: veja se este não é repetido</span>' : 'Não está na ROTINA.' + usar(m, n)));
+          (o.naRotina ? '<span class="px-st dif">Já está na ROTINA: veja se este não é repetido</span>' : 'Não está na ROTINA.' + usar(m, n)) + ' ' + botaoLado(m.mapa, o.mapa));
       });
       return '<tr><td>' + dm(m.data) + '</td><td><b>' + esc(m.mapa) + '</b></td><td>' + m.equipe.map(function (x) { return esc(x.c + ' - ' + x.n); }).join('<br>') + '<br><small>' + esc(m.placa || 'sem placa') + '</small></td>' +
         '<td>' + (a ? '<b>' + X.num(a.caixas) + '</b> caixas<br><small>' + esc([a.fase, a.naoGera ? 'não gera carregamento' : '', a.mot ? 'motorista ' + a.mot : 'sem motorista', a.placa].filter(Boolean).join(' · ')) + '</small>' : '<span class="px-st dif">Não aparece</span>') + '</td>' +
         '<td>' + (b ? '<b>' + X.num(b.caixas) + '</b> caixas<br><small>devolução ' + X.num(b.devolucao) + '</small>' : '<span class="px-st dif">Não aparece</span>') + '</td>' +
-        '<td class="rm-dicas">' + (dicas.map(function (t) { return '<div>' + t + '</div>'; }).join('') || '<small>' + (a ? 'A 03.11.20 ' + (b ? 'e o BEES também mostram 0' : 'também mostra 0') + '. Veja no Promax se este mapa teve entrega.' : 'O número não existe na 03.11.20. Confira o número do mapa no Promax.') + '</small>') + '</td>' +
-        '<td class="rm-dig">' + (X.podeEditar(m.data) ? '<input inputmode="numeric" maxlength="5" aria-label="Caixas do mapa ' + esc(m.mapa) + '" data-rm-zq="' + m.mapa + '"><button class="btn pequeno principal" data-rm-zok="' + m.mapa + '">Salvar</button>' : '<small>Mês fechado</small>') + '</td></tr>';
+        '<td class="rm-dicas">' + (dicas.map(function (t) { return '<div>' + t + '</div>'; }).join('') || '<small>' + (a ? 'A 03.11.20 ' + (b ? 'e o BEES também mostram 0' : 'também mostra 0') + '. Veja no Promax se este mapa teve entrega.' : 'O número não existe na 03.11.20. Confira o número do mapa no Promax.') + '</small>') + (z.outros.length ? '' : '<div>' + botaoLado(m.mapa) + '</div>') + '</td>' +
+        '<td class="rm-dig">' + (X.podeEditar(m.data) ? '<input inputmode="numeric" maxlength="5" aria-label="Caixas do mapa ' + esc(m.mapa) + '" data-rm-zq="' + m.mapa + '" value="' + esc(V.dig[m.mapa] || '') + '"><button class="btn pequeno principal" data-rm-zok="' + m.mapa + '">Salvar</button>' : '<small>Mês fechado</small>') + '</td></tr>' +
+        (V.lado && V.lado[0] === m.mapa ? '<tr class="px-det"><td colspan="7"><div class="ld-topo"><b>' + V.lado.filter(Boolean).join(' | ') + '</b><label>Comparar com outro mapa <input id="rmLadoOutro" inputmode="numeric" maxlength="6" placeholder="000000"></label></div><div id="rmLado" aria-live="polite"></div></td></tr>' : '');
     }
     function bloco(tit, txt, l) {
       l = l.filter(function (m) { return bate([m.mapa, m.placa].concat(m.equipe.map(function (x) { return x.c + ' ' + x.n; })).join(' ')); });
@@ -638,20 +640,43 @@
     el.innerHTML = bloco('Zerados, para você digitar', 'Caixas 0 e devolução 0. O botão Usar só preenche o campo: nada é gravado antes de você clicar em Salvar.', zer) +
       bloco('Com a quantidade provisória da 03.11.20', 'Já contam com a quantidade da 03.11.20. Quando o BEES desses dias for importado, ele entra no lugar sozinho. Se você digitar, vale o digitado.', prov) || '<p>Nenhum mapa com essa busca.</p>';
     function campo(m) { return X.$('[data-rm-zq="' + m + '"]'); }
+    function caixasDe(m) { // o que a busca já trouxe: o próprio mapa ou um dos parecidos
+      var z = este.zer[m], o = null;
+      if (z) return { cx31: z.r31 ? z.r31.caixas : null, cxBees: z.bees ? z.bees.caixas : null, dev: z.bees ? z.bees.devolucao : 0 };
+      Object.keys(este.zer).forEach(function (k) { este.zer[k].outros.forEach(function (x) { if (x.mapa === m) o = x; }); });
+      return o && { cx31: o.cx31, cxBees: o.bees ? o.bees.caixas : null, dev: o.bees ? o.bees.devolucao : 0 };
+    }
+    function abrirLado(par) { V.lado = par; telaZeradas(el, d); }
+    if (X.$('#rmLado')) {
+      var tinha = {}; S.dados.registros.forEach(function (r) { tinha[chave(r.mapa)] = 1; });
+      X.ladoALado(X.$('#rmLado'), V.lado.filter(Boolean), { caixas: caixasDe, mudou: function () {
+        if (S.rem !== este && S.rem.comp !== este.comp || S.tela !== 'remuneracao' || V.aba !== 'ZERADAS') return;
+        var novo = S.dados.registros.some(function (r) { return !r.excluido && r.mapa && !tinha[chave(r.mapa)]; }); // número trocado: busca as caixas dele
+        if (novo) recarregar(); else tela(X);
+      } });
+      X.$('#rmLadoOutro').addEventListener('input', function () {
+        var m = this.value.replace(/\D/g, ''), v = V.lado; if (m.length !== 6 || m === v[0]) return;
+        abrirLado([v[0], m]);
+        if (!caixasDe(m)) raiz.Api.remZeradas([m]).then(function (r) { if (r[m] && S.rem === este && este.zer) { este.zer[m] = r[m]; if (V.lado && V.lado[1] === m && X.$('#rmLado')) abrirLado(V.lado); } }, function () { });
+      });
+    }
+    X.$$('[data-rm-lado]').forEach(function (b) { b.addEventListener('click', function () {
+      var p = b.dataset.rmLado.split('|'), fecha = b.getAttribute('aria-expanded') === 'true'; abrirLado(fecha ? null : p);
+      var n = X.$('[data-rm-lado="' + b.dataset.rmLado + '"]'); if (n) n.focus();
+    }); });
     function salvar(m) {
       var t = campo(m).value.replace(/[.\s]/g, ''), bt = X.$('[data-rm-zok="' + m + '"]');
       if (!/^\d+$/.test(t)) { X.aviso('Digite a quantidade de caixas, só números.', 'erro'); campo(m).focus(); return; }
       bt.disabled = true;
       raiz.Api.remSalvarCaixas(m, Number(t)).then(function (r) {
-        X.aviso('Caixas do mapa ' + m + ' salvas.', 'ok'); este.dados.caixas[m] = r; guardar(este); if (este.carregando) este.velho = true; // sem recarregar: o que foi digitado nas outras linhas fica
-        var l = campo(m), dig = {}; X.$$('[data-rm-zq]').forEach(function (i) { if (i.value && i !== l) dig[i.dataset.rmZq] = i.value; });
+        X.aviso('Caixas do mapa ' + m + ' salvas.', 'ok'); este.dados.caixas[m] = r; delete V.dig[m]; guardar(este); if (este.carregando) este.velho = true; // sem recarregar: o que foi digitado nas outras linhas fica
         if (S.rem !== este || S.tela !== 'remuneracao' || V.aba !== 'ZERADAS') return;
-        tela(X); Object.keys(dig).forEach(function (k) { if (campo(k)) campo(k).value = dig[k]; });
+        tela(X);
       }).catch(function (e) { bt.disabled = false; X.falhou(e); });
     }
-    X.$$('[data-rm-usar]').forEach(function (b) { b.addEventListener('click', function () { var p = b.dataset.rmUsar.split('|'); campo(p[0]).value = p[1]; campo(p[0]).focus(); }); });
+    X.$$('[data-rm-usar]').forEach(function (b) { b.addEventListener('click', function () { var p = b.dataset.rmUsar.split('|'); campo(p[0]).value = V.dig[p[0]] = p[1]; campo(p[0]).focus(); }); });
     X.$$('[data-rm-zok]').forEach(function (b) { b.addEventListener('click', function () { salvar(b.dataset.rmZok); }); });
-    X.$$('[data-rm-zq]').forEach(function (i) { i.addEventListener('keydown', function (e) { if (e.key === 'Enter') salvar(i.dataset.rmZq); }); });
+    X.$$('[data-rm-zq]').forEach(function (i) { i.addEventListener('input', function () { V.dig[i.dataset.rmZq] = i.value; }); i.addEventListener('keydown', function (e) { if (e.key === 'Enter') salvar(i.dataset.rmZq); }); });
   }
   function celDev(m) { return '<td class="px-r">' + (m.dev === '' ? '<small>sem dado</small>' : m.dev ? '<b>' + X.num(m.dev) + '</b>' : '0') + '</td>'; }
   function pct(v) { return tem(v) ? valorTxt(Number(v) * 100) : ''; }
