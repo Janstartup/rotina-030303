@@ -993,3 +993,9 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .ld-tab dd { margin: 0; }
 .ld-dif { font-style: normal; font-weight: 700; color: #9b1c1c; }
 @media (max-width: 760px) { .ld-topo, .ld-tab, #rmLado > .lc-sinal { position: sticky; left: 8px; max-width: calc(100vw - 76px); } .ld-tab th:first-child { width: 62px; font-size: 11px; } .ld-tab th, .ld-tab td { padding: 6px; } .ld-tab dl { grid-template-columns: 1fr; gap: 0; } .ld-tab dd { margin-bottom: 4px; } }
+
+/* Central: várias pessoas pedindo o mesmo mapa */
+.juntos { grid-column: 1 / -1; display: grid; gap: 4px; border: 1px solid #a9c5ee; background: #eef4fd; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 13px; }
+.juntos small { color: #444; }
+.central-lista .juntos { margin-bottom: 0; }
+.central-item.do-grupo { border-left: 4px solid #2f6fd0; }

@@ -607,6 +607,14 @@
     $$('[data-ped-usar],[data-ped-editar],[data-ped-segunda],[data-ped-tirar]', raiz).forEach(function (b) {
       b.addEventListener('click', function () { S.daCentral = raiz.id === 'chatLista' || raiz.id === 'chatLado' ? b.dataset.pedUsar || b.dataset.pedEditar || b.dataset.pedSegunda || b.dataset.pedTirar : ''; });
     });
+    $$('[data-ped-juntos]', raiz).forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation(); var m = b.dataset.pedJuntos, g = pedidosJuntos(m), r = g && registroDoMapa(m, true); if (!g) return;
+        b.disabled = true; b.textContent = 'Conferindo nas bases…';
+        Promise.resolve(!r && procurandoFora() ? S.plan.promessa : null).then(function () { r = registroDoMapa(m, true); return Promise.all(g.l.reduce(function (a, p) { return a.concat(basesQueFaltam(p, r)); }, [])); })
+          .then(function () { usarJuntos(m, raiz.id === 'chatLista'); });
+      });
+    });
     $$('[data-ped-nome]', raiz).forEach(function (b) {
       b.addEventListener('click', function () {
         var x = b.dataset.pedNome.split('|'), T = S.pedEsc = S.pedEsc || {}, e = T[x[0]] = T[x[0]] || {}, k = x[1], p = pedidoDe(x[0]);
@@ -688,6 +696,12 @@
         if (k && !R.ajudantes(r).some(function (y) { return y.slot === k; })) { novo[k + '_cod'] = x.cod; novo[k + '_nome'] = x.nome; }
       });
       manterConfirmados(novo, p);
+      // quem também pediu este mapa e já está na linha não sai porque o outro pedido não fala dele
+      R.ajudantes(r).forEach(function (x) {
+        if (R.ajudantes(novo).some(function (y) { return igualPes(x, y); }) || !pedidosDoMapa(r.mapa).some(function (o) { return o !== p && o.status !== 'RECUSADO' && pedeInclusao(o) && !/^MOT/.test(R.norm(o.funcao)) && igualPes(quemPediu(o), x); })) return;
+        var k = ['aj1', 'aj2', 'aj3', 'aj4'].filter(function (s) { return !novo[s + '_nome'] && novo[s + '_cod'] == null; })[0];
+        if (k) { novo[k + '_cod'] = x.cod; novo[k + '_nome'] = x.nome; }
+      });
       if (!novo.placa) novo.placa = placaDoMapa(novo, p.placa).placa;
       // pedido do gestor: usar a equipe já deixa PROMAX OK e status OK
       var nota = obsStatus(r).nota;
@@ -758,6 +772,80 @@
     return (l.length > 1 && (l.filter(function (r) { return estaNaLinha(r, p.nome); })[0] || l.filter(function (r) { return estaNaLinha(r, eq.mot); })[0])) || registroDoMapa(p.mapa, true);
   }
 
+  // ---------- várias pessoas pedindo o mesmo mapa: uma equipe só, com todos ----------
+  function pedeInclusao(p) { return !p.naoFez && /FALTANDO|CORRECAO/.test(R.norm(p.tipo)) && mapasDoPedido(p).length === 1; }
+  function igualPes(a, b) { // "BRUNO" no pedido é o BRUNO CHENA que também pediu
+    if (a.cod != null && b.cod != null) return Number(a.cod) === Number(b.cod);
+    function dentro(x, y) { var n = R.norm(y.nome).split(' '), t = R.norm(x.nome); return x.cod == null && t.length > 2 && t.split(' ').every(function (w) { return n.indexOf(w) >= 0; }); }
+    return R.nomesConferem(a.nome, b.nome) || dentro(a, b) || dentro(b, a);
+  }
+  // quem pediu, como está no cadastro
+  function quemPediu(p) {
+    var mot = /^MOT/.test(R.norm(p.funcao)), cod = Number(String(p.codigo || '').replace(/\D/g, '')) || null, c = cod && R.porCodigo(S.cad, cod, mot ? 'MOT' : 'AJ');
+    if (c && !R.nomesConferem(c.nome, p.nome)) c = null;
+    if (!c) { var l = S.cad.lista.filter(function (x) { return x.cod != null && x.funcao === (mot ? 'MOTORISTA' : 'AJUDANTE') && / /.test(R.norm(p.nome)) && R.nomesConferem(x.nome, p.nome); }); c = l.length === 1 ? l[0] : null; }
+    return { mot: mot, cod: c ? Number(c.cod) : null, nome: c ? c.nome : R.norm(p.nome) };
+  }
+  // pedidos pendentes de pessoas diferentes para o mesmo mapa; null se for uma pessoa só
+  function pedidosJuntos(mapa) {
+    var l = pedidosDoMapa(mapa).filter(function (p) { return p.status === 'PENDENTE' && pedeInclusao(p); }).reverse(), pes = []; // quem pediu primeiro vem primeiro
+    l.forEach(function (p) { var q = quemPediu(p); if (!pes.some(function (x) { return x.mot === q.mot && igualPes(x, q); })) pes.push(q); });
+    return pes.length > 1 ? { mapa: String(mapa), l: l, pes: pes } : null;
+  }
+  // a equipe que sai da linha de hoje + quem pediu + quem eles informaram
+  function equipeJunta(g) {
+    var linhas = linhasDoMapa(g.mapa, true), r = linhas[0] || null, mots = [], mot2 = null, ajs = [], avisos = [], base = null;
+    function por(l, x) { if (x && (x.nome || x.cod != null) && !l.some(function (y) { return igualPes(x, y); })) l.push({ cod: x.cod == null ? null : Number(x.cod), nome: x.nome }); }
+    var eqs = g.l.map(function (p) { if (p.base && p.base.mot && !base) base = p.base.mot; return equipeDoPedido(p); });
+    eqs.forEach(function (e) { if (e.mot2 && !mot2 && (e.mot2.nome || e.mot2.cod != null)) mot2 = { cod: e.mot2.cod, nome: e.mot2.nome }; });
+    g.pes.forEach(function (q) { if (!q.mot) por(ajs, q); else if (!(mot2 && igualPes(mot2, q))) por(mots, q); });
+    eqs.forEach(function (e) { if (e.mot && !e.mot.daBase && !(mot2 && igualPes(mot2, e.mot))) por(mots, e.mot); });
+    eqs.forEach(function (e) { ['aj1', 'aj2', 'aj3'].forEach(function (k) { if (e[k] && !e[k].daBase) por(ajs, e[k]); }); });
+    if (r) R.ajudantes(r).forEach(function (a) { por(ajs, a); });
+    var atual = r && (r.mot_nome || r.mot_cod != null) ? { cod: r.mot_cod, nome: r.mot_nome } : null, mot = mots[0] || atual || base;
+    if (!mot2 && r && (r.mot2_nome || r.mot2_cod != null)) mot2 = { cod: r.mot2_cod, nome: r.mot2_nome };
+    if (linhas.length > 1) avisos.push('Este mapa já tem 2 equipes na planilha: confira em qual delas cada um entra.');
+    else if (mots.length > 1) avisos.push('Os pedidos falam de motoristas diferentes (' + mots.map(pesSug2).join(' e ') + '): pode ser um mapa com 2 equipes.');
+    else {
+      if (mots[0] && atual && !igualPes(mots[0], atual)) avisos.push('Hoje a planilha está com o motorista ' + pesSug2(atual) + '.');
+      if (!mot) avisos.push('Ninguém informou o motorista.');
+      if (ajs.length > 2) avisos.push('Ficam ' + ajs.length + ' ajudantes: confira se todos foram.');
+      var bs = g.l.map(function (p) { return p.base; }).filter(Boolean)[0], alem = bs ? (bs.ajs || []).filter(function (x) { return !ajs.some(function (y) { return igualPes(x, y); }); }) : [];
+      if (alem.length) avisos.push('As bases mostram também ' + alem.map(pesSug2).join(' e ') + (bs.ajsDe ? ' (' + bs.ajsDe + ')' : '') + ': confira.');
+    }
+    return { r: r, mot: mot, mot2: mot2, ajs: ajs, avisos: avisos, pode: linhas.length < 2 && mots.length < 2 && ajs.length <= 4 };
+  }
+  function pesSug2(q) { return (q.cod != null ? q.cod + ' - ' : '') + (q.nome || 'sem nome'); }
+  function caixaJuntos(g, ed) {
+    var e = equipeJunta(g), todos = e.r && g.pes.every(function (q) { return R.equipe(e.r).some(function (x) { return igualPes(x, q); }); });
+    return '<div class="juntos"><b>' + g.pes.length + ' pessoas pediram o mapa ' + esc(g.mapa) + '</b><div>' + g.pes.map(function (q) { return esc((q.mot ? 'Motorista ' : 'Ajudante ') + pesSug2(q)); }).join(' <br>') + '</div>' +
+      (todos ? '<div>✓ Todos já estão na linha deste mapa.</div>' : e.pode ? '<div>Sugestão de equipe: Mot. <b>' + esc(e.mot ? pesSug2(e.mot) : '—') + '</b>' + (e.mot2 ? ' · Mot. 2 <b>' + esc(pesSug2(e.mot2)) + '</b>' : '') + e.ajs.map(function (a, i) { return ' · Aj.' + (i + 1) + ' <b>' + esc(pesSug2(a)) + '</b>'; }).join('') + '</div>' : '') +
+      e.avisos.map(function (t) { return '<small>⚠ ' + esc(t) + '</small>'; }).join('') +
+      (ed && e.pode && !todos && (!e.r || podeEditar(e.r.data)) ? '<div class="pedido-acoes"><button type="button" class="btn pequeno principal" data-ped-juntos="' + esc(g.mapa) + '">' + (e.r ? 'Colocar todos no mapa' : 'Criar linha com todos') + '</button><small>Abre a linha preenchida para você conferir e salvar.</small></div>' : '') + '</div>';
+  }
+  // abre a linha já com todos; ao salvar, fecha os pedidos de quem entrou
+  function usarJuntos(mapa, daCentral) {
+    var g = pedidosJuntos(mapa); if (!g) return;
+    var e = equipeJunta(g), r = e.r, p0 = g.l[0]; if (!e.pode || (r && mesFechado(r))) return;
+    var novo = r ? copia(r) : {};
+    if (e.mot) { novo.mot_cod = e.mot.cod; novo.mot_nome = e.mot.nome; }
+    if (e.mot2) { novo.mot2_cod = e.mot2.cod; novo.mot2_nome = e.mot2.nome; }
+    ['aj1', 'aj2', 'aj3', 'aj4'].forEach(function (k, i) { var a = e.ajs[i]; novo[k + '_cod'] = a ? a.cod : null; novo[k + '_nome'] = a ? a.nome : ''; });
+    if (e.ajs.length < 2) manterConfirmados(novo, p0);
+    S.daCentral = daCentral ? p0.protocolo : '';
+    function fim(s) {
+      var salvo = s && s.mapa ? s : registroDoMapa(mapa, true);
+      g.l.filter(function (p) { return p.status === 'PENDENTE' && salvo && R.equipe(salvo).some(function (x) { return igualPes(x, quemPediu(p)); }); }).reduce(function (a, p) {
+        return a.then(function () { if (p.status === 'PENDENTE') return mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Equipe de ' + g.pes.length + ' pedidos do mesmo mapa'); });
+      }, Promise.resolve());
+      voltarCentral(p0);
+    }
+    if (r) { if (e.ajs.length) novo.obs = comTerc(novo.obs, false); abrirFormRegistro(novo, { _placa: p0.placa }, fim); return; }
+    var b = g.l.map(function (p) { return p.base; }).filter(function (x) { return x && x.data; })[0], dp = g.l.map(function (p) { return R.brParaISO(p.dataMapa); }).filter(Boolean)[0], pl = g.l.map(function (p) { return p.placa; }).filter(Boolean)[0];
+    novo.mapa = String(mapa); novo.data = (b && b.data) || dp || R.brParaISO(p0.data); novo._data = b ? 'Data: ' + b.dataDe : dp ? 'Data do pedido, confira' : 'Dia do pedido, confira a data do mapa'; novo._placa = pl || (b && b.placa);
+    abrirFormRegistro(null, novo, fim);
+  }
+
   // ao lado da solicitação: a linha do mapa na Planilha Operacional, comparada com o que o colaborador informou
   function mapasDoPedido(p) { return (p.mapas && p.mapas.length ? p.mapas.map(String) : [String(p.mapa || '').replace(/\D/g, '')]).filter(Boolean); }
   function pedidoNaPlanilha(p) {
@@ -822,6 +910,11 @@
       var t = R.norm(busca), topo = $('#chatLista').scrollTop;
       function bate(p) { return !t || R.norm([p.protocolo, p.nome, p.codigo, p.mapa, p.tipo, p.descricao].join(' ')).indexOf(t) >= 0; }
       var lista = todos.filter(function (p) { return (filtro === 'TODOS' || p.status === filtro || (filtro === 'RESOLVIDO' && p.status === 'OK')) && bate(p); });
+      // pedidos pendentes do mesmo mapa ficam um embaixo do outro, com a sugestão em cima
+      var grupos = {}, primeiro = {};
+      lista.forEach(function (p) { var m = p.status === 'PENDENTE' && pedeInclusao(p) ? mapasDoPedido(p)[0] : ''; if (m && !(m in grupos)) grupos[m] = pedidosJuntos(m); if (m && grupos[m] && !primeiro[m]) primeiro[m] = p; });
+      function grupoDe(p) { var m = p.status === 'PENDENTE' && pedeInclusao(p) ? mapasDoPedido(p)[0] : ''; return m && grupos[m] ? m : ''; }
+      lista = lista.reduce(function (a, p) { var m = grupoDe(p); return !m ? a.concat(p) : primeiro[m] === p ? a.concat(lista.filter(function (x) { return grupoDe(x) === m; })) : a; }, []);
       if (!lista.slice(0, 150).some(function (p) { return p.protocolo === sel; })) sel = lista.length ? lista[0].protocolo : '';
       var ed = podeEditar(), per = periodo();
       lerPlanilhaToda(); // o pedido pode ser de um mapa de outro mês (o mês vira no dia 26)
@@ -830,8 +923,8 @@
       $('#chatLista').innerHTML = (feitos.length ? '<div class="feito-agora"><b>✓ Feito agora</b>' + feitos.map(function (p) {
         return '<div class="feito-item"><span>Mapa <b>' + esc(p.mapa || '—') + '</b> · ' + esc(p.nome) + ' · ' + esc(CHAT_STATUS[p.status] || p.status) + '</span> ' + botaoFeito(p) + painelFeito(p) + '</div>';
       }).join('') + '</div>' : '') + (lista.length ? lista.slice(0, 150).map(function (p) {
-        var r = registroDoPedido(p), P = S.plan;
-        return '<div class="central-item" data-ped-sel="' + esc(p.protocolo) + '">' + cartaoPedido(p, ed, !!r) +
+        var r = registroDoPedido(p), P = S.plan, gr = grupoDe(p);
+        return (gr && primeiro[gr] === p ? caixaJuntos(grupos[gr], ed) : '') + '<div class="central-item' + (gr ? ' do-grupo' : '') + '" data-ped-sel="' + esc(p.protocolo) + '">' + cartaoPedido(p, ed, !!r) +
           '<div class="central-mapa">' + (r ? '<button type="button" class="link">Ver ao lado o mapa ' + esc(r.mapa) + ' na planilha (' + R.dataBR(r.data) + ')</button>' + (r.data < per.de || r.data > per.ate ? '<span class="outro-mes">de ' + esc(R.nomeCompetencia(R.competencia(r.data, diaIni()))) + '</span>' : '')
             : '<span class="sem-linha">Mapa ' + esc(p.mapa || '—') + (P.lendo ? ': procurando nos outros meses…' : P.regs ? ' não está na planilha' : ' não está na rotina deste mês') + '</span>') + '</div></div>';
       }).join('') : '<p class="sem-dados">Nenhum pedido ' + (filtro === 'PENDENTE' ? 'pendente' : 'aqui') + '.</p>');
@@ -2235,7 +2328,7 @@
       if (r.online_conferido) h += '<p style="font-size:12px;color:#555">Diferença marcada como conferida: a versão do site vale.</p>';
     }
     var peds = pedidosDoMapa(r.mapa);
-    if (peds.length) h += '<h3 style="margin:6px 0">Pedidos do chat (' + peds.length + ')</h3>' + peds.map(function (p) { return cartaoPedido(p, ed); }).join('');
+    if (peds.length) h += '<h3 style="margin:6px 0">Pedidos do chat (' + peds.length + ')</h3>' + (pedidosJuntos(r.mapa) ? caixaJuntos(pedidosJuntos(r.mapa), ed) : '') + peds.map(function (p) { return cartaoPedido(p, ed); }).join('');
     h += '<table class="compara"><tr><th colspan="2">Dados da linha</th></tr>' +
       '<tr><td>Cidade</td><td class="js-cidade">' + cidadeTxt(r.mapa) + '</td></tr>' +
       '<tr><td>Origem</td><td><span class="origem ' + r.origem + '">' + ORIGEM_NOME[r.origem] + '</span></td></tr>' +
