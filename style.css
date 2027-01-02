@@ -999,3 +999,7 @@ iframe.folha { width: 100%; height: 68vh; border: 1px solid var(--linha-card); b
 .juntos small { color: #444; }
 .central-lista .juntos { margin-bottom: 0; }
 .central-item.do-grupo { border-left: 4px solid #2f6fd0; }
+
+/* fechar pedido sem o mapa lançado; mapa excluído na busca */
+.ped-aviso { display: grid; gap: 4px; justify-items: start; margin-top: 6px; padding: 8px 10px; border: 1px solid #e0a800; background: #fff8e1; border-radius: 8px; }
+.mi-excl { padding: 8px 10px; background: #fff8e1; border-radius: 8px; }

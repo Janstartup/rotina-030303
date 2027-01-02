@@ -572,7 +572,7 @@
       (p.naoFez ? '<div class="nao-fez">Diz que <b>não fez</b> este mapa</div>' : '') + textoBases(p) + textoSugestoes(p, ed) +
       (p.descricao ? '<div>💬 "' + esc(p.descricao) + '"</div>' : '') +
       (p.tratadoPor ? '<small>Último tratamento: ' + esc(p.tratadoPor) + ' · ' + esc(p.tratadoEm || '') + '</small>' : '') +
-      (ed ? '<div class="pedido-acoes">' + (p.naoFez ? '<button class="btn pequeno principal" data-ped-tirar="' + esc(p.protocolo) + '">Tirar do mapa</button> ' : (eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') +
+      (ed ? avisoFechar(p) + '<div class="pedido-acoes">' + (p.naoFez ? '<button class="btn pequeno principal" data-ped-tirar="' + esc(p.protocolo) + '">Tirar do mapa</button> ' : (eq.mot || eq.aj1 || eq.aj2 || (p.rotina && p.rotina.linha)) ? '<button class="btn pequeno principal" data-ped-usar="' + esc(p.protocolo) + '">' + (temLinha ? 'Usar equipe do pedido no mapa' : 'Criar linha com esta equipe') + '</button> ' : '') +
         (linhas.length && !naGaveta && podeEditar(linhas[0].data) ? '<button class="btn pequeno" data-ped-editar="' + esc(p.protocolo) + '">Editar linha</button> ' : '') +
         (outraEquipe ? '<button class="btn pequeno" data-ped-segunda="' + esc(p.protocolo) + '" title="Mantém a equipe que já está no mapa e inclui esta em outra linha">Incluir como 2ª equipe</button> ' : '') + botoes + '</div>' : '') +
       (!naGaveta && foiFeito(p) ? '<div class="pedido-acoes">' + botaoFeito(p) + '</div>' + painelFeito(p) : '') +
@@ -629,7 +629,15 @@
     $$('[data-ped-status]', raiz).forEach(function (b) {
       b.addEventListener('click', function () {
         var x = b.dataset.pedStatus.split('|'), p = S.chat.itens.filter(function (i) { return i.protocolo === x[0]; })[0];
-        if (p) mudarStatusPedido(p, x[1], x[1] === 'LANÇADO NA ROTINA' ? 'Pelo site da ROTINA' : '');
+        if (!p) return;
+        function fechar() { S.pedAviso = ''; mudarStatusPedido(p, x[1], x[1] === 'LANÇADO NA ROTINA' ? 'Pelo site da ROTINA' : ''); }
+        if (x[2] || !/^(LANÇADO NA ROTINA|RESOLVIDO)$/.test(x[1])) { fechar(); return; }
+        // fechar o pedido não lança o mapa: avisa antes se quem pediu ainda não está na planilha
+        var espera = faltaLancar(p) && procurandoFora(); if (espera) { b.disabled = true; b.textContent = 'Conferindo…'; }
+        Promise.resolve(espera ? S.plan.promessa : null).then(function () {
+          if (!faltaLancar(p)) { fechar(); return; }
+          S.pedAviso = p.protocolo + '|' + x[1]; redesenharPedidos();
+        });
       });
     });
     $$('[data-ped-usar]', raiz).forEach(function (b) {
@@ -659,6 +667,26 @@
         novaSegundaEquipe(r, pre, function () { mudarStatusPedido(p, 'LANÇADO NA ROTINA', 'Incluído como 2ª equipe do mapa'); voltarCentral(p); });
       });
     });
+  }
+  // o pedido é para entrar no mapa e a pessoa ainda não está nele: o que falta, em palavras
+  function faltaLancar(p) {
+    if (!pedeInclusao(p)) return '';
+    var m = mapasDoPedido(p)[0], l = linhasDoMapa(m, true), q = quemPediu(p);
+    if (!l.length) return 'O mapa ' + m + ' não está na Planilha Operacional.' + textoExcluido(m);
+    return l.some(function (r) { return R.equipe(r).some(function (x) { return igualPes(x, q); }); }) ? '' : R.primeirosNomes(q.nome) + ' não está na linha do mapa ' + m + '.';
+  }
+  function avisoFechar(p) {
+    var x = String(S.pedAviso || '').split('|'); if (x[0] !== p.protocolo) return '';
+    var f = faltaLancar(p); if (!f) return '';
+    return '<div class="ped-aviso" role="alert"><b>⚠ ' + esc(f) + '</b><span>Este botão só fecha o pedido, não lança o mapa. Para lançar, use o botão azul abaixo.</span><button type="button" class="btn pequeno" data-ped-status="' + esc(p.protocolo) + '|' + esc(x[1]) + '|sim">Só fechar o pedido</button></div>';
+  }
+  // linha do mapa que alguém excluiu (a mais recente)
+  function excluidoDoMapa(m) {
+    return (S.dados.registros || []).concat((S.plan && S.plan.regs) || []).filter(function (r) { return r.excluido && String(r.mapa) === String(m); }).sort(function (a, b) { return String(a.alterado_em) < String(b.alterado_em) ? 1 : -1; })[0] || null;
+  }
+  function textoExcluido(m) {
+    var r = excluidoDoMapa(m), t = r ? String(r.alterado_em || '') : '';
+    return r ? ' A linha dele foi excluída' + (t ? ' em ' + R.dataBR(t.slice(0, 10)) + ' às ' + t.slice(11, 16) : '') + (r.alterado_por ? ' por ' + r.alterado_por : '') + '.' : '';
   }
   function pedidoDe(protocolo) { return S.chat.itens.filter(function (i) { return i.protocolo === protocolo; })[0]; }
   // só espera a leitura das bases quando o pedido depende delas (linha nova, "não sabe", ajudante em branco, nome sem código, placa)
@@ -871,7 +899,7 @@
           '<div class="pedido-acoes">' + (podeEditar(r.data) ? '<button class="btn pequeno principal" data-ped-editar="' + esc(p.protocolo) + '" data-linha="' + esc(r.id) + '">✎ Editar linha</button>' : '<small>Mês fechado para correção.</small>') +
           '<button class="btn pequeno" data-ver-mapa="' + esc(r.id) + '">Abrir na rotina</button></div>';
       });
-      if (!l.length) h += '<h3>Mapa ' + esc(m) + '</h3><p>' + (S.plan && S.plan.lendo ? 'Procurando nos outros meses…' : 'Ainda não está na Planilha Operacional.') + '</p>';
+      if (!l.length) h += '<h3>Mapa ' + esc(m) + '</h3><p>' + (S.plan && S.plan.lendo ? 'Procurando nos outros meses…' : 'Ainda não está na Planilha Operacional.' + esc(textoExcluido(m))) + '</p>';
     });
     return h || '<p>Esta solicitação não diz o número do mapa.</p>';
   }
@@ -5884,16 +5912,27 @@
     }) || '<p class="conf-vazio">' + (t ? 'Nenhuma anotação com "' + esc(S.anBusca) + '".' : S.anFeitas ? 'Nenhuma anotação resolvida.' : 'Nenhuma anotação aberta. Clique em + Nova anotação.') + '</p>';
     $$('[data-an-ver]').forEach(function (b) { b.addEventListener('click', function () { abrirDetalhes(b.dataset.anVer); }); });
   }
+  // linha nova já com a data, a placa e a equipe da 03.11.29 (ou do pedido da Central)
+  function preDasBases(m) {
+    var pre = { mapa: m }, b = S.conf && S.conf.dados ? LC.buscar(lancIndice(), m) : null, p = pedidosDoMapa(m).filter(function (x) { return !x.naoFez && x.status !== 'RECUSADO'; })[0], eq = p && mapasDoPedido(p).length === 1 ? equipeDoPedido(p) : {};
+    function por(k, cod, fun) { var c = cod && R.porCodigo(S.cad, cod, fun); if (c) { pre[k + '_cod'] = Number(cod); pre[k + '_nome'] = c.nome; } return !!c; }
+    if (b && b.data) { pre.data = b.data; pre._data = 'Data das bases importadas'; } if (b && b.placa) pre.placa = b.placa;
+    if (!(b && por('mot', b.pxMot, 'MOT')) && eq.mot) { pre.mot_cod = eq.mot.cod; pre.mot_nome = eq.mot.nome; }
+    if (b && b.pxAjs.length) b.pxAjs.slice(0, 2).forEach(function (c, i) { por('aj' + (i + 1), c, 'AJ'); });
+    else ['aj1', 'aj2'].forEach(function (k) { if (eq[k]) { pre[k + '_cod'] = eq[k].cod; pre[k + '_nome'] = eq[k].nome; } });
+    return pre;
+  }
   // qualquer mapa pelo número, dentro da Consulta individual: ver, editar e salvar sem ir para a data dele
   function mostrarMapaInd() {
     var el = $('#iMapaRes'), m = S.ind && S.ind.mapa; if (!el) return;
     if (!m) { el.innerHTML = ''; return; }
     lerPlanilhaToda();
-    var l = linhasDoMapa(m, true), P = S.plan, ed = perfil() === 'ADMIN' || perfil() === 'GESTOR';
+    var l = linhasDoMapa(m, true), P = S.plan, ed = perfil() === 'ADMIN' || perfil() === 'GESTOR', ex = !l.length && excluidoDoMapa(m);
     if (!l.length) {
       el.innerHTML = '<div class="bloco ind-mapa-res">' + (P.lendo ? '<p>Procurando o mapa ' + esc(m) + ' nos outros meses…</p>' :
         '<h3>O mapa ' + esc(m) + ' não está na planilha</h3><p>' + (P.regs ? 'Procurei nos mapas de ' + R.dataBR(P.de) + ' a ' + R.dataBR(P.ate) + '.' : 'Só consegui olhar ' + esc(R.nomeCompetencia(S.comp)) + '. Clique em Atualizar para olhar os outros meses.') + '</p>' +
-        '<div class="ind-acoes">' + (ed ? '<button type="button" class="btn pequeno principal" data-mi="novo">Lançar este mapa</button>' : '') + '<button type="button" class="btn pequeno" data-mi="fechar">Fechar</button></div>') + '</div>';
+        (ex ? '<p class="mi-excl"><b>' + esc(textoExcluido(m).trim()) + '</b><br>Estava assim: ' + R.dataBR(ex.data) + ' · ' + esc([ex.placa].concat(R.equipe(ex).map(function (q) { return [q.cod, q.nome].filter(function (v) { return v != null && v !== ''; }).join(' - '); })).filter(Boolean).join(' · ')) + '</p>' : '') +
+        '<div class="ind-acoes">' + (ed ? '<button type="button" class="btn pequeno principal" data-mi="novo">Lançar este mapa</button>' : '') + (ex && podeEditar(ex.data) ? '<button type="button" class="btn pequeno" data-mi="restaurar" data-id="' + esc(ex.id) + '">Restaurar como estava</button>' : '') + '<button type="button" class="btn pequeno" data-mi="fechar">Fechar</button></div>') + '</div>';
     } else {
       el.innerHTML = l.map(function (r) {
         function pes(k) { return r[k + '_cod'] != null || r[k + '_nome'] ? esc([r[k + '_cod'], r[k + '_nome']].filter(function (x) { return x != null && x !== ''; }).join(' - ')) : ''; }
@@ -5911,7 +5950,10 @@
       b.addEventListener('click', function () {
         var r = b.dataset.id && registroPorId(b.dataset.id);
         if (b.dataset.mi === 'fechar') { S.ind.mapa = $('#iMapa').value = ''; mostrarMapaInd(); }
-        else if (b.dataset.mi === 'novo') abrirFormRegistro(null, { mapa: m });
+        else if (b.dataset.mi === 'novo') {
+          b.disabled = true; b.textContent = 'Lendo as bases…';
+          Promise.resolve(S.conf && S.conf.dados ? null : carregarConferencia()).then(function () { if (S.tela === 'individual' && $('#modal').hidden) { mostrarMapaInd(); abrirFormRegistro(null, preDasBases(m)); } });
+        } else if (b.dataset.mi === 'restaurar') { b.disabled = true; var volta = copia(r); volta.excluido = false; salvarRegistro(volta, 'Mapa ' + m + ' restaurado.').catch(function () { b.disabled = false; }); }
         else if (b.dataset.mi === 'editar') abrirFormRegistro(r);
         else if (b.dataset.mi === 'segunda') novaSegundaEquipe(r);
         else abrirDetalhes(r.id);
